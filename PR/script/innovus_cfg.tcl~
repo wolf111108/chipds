@@ -1,0 +1,48 @@
+
+#Open innovus
+module load cadence/qrc/191_ISR3
+module load cadence/innovus/191_ISR3
+innovus -cpus 16
+
+setDesignMode -process 28
+
+set ROOT_PATH  /home/zhyzhao/Desktop/FOCUS/accelerator_ppDAA/PR1
+set STDCEL_LIB_PATH  /sec/pdk/tsmc/28n_HPC/SC/tcbn28hpcbwp12t30p140/Front_End/timing_power_noise/CCS/tcbn28hpcbwp12t30p140_100a
+set SRAM_LIB_PATH  /home/zhyzhao/Desktop/FOCUS/accelerator_ppDAA/macro
+
+
+set init_verilog ../syn_setup/netlist/Accelerator_top_mapped_ss.v
+set init_top_cell Accelerator_top
+set init_lef_file {lib/tcbn28hpcbwp12t30p140_10lm7X2ZUTRDL.lef  ../../../../sram/ts1n28hpcuhdhvtb1024x128m4sb_170b/LEF/ts1n28hpcuhdhvtb1024x128m4sb_170b.lef ../../../../sram/ts1n28hpcuhdhvtb512x128m4sb_170b/LEF/ts1n28hpcuhdhvtb512x128m4sb_170b.lef ../../../../sram/ts1n28hpcuhdhvtb512x64m4sb_170b/LEF/ts1n28hpcuhdhvtb512x64m4sb_170b.lef }
+
+create_library_set -name BASE -timing [list $STDCEL_LIB_PATH/tcbn28hpcbwp12t30p140ff0p99v0c_ccs.lib $SRAM_LIB_PATH/ts1n28hpcuhdhvtb512x64m4sb_170b_ff0p99v0c.lib  $SRAM_LIB_PATH/ts1n28hpcuhdhvtb512x128m4sb_170b_ff0p99v0c.lib  $SRAM_LIB_PATH/ts1n28hpcuhdhvtb1024x128m4sb_170b_ff0p99v0c.lib]
+
+
+set init_io_file io/Accelerator.io
+set init_pwr_net CVDD
+set init_gnd_net CVSS
+set init_mmmc_file Jan16.view
+init_design
+
+reset_path_group
+
+set designBoundx 150
+set designBoundy 220
+
+setIoFlowFlag 0
+floorPlan -site core12T -d 1000.02 2100.0 $designBoundx $designBoundy $designBoundx $designBoundy
+uiSetTool select
+getIoFlowFlag
+fit
+
+loadIoFile io/Accelerator.io
+
+source ./script/placeMem.tcl
+placeMem 0 40 0 4
+createPlaceBlockage -allMacro
+
+
+
+
+
+

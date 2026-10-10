@@ -1,0 +1,13 @@
+# Timing Constrains
+#
+
+reset_design
+
+create_clock -period 2 [get_ports clk]
+create_clock -period 3.5 -name Vclk;  #VIRTUAL clock
+set_clock_uncertainty -setup 0.14 [get_clocks clk]
+set_clock_latency -source -max 0.3 [get_clocks clk]
+set_clock_latency -max 0.12 [get_clocks clk]
+set_clock_transition -max 0.08 [get_clocks clk]
+set_input_delay -max 0.6 -clock clk [all_inputs]
+set_output_delay -max 1.1 -clock clk [all_outputs]

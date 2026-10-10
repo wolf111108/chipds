@@ -1,0 +1,46 @@
+echo "*******************************************************************************************"
+echo "*********************** start load .synopsys_dc.setup *************************************"
+echo "*******************************************************************************************"
+
+set SYN_ROOT_PATH  /home/zhyzhao/Desktop/FOCUS/accelerator_ppDAA/syn_600M
+set RTL_PATH  /home/zhyzhao/Desktop/FOCUS/accelerator_ppDAA/rtl
+set CONFIG_PATH  $SYN_ROOT_PATH/config
+set SCRIPT_PATH  $SYN_ROOT_PATH/script
+set MAPPED_PATH  $SYN_ROOT_PATH/netlist
+set REPORT_PATH  $SYN_ROOT_PATH/log
+set UNMAPPED_PATH  $SYN_ROOT_PATH/unmapped
+
+
+# Settings of Work Path
+set DC_PATH /NAS/cad/synopsys/syn/Q-2019.12-SP5-5
+set SYMBOL_PATH /NAS/cad/synopsys/syn/Q-2019.12-SP5-5/libraries/syn
+set LIB_PATH /sec/pdk/tsmc/28n_HPC/SC/tcbn28hpcbwp12t30p140/Front_End/timing_power_noise/CCS/tcbn28hpcbwp12t30p140_100a
+set MACRO_PATH /home/zhyzhao/Desktop/FOCUS/accelerator_ppDAA/macro
+set TLUP_PATH /home/zhyzhao/Desktop/tluplus
+set OCVM_PATH /sec/pdk/tsmc/28n_HPC/SC/tcbn28hpcbwp12t30p140/Front_End/SBOCV/CCS/tcbn28hpcbwp12t30p140_100a
+
+# set TARGET_LIB tcbn28hpcbwp12t30p140ssg0p81v125c_ccs
+
+# Settings of Technology
+
+set_app_var search_path [list . $search_path   $LIB_PATH  \
+				$SCRIPT_PATH   $RTL_PATH  \
+				$SYMBOL_PATH   $MACRO_PATH   \
+				${DC_PATH}/libraries/syn ]
+
+set_app_var target_library [list tcbn28hpcbwp12t30p140ssg0p81v125c_ccs.db tcbn28hpcbwp12t30p140ssg0p81vm40c_ccs.db tcbn28hpcbwp12t30p140ff0p99v0c_ccs.db tcbn28hpcbwp12t30p140ff0p99v125c_ccs.db]
+set_app_var link_library [list * tcbn28hpcbwp12t30p140ssg0p81v125c_ccs.db tcbn28hpcbwp12t30p140ssg0p81vm40c_ccs.db tcbn28hpcbwp12t30p140ff0p99v0c_ccs.db tcbn28hpcbwp12t30p140ff0p99v125c_ccs.db dw_foundation.sldb ts1n28hpcuhdhvtb512x128m4sb_170b_ssg0p81v125c.db  ts1n28hpcuhdhvtb512x64m4sb_170b_ssg0p81v125c.db ts1n28hpcuhdhvtb1024x128m4sb_170b_ssg0p81v125c.db]
+set_app_var symbol_library [list generic.sdb]
+set_app_var synthetic_library []
+
+# physical lib
+
+set mw_tech_file /sec/pdk/tsmc/28n_HPC/SC/tcbn28hpcbwp12t30p140/Back_End/milkyway/tcbn28hpcbwp12t30p140_100a/techfiles/VHV_0d5_0/tsmcn28_10lm7X2ZUTRDL.tf
+set mw_reference_library /sec/pdk/tsmc/28n_HPC/SC/tcbn28hpcbwp12t30p140/Back_End/milkyway/tcbn28hpcbwp12t30p140_100a/frame_only_VHV_0d5_0/tcbn28hpcbwp12t30p140
+#create_mw_lib -technology $mw_tech_file -mw_reference_library $mw_reference_library MW_PHY_LIB
+open_mw_lib MW_PHY_LIB
+
+
+echo "*******************************************************************************************"
+echo "*********************** End of .synopsys_dc.setup *************************************"
+echo "*******************************************************************************************"
