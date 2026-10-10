@@ -24,6 +24,11 @@ RTL 顶层为 [`rtl/Accelerator_top.v`](rtl/Accelerator_top.v)。它具有相互
 
 仓库中的 [`rtl/config1.v`](rtl/config1.v) 定义了每个输入数字 `d=2` 位、`p=8` 路并行输入、每段 `t=16` 个元素、`s=768`、`b=256`、4 位权重数字，以及 36 位配置寄存器。这些描述的是当前仓库中检入的配置；并不表示支持任意的参数修改。
 
+## 深入设计文档
+
+- [C 参考模型：数据流、数值表示与验证边界](docs/C_MODEL_CN.md)
+- [RTL 系统架构与设计细节](docs/RTL_ARCHITECTURE_CN.md)
+
 ## 仓库结构
 
 | 路径 | 内容 |
