@@ -1,46 +1,46 @@
 # chipds
 
-Digit-sparsity-aware compute accelerator RTL and its algorithm, verification, and ASIC implementation collateral. The repository contains a C reference model, a Verilog top-level design, a SystemVerilog/UVM testbench, and scripts and reports for synthesis, place and route, timing, and power analysis.
+数字稀疏感知（digit-sparsity-aware）计算加速器 RTL，及其算法、验证与 ASIC 实现的相关资料。仓库包含 C 参考模型、Verilog 顶层设计、SystemVerilog/UVM 测试平台，以及用于综合、布局布线、时序与功耗分析的脚本和报告。
 
-> **Reproduction status:** The RTL and example input data are present, but the original simulation and ASIC flows depend on commercial EDA tools, technology libraries, and files referenced outside this repository. The checked-in Makefiles and Tcl scripts need environment-specific updates before they can be run in a new environment. No end-to-end run is claimed here.
+> **复现状态：** RTL 和示例输入数据均已提供，但原始的仿真与 ASIC 流程依赖商业 EDA 工具、工艺库以及仓库之外引用的文件。仓库中现成的 Makefile 和 Tcl 脚本需要针对新环境进行修改后才能运行。此处不声称已完成端到端复现。
 
-## Design at a glance
+## 设计概览
 
-The C reference model in [`alg/src/C_rm.c`](alg/src/C_rm.c) describes an example with eight input tokens, each with 768 elements, multiplied by a 768 × 256 weight matrix. It implements digit decomposition, sparsity-aware address generation, accumulation, and checks against a direct matrix-multiplication result. Example vectors, weights, biases, and expected output data live under [`alg/src/`](alg/src/).
+[`alg/src/C_rm.c`](alg/src/C_rm.c) 中的 C 参考模型描述了一个示例：8 个输入 token，每个含 768 个元素，与一个 768 × 256 的权重矩阵相乘。它实现了数字分解、稀疏感知地址生成、累加，并与直接矩阵乘法的结果进行比对。示例向量、权重、偏置以及期望输出数据位于 [`alg/src/`](alg/src/) 下。
 
-The RTL top level is [`rtl/Accelerator_top.v`](rtl/Accelerator_top.v). It has separate 1 GHz compute/control and 200 MHz initialization clock inputs, serial configuration and SRAM-loading interfaces, and a 14-bit `Q_out` result with a validity signal. The main data path is:
+RTL 顶层为 [`rtl/Accelerator_top.v`](rtl/Accelerator_top.v)。它具有相互独立的 1 GHz 计算/控制时钟和 200 MHz 初始化时钟输入、串行配置与 SRAM 加载接口，以及带有效信号的 14 位 `Q_out` 结果输出。主数据通路为：
 
 ```text
-Input and weight initialization → SRAM/buffers
+输入与权重初始化 → SRAM/缓冲
               ↓
-Digit sparsity detector → address routing / digit selection
+数字稀疏检测器 → 地址路由 / 数字选择
               ↓
-       DAA / Digit_ACC array
+       DAA / Digit_ACC 阵列
               ↓
-          Quantizer → Q_out
+          量化器 → Q_out
 ```
 
-[`rtl/Controller.v`](rtl/Controller.v) sequences configuration, loading, computation, and quantization. [`rtl/Digit_Sparsity_Exploiting_Engine.v`](rtl/Digit_Sparsity_Exploiting_Engine.v) connects the digit-sparsity detector, two address routers, digit buffers, and multiplexers. The top level instantiates 16 `DAA` blocks, which use `Digit_ACC` units for digit accumulation. SRAM wrappers and memory models are also under [`rtl/`](rtl/).
+[`rtl/Controller.v`](rtl/Controller.v) 对配置、加载、计算与量化进行时序控制。[`rtl/Digit_Sparsity_Exploiting_Engine.v`](rtl/Digit_Sparsity_Exploiting_Engine.v) 连接数字稀疏检测器、两个地址路由器、数字缓冲与多路选择器。顶层例化了 16 个 `DAA` 模块，其内部使用 `Digit_ACC` 单元进行数字累加。SRAM 封装与存储器模型同样位于 [`rtl/`](rtl/) 下。
 
-The checked-in [`rtl/config1.v`](rtl/config1.v) defines `d=2` bits per input digit, `p=8` parallel inputs, `t=16` elements per segment, `s=768`, `b=256`, a 4-bit weight digit, and a 36-bit configuration register. These describe the checked-in configuration; they are not a guarantee that arbitrary parameter changes are supported.
+仓库中的 [`rtl/config1.v`](rtl/config1.v) 定义了每个输入数字 `d=2` 位、`p=8` 路并行输入、每段 `t=16` 个元素、`s=768`、`b=256`、4 位权重数字，以及 36 位配置寄存器。这些描述的是当前仓库中检入的配置；并不表示支持任意的参数修改。
 
-## Repository map
+## 仓库结构
 
-| Path | Contents |
+| 路径 | 内容 |
 | --- | --- |
-| [`alg/`](alg/) | C reference model, input/weight fixtures, and a small build Makefile |
-| [`rtl/`](rtl/) | Accelerator RTL, configuration macros, SRAM wrappers and memory models |
-| [`sim/`](sim/) | UVM testbench, `tc_00_000` example, VIP, and simulator Makefile |
-| [`syn/`](syn/) | Design Compiler scripts, timing constraints, and archived reports |
-| [`PR/`](PR/) | Innovus place-and-route Tcl scripts and setup files |
-| [`PT_Power_sim/`](PT_Power_sim/) | PrimeTime timing/power scripts and archived reports |
-| [`Multiplier_area_analysis/`](Multiplier_area_analysis/) | Separate 3-, 4-, and 12-bit multiplier RTL, mapped outputs, and area/power/timing reports |
+| [`alg/`](alg/) | C 参考模型、输入/权重测试数据，以及一个简单的构建 Makefile |
+| [`rtl/`](rtl/) | 加速器 RTL、配置宏、SRAM 封装与存储器模型 |
+| [`sim/`](sim/) | UVM 测试平台、`tc_00_000` 示例、VIP，以及仿真器 Makefile |
+| [`syn/`](syn/) | Design Compiler 脚本、时序约束与历史报告 |
+| [`PR/`](PR/) | Innovus 布局布线 Tcl 脚本与设置文件 |
+| [`PT_Power_sim/`](PT_Power_sim/) | PrimeTime 时序/功耗脚本与历史报告 |
+| [`Multiplier_area_analysis/`](Multiplier_area_analysis/) | 独立的 3、4、12 位乘法器 RTL、映射后输出，以及面积/功耗/时序报告 |
 
-## Starting points
+## 上手入口
 
-### C reference model
+### C 参考模型
 
-From the repository root, compile with a C compiler and the math library, then run from `alg/run` so that the model's relative paths to `alg/src/*.txt` resolve:
+在仓库根目录下，使用 C 编译器并链接数学库进行编译，然后在 `alg/run` 中运行，以便模型中指向 `alg/src/*.txt` 的相对路径能够正确解析：
 
 ```sh
 cd alg/run
@@ -48,26 +48,26 @@ gcc ../src/C_rm.c -lm -o test
 ./test
 ```
 
-The model uses checked-in text fixtures, including `8_input_tokens.txt`, `256_weight_columns.txt`, and `768_bias.txt`. Its `UVM_RM_MODEL` conditional is used when integrating the C source into the testbench. The `alg/run/Makefile` also has a build target; the command above puts `-lm` after the source file for conventional linker ordering.
+该模型使用仓库中检入的文本测试数据，包括 `8_input_tokens.txt`、`256_weight_columns.txt` 和 `768_bias.txt`。其 `UVM_RM_MODEL` 条件编译用于将 C 源码集成到测试平台中。`alg/run/Makefile` 也提供了构建目标；上面的命令将 `-lm` 放在源文件之后，符合常规的链接顺序约定。
 
-### RTL simulation
+### RTL 仿真
 
-[`sim/run/Makefile`](sim/run/Makefile) defines `irun` as the default target and a `vcs` target. It selects `tc_00_000` by default; the test loads the example input and weight files and drives the design through UVM. Invoke the flow from `sim/run` after supplying the required simulator/UVM installation and technology models:
+[`sim/run/Makefile`](sim/run/Makefile) 将 `irun` 定义为默认目标，并提供 `vcs` 目标。默认选择 `tc_00_000`；该测试会加载示例输入与权重文件，并通过 UVM 驱动设计。在准备好所需的仿真器/UVM 安装和工艺模型后，从 `sim/run` 调用该流程：
 
 ```sh
 cd sim/run
 make irun        # Cadence irun
-# or: make vcs   # Synopsys VCS
+# 或: make vcs   # Synopsys VCS
 ```
 
-The Makefile references `../tcbn28hpcbwp12t30p140.v`, which is **not checked in**. Supply the licensed standard-cell model or adapt `LFILE` to the available library. The included SRAM models, simulator flags, and testbench must also be checked against the target tool/version. These commands document the existing targets; they have not been validated in a fresh environment.
+Makefile 引用了 `../tcbn28hpcbwp12t30p140.v`，该文件**未检入仓库**。请提供有授权的标准单元模型，或将 `LFILE` 改为可用的库。所包含的 SRAM 模型、仿真器选项和测试平台也需针对目标工具/版本进行检查。这些命令仅用于记录已有的目标；尚未在新环境中经过验证。
 
-### ASIC analysis
+### ASIC 分析
 
-The synthesis Tcl entry is [`syn/script/syn.tcl`](syn/script/syn.tcl), with timing and multi-corner setup in the same directory. [`PR/script/`](PR/script/) contains placement, clock-tree, routing, and power-planning scripts; [`PT_Power_sim/script/`](PT_Power_sim/script/) contains time-based power analysis setup. [`syn/log/`](syn/log/) and [`PT_Power_sim/rpt/`](PT_Power_sim/rpt/) hold historical reports, not current measurements from a clean run.
+综合 Tcl 入口为 [`syn/script/syn.tcl`](syn/script/syn.tcl)，时序与多工艺角（multi-corner）设置位于同一目录。[`PR/script/`](PR/script/) 包含布局、时钟树、布线与电源规划脚本；[`PT_Power_sim/script/`](PT_Power_sim/script/) 包含基于时间的功耗分析设置。[`syn/log/`](syn/log/) 和 [`PT_Power_sim/rpt/`](PT_Power_sim/rpt/) 保存的是历史报告，并非干净运行得到的当前测量结果。
 
-These flows are tied to the original TSMC 28 nm PDK, SRAM macros, and local paths such as `/home/zhyzhao/...` and `/sec/pdk/...`. In addition, `syn/run/Makefile` invokes `../scr/dc.tcl`, while the checked-in synthesis sources are under `syn/script/`; the referenced entry file is absent. Update paths, scripts, library permissions, and tool setup before attempting to reproduce results. The absolute paths in `rtl/filelist.f` also require regeneration for a different checkout.
+这些流程绑定到原始的 TSMC 28 nm PDK、SRAM 宏，以及 `/home/zhyzhao/...`、`/sec/pdk/...` 等本地路径。此外，`syn/run/Makefile` 调用的是 `../scr/dc.tcl`，而检入的综合源文件位于 `syn/script/` 下；被引用的入口文件缺失。在尝试复现结果之前，需要先更新路径、脚本、库的访问权限以及工具设置。`rtl/filelist.f` 中的绝对路径在其他检出位置下也需要重新生成。
 
-## Scope and provenance
+## 范围与来源
 
-This repository includes generated netlists/reports and files with third-party copyright notices. There is no root `LICENSE` file in the checked-in tree. Check the relevant file notices and your rights to the EDA models and PDK before reuse or redistribution.
+本仓库包含生成的网表/报告以及带有第三方版权声明的文件。检入的目录树中没有根级 `LICENSE` 文件。在复用或再分发之前，请查看相关文件中的声明，并确认您对 EDA 模型和 PDK 的使用权利。
