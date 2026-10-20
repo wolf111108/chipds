@@ -41,7 +41,8 @@ def main():
     assert {p.stem for p in (OUT/'waves').glob('*.json')}==expected_waves
     assert {p.stem for p in (OUT/'waves').glob('*.svg')}==expected_waves
     links=0
-    for page in [ROOT/'README.md',*OUT.rglob('*.md')]:
+    pages=[ROOT/'README.md',*(p for p in OUT.rglob('*.md') if 'node_modules' not in p.relative_to(OUT).parts)]
+    for page in pages:
         for target in re.findall(r'\]\(([^)]+)\)',page.read_text()):
             if re.match(r'^[a-z]+://|^#',target):continue
             if page==ROOT/'README.md' and not target.startswith('docs/interfaces/'):
