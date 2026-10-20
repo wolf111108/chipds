@@ -28,6 +28,7 @@ RTL 顶层为 [`rtl/Accelerator_top.v`](rtl/Accelerator_top.v)。它具有相互
 
 - [C 参考模型：数据流、数值表示与验证边界](docs/C_MODEL_CN.md)
 - [RTL 系统架构与设计细节](docs/RTL_ARCHITECTURE_CN.md)
+- [全部模块端口定义与时序图（33 个模块、4 个接口、1 个 program）](docs/interfaces/README.md)
 
 ## 仓库结构
 
