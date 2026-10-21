@@ -26,6 +26,7 @@ RTL 顶层为 [`rtl/Accelerator_top.v`](rtl/Accelerator_top.v)。它具有相互
 
 ## 深入设计文档
 
+- [新版项目实现规范：BSC + DSP packing + PoT quantizer](docs/spec_v2/README.md)
 - [C 参考模型：数据流、数值表示与验证边界](docs/C_MODEL_CN.md)
 - [RTL 系统架构与设计细节](docs/RTL_ARCHITECTURE_CN.md)
 - [VC709 DSP48E1 模型、INT4/INT8 packing 与独立验证](docs/DSP_PACKING_CN.md)

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "contract_version": "1.0",
+  "module": "pot_quantizer",
+  "status": "numeric_vectors_verified_rtl_pending",
+  "rounding": "round_to_nearest_ties_to_even",
+  "zero_point": 0,
+  "notes": "expected_z is a decimal string to preserve exact signed64 integers. out_int4=1 selects signed INT4 with sign extension to the signed8 output port. saturated is evaluated after rounding.",
+  "cases": [
+    {"id": "positive_half_to_zero", "acc": 1, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "0", "expected_q": 0, "expected_saturated": 0},
+    {"id": "positive_half_odd_up", "acc": 3, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "2", "expected_q": 2, "expected_saturated": 0},
+    {"id": "positive_half_even_hold", "acc": 5, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "2", "expected_q": 2, "expected_saturated": 0},
+    {"id": "negative_half_to_zero", "acc": -1, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "0", "expected_q": 0, "expected_saturated": 0},
+    {"id": "negative_half_even_hold", "acc": -3, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "-2", "expected_q": -2, "expected_saturated": 0},
+    {"id": "negative_half_odd_up", "acc": -5, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "-2", "expected_q": -2, "expected_saturated": 0},
+    {"id": "int8_positive_round_then_saturate", "acc": 255, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "128", "expected_q": 127, "expected_saturated": 1},
+    {"id": "int8_negative_round_to_min", "acc": -255, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "-128", "expected_q": -128, "expected_saturated": 0},
+    {"id": "int8_negative_half_outside_but_round_inside", "acc": -257, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "-128", "expected_q": -128, "expected_saturated": 0},
+    {"id": "int8_negative_saturation", "acc": -259, "bias": 0, "scale_exp": -1, "out_int4": 0, "expected_z": "-130", "expected_q": -128, "expected_saturated": 1},
+    {"id": "bias_before_rounding", "acc": 5, "bias": -2, "scale_exp": -1, "out_int4": 0, "expected_z": "2", "expected_q": 2, "expected_saturated": 0},
+    {"id": "int4_positive_round_then_saturate", "acc": 15, "bias": 0, "scale_exp": -1, "out_int4": 1, "expected_z": "8", "expected_q": 7, "expected_saturated": 1},
+    {"id": "int4_negative_half_outside_but_round_inside", "acc": -17, "bias": 0, "scale_exp": -1, "out_int4": 1, "expected_z": "-8", "expected_q": -8, "expected_saturated": 0},
+    {"id": "int4_negative_saturation", "acc": -19, "bias": 0, "scale_exp": -1, "out_int4": 1, "expected_z": "-10", "expected_q": -8, "expected_saturated": 1},
+    {"id": "int64_min_after_widened_left_shift", "acc": -2147483648, "bias": -2147483648, "scale_exp": 31, "out_int4": 0, "expected_z": "-9223372036854775808", "expected_q": -128, "expected_saturated": 1},
+    {"id": "positive_bias_sum_requires_33_bits", "acc": 2147483647, "bias": 2147483647, "scale_exp": -31, "out_int4": 0, "expected_z": "2", "expected_q": 2, "expected_saturated": 0},
+    {"id": "negative_bias_sum_requires_33_bits", "acc": -2147483648, "bias": -2147483648, "scale_exp": -31, "out_int4": 0, "expected_z": "-2", "expected_q": -2, "expected_saturated": 0}
+  ]
+}

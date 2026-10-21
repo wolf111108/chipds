@@ -1,0 +1,999 @@
+{
+  "spec_revision": "1.0",
+  "date": "2026-10-21",
+  "status": "specification; new v2 RTL not implemented",
+  "rtl_baseline_commit": "612d5bca62180cdec2674a972551e0824483c769",
+  "defaults": {
+    "P": 8,
+    "C": 256,
+    "T": 16,
+    "K_MAX": 768,
+    "SEG_MAX": 48,
+    "ACT_MAX_BITS": 12,
+    "ACC_W": 32,
+    "BIAS_W": 32,
+    "JOIN_DEPTH": 4,
+    "LOAD_W": 128,
+    "ACT_RSP_DEPTH": 2,
+    "W_RSP_DEPTH": 4
+  },
+  "runtime": {
+    "act_bits": [
+      4,
+      6,
+      8,
+      10,
+      12
+    ],
+    "weight_bits": [
+      4,
+      8
+    ],
+    "out_bits": [
+      4,
+      8
+    ],
+    "scale_exp_min": -31,
+    "scale_exp_max": 31,
+    "rounding": "nearest_ties_to_even",
+    "zero_point": 0
+  },
+  "clock": {
+    "domains": 1,
+    "reset": "synchronous_active_high",
+    "reset_cancels_job": true
+  },
+  "job": {
+    "granularity": "single output tile; complete K reduction",
+    "max_active": 1,
+    "large_M_N_tiling": "host",
+    "K_split_across_jobs": false,
+    "output_order": [
+      "token",
+      "channel"
+    ],
+    "accept_next_after": "status_fire"
+  },
+  "channels": {
+    "load": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "region",
+          "width": 2,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 1
+        },
+        {
+          "name": "word_addr",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 2,
+          "default_msb": 17
+        },
+        {
+          "name": "data",
+          "width": 128,
+          "signed": false,
+          "default_lsb": 18,
+          "default_msb": 145
+        },
+        {
+          "name": "strb",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 146,
+          "default_msb": 161
+        }
+      ],
+      "default_width": 162
+    },
+    "load_rsp": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "region",
+          "width": 2,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 1
+        },
+        {
+          "name": "word_addr",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 2,
+          "default_msb": 17
+        },
+        {
+          "name": "code",
+          "width": 8,
+          "signed": false,
+          "default_lsb": 18,
+          "default_msb": 25
+        }
+      ],
+      "default_width": 26
+    },
+    "cmd": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "version",
+          "width": 8,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 7
+        },
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 8,
+          "default_msb": 23
+        },
+        {
+          "name": "m_base",
+          "width": 32,
+          "signed": false,
+          "default_lsb": 24,
+          "default_msb": 55
+        },
+        {
+          "name": "n_base",
+          "width": 32,
+          "signed": false,
+          "default_lsb": 56,
+          "default_msb": 87
+        },
+        {
+          "name": "m_count",
+          "width": 4,
+          "signed": false,
+          "default_lsb": 88,
+          "default_msb": 91
+        },
+        {
+          "name": "n_count",
+          "width": 9,
+          "signed": false,
+          "default_lsb": 92,
+          "default_msb": 100
+        },
+        {
+          "name": "k_count",
+          "width": 10,
+          "signed": false,
+          "default_lsb": 101,
+          "default_msb": 110
+        },
+        {
+          "name": "act_bits",
+          "width": 4,
+          "signed": false,
+          "default_lsb": 111,
+          "default_msb": 114
+        },
+        {
+          "name": "weight_bits",
+          "width": 4,
+          "signed": false,
+          "default_lsb": 115,
+          "default_msb": 118
+        },
+        {
+          "name": "out_bits",
+          "width": 4,
+          "signed": false,
+          "default_lsb": 119,
+          "default_msb": 122
+        },
+        {
+          "name": "skip_enable",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 123,
+          "default_msb": 123
+        },
+        {
+          "name": "reserved",
+          "width": 4,
+          "signed": false,
+          "default_lsb": 124,
+          "default_msb": 127
+        }
+      ],
+      "default_width": 128
+    },
+    "out": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 15
+        },
+        {
+          "name": "m_index",
+          "width": 32,
+          "signed": false,
+          "default_lsb": 16,
+          "default_msb": 47
+        },
+        {
+          "name": "n_index",
+          "width": 32,
+          "signed": false,
+          "default_lsb": 48,
+          "default_msb": 79
+        },
+        {
+          "name": "first",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 80,
+          "default_msb": 80
+        },
+        {
+          "name": "last",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 81,
+          "default_msb": 81
+        },
+        {
+          "name": "q",
+          "width": 8,
+          "signed": true,
+          "default_lsb": 82,
+          "default_msb": 89
+        },
+        {
+          "name": "saturated",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 90,
+          "default_msb": 90
+        }
+      ],
+      "default_width": 91
+    },
+    "status": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 15
+        },
+        {
+          "name": "code",
+          "width": 8,
+          "signed": false,
+          "default_lsb": 16,
+          "default_msb": 23
+        },
+        {
+          "name": "busy_cycles",
+          "width": 64,
+          "signed": false,
+          "default_lsb": 24,
+          "default_msb": 87
+        },
+        {
+          "name": "issued_packs",
+          "width": 32,
+          "signed": false,
+          "default_lsb": 88,
+          "default_msb": 119
+        },
+        {
+          "name": "retired_packs",
+          "width": 32,
+          "signed": false,
+          "default_lsb": 120,
+          "default_msb": 151
+        },
+        {
+          "name": "skipped_packs",
+          "width": 32,
+          "signed": false,
+          "default_lsb": 152,
+          "default_msb": 183
+        },
+        {
+          "name": "output_count",
+          "width": 32,
+          "signed": false,
+          "default_lsb": 184,
+          "default_msb": 215
+        },
+        {
+          "name": "output_stall_cycles",
+          "width": 64,
+          "signed": false,
+          "default_lsb": 216,
+          "default_msb": 279
+        }
+      ],
+      "default_width": 280
+    },
+    "act_req": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 15
+        },
+        {
+          "name": "tile_seq",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 16,
+          "default_msb": 31
+        },
+        {
+          "name": "bank_id",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 32,
+          "default_msb": 32
+        },
+        {
+          "name": "bg_index",
+          "width": 3,
+          "signed": false,
+          "default_lsb": 33,
+          "default_msb": 35
+        },
+        {
+          "name": "seg_id",
+          "width": 6,
+          "signed": false,
+          "default_lsb": 36,
+          "default_msb": 41
+        },
+        {
+          "name": "k_base",
+          "width": 10,
+          "signed": false,
+          "default_lsb": 42,
+          "default_msb": 51
+        },
+        {
+          "name": "token_mask",
+          "width": "P",
+          "signed": false,
+          "default_lsb": 52,
+          "default_msb": 59
+        },
+        {
+          "name": "k_mask",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 60,
+          "default_msb": 75
+        },
+        {
+          "name": "final_tile",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 76,
+          "default_msb": 76
+        }
+      ],
+      "default_width": 77
+    },
+    "act_rsp": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 15
+        },
+        {
+          "name": "tile_seq",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 16,
+          "default_msb": 31
+        },
+        {
+          "name": "bank_id",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 32,
+          "default_msb": 32
+        },
+        {
+          "name": "bg_index",
+          "width": 3,
+          "signed": false,
+          "default_lsb": 33,
+          "default_msb": 35
+        },
+        {
+          "name": "seg_id",
+          "width": 6,
+          "signed": false,
+          "default_lsb": 36,
+          "default_msb": 41
+        },
+        {
+          "name": "k_base",
+          "width": 10,
+          "signed": false,
+          "default_lsb": 42,
+          "default_msb": 51
+        },
+        {
+          "name": "token_mask",
+          "width": "P",
+          "signed": false,
+          "default_lsb": 52,
+          "default_msb": 59
+        },
+        {
+          "name": "k_mask",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 60,
+          "default_msb": 75
+        },
+        {
+          "name": "final_tile",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 76,
+          "default_msb": 76
+        },
+        {
+          "name": "raw_bg",
+          "width": "2*P*T",
+          "signed": false,
+          "default_lsb": 77,
+          "default_msb": 332
+        },
+        {
+          "name": "sign",
+          "width": "P*T",
+          "signed": false,
+          "default_lsb": 333,
+          "default_msb": 460
+        }
+      ],
+      "default_width": 461
+    },
+    "desc": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 15
+        },
+        {
+          "name": "tile_seq",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 16,
+          "default_msb": 31
+        },
+        {
+          "name": "bank_id",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 32,
+          "default_msb": 32
+        },
+        {
+          "name": "bg_index",
+          "width": 3,
+          "signed": false,
+          "default_lsb": 33,
+          "default_msb": 35
+        },
+        {
+          "name": "seg_id",
+          "width": 6,
+          "signed": false,
+          "default_lsb": 36,
+          "default_msb": 41
+        },
+        {
+          "name": "k_base",
+          "width": 10,
+          "signed": false,
+          "default_lsb": 42,
+          "default_msb": 51
+        },
+        {
+          "name": "token_mask",
+          "width": "P",
+          "signed": false,
+          "default_lsb": 52,
+          "default_msb": 59
+        },
+        {
+          "name": "k_mask",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 60,
+          "default_msb": 75
+        },
+        {
+          "name": "final_tile",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 76,
+          "default_msb": 76
+        },
+        {
+          "name": "keep",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 77,
+          "default_msb": 92
+        },
+        {
+          "name": "edn",
+          "width": 5,
+          "signed": false,
+          "default_lsb": 93,
+          "default_msb": 97
+        },
+        {
+          "name": "addr_list",
+          "width": 64,
+          "signed": false,
+          "default_lsb": 98,
+          "default_msb": 161
+        }
+      ],
+      "default_width": 162
+    },
+    "issue": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 15
+        },
+        {
+          "name": "tile_seq",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 16,
+          "default_msb": 31
+        },
+        {
+          "name": "bank_id",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 32,
+          "default_msb": 32
+        },
+        {
+          "name": "bg_index",
+          "width": 3,
+          "signed": false,
+          "default_lsb": 33,
+          "default_msb": 35
+        },
+        {
+          "name": "seg_id",
+          "width": 6,
+          "signed": false,
+          "default_lsb": 36,
+          "default_msb": 41
+        },
+        {
+          "name": "k_base",
+          "width": 10,
+          "signed": false,
+          "default_lsb": 42,
+          "default_msb": 51
+        },
+        {
+          "name": "token_mask",
+          "width": "P",
+          "signed": false,
+          "default_lsb": 52,
+          "default_msb": 59
+        },
+        {
+          "name": "k_mask",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 60,
+          "default_msb": 75
+        },
+        {
+          "name": "final_tile",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 76,
+          "default_msb": 76
+        },
+        {
+          "name": "k_local",
+          "width": 4,
+          "signed": false,
+          "default_lsb": 77,
+          "default_msb": 80
+        },
+        {
+          "name": "bg",
+          "width": "2*P",
+          "signed": false,
+          "default_lsb": 81,
+          "default_msb": 96
+        },
+        {
+          "name": "sign",
+          "width": "P",
+          "signed": false,
+          "default_lsb": 97,
+          "default_msb": 104
+        }
+      ],
+      "default_width": 105
+    },
+    "w_req": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 15
+        },
+        {
+          "name": "req_id",
+          "width": 2,
+          "signed": false,
+          "default_lsb": 16,
+          "default_msb": 17
+        },
+        {
+          "name": "tile_seq",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 18,
+          "default_msb": 33
+        },
+        {
+          "name": "bg_index",
+          "width": 3,
+          "signed": false,
+          "default_lsb": 34,
+          "default_msb": 36
+        },
+        {
+          "name": "k_abs",
+          "width": 10,
+          "signed": false,
+          "default_lsb": 37,
+          "default_msb": 46
+        }
+      ],
+      "default_width": 47
+    },
+    "w_rsp": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 15
+        },
+        {
+          "name": "req_id",
+          "width": 2,
+          "signed": false,
+          "default_lsb": 16,
+          "default_msb": 17
+        },
+        {
+          "name": "tile_seq",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 18,
+          "default_msb": 33
+        },
+        {
+          "name": "bg_index",
+          "width": 3,
+          "signed": false,
+          "default_lsb": 34,
+          "default_msb": 36
+        },
+        {
+          "name": "k_abs",
+          "width": 10,
+          "signed": false,
+          "default_lsb": 37,
+          "default_msb": 46
+        },
+        {
+          "name": "weight",
+          "width": "8*C",
+          "signed": false,
+          "default_lsb": 47,
+          "default_msb": 2094
+        }
+      ],
+      "default_width": 2095
+    },
+    "mac": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "job_id",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 15
+        },
+        {
+          "name": "tile_seq",
+          "width": 16,
+          "signed": false,
+          "default_lsb": 16,
+          "default_msb": 31
+        },
+        {
+          "name": "bg_index",
+          "width": 3,
+          "signed": false,
+          "default_lsb": 32,
+          "default_msb": 34
+        },
+        {
+          "name": "k_abs",
+          "width": 10,
+          "signed": false,
+          "default_lsb": 35,
+          "default_msb": 44
+        },
+        {
+          "name": "bg",
+          "width": "2*P",
+          "signed": false,
+          "default_lsb": 45,
+          "default_msb": 60
+        },
+        {
+          "name": "sign",
+          "width": "P",
+          "signed": false,
+          "default_lsb": 61,
+          "default_msb": 68
+        },
+        {
+          "name": "weight",
+          "width": "8*C",
+          "signed": false,
+          "default_lsb": 69,
+          "default_msb": 2116
+        }
+      ],
+      "default_width": 2117
+    },
+    "qin": {
+      "handshake": "ready_valid",
+      "fields_lsb_first": [
+        {
+          "name": "meta",
+          "width": 82,
+          "signed": false,
+          "default_lsb": 0,
+          "default_msb": 81
+        },
+        {
+          "name": "acc",
+          "width": 32,
+          "signed": true,
+          "default_lsb": 82,
+          "default_msb": 113
+        },
+        {
+          "name": "bias",
+          "width": 32,
+          "signed": true,
+          "default_lsb": 114,
+          "default_msb": 145
+        },
+        {
+          "name": "scale_exp",
+          "width": 7,
+          "signed": true,
+          "default_lsb": 146,
+          "default_msb": 152
+        },
+        {
+          "name": "out_int4",
+          "width": 1,
+          "signed": false,
+          "default_lsb": 153,
+          "default_msb": 153
+        }
+      ],
+      "default_width": 154
+    }
+  },
+  "result_meta": [
+    {
+      "name": "job_id",
+      "width": 16,
+      "signed": false
+    },
+    {
+      "name": "m_index",
+      "width": 32,
+      "signed": false
+    },
+    {
+      "name": "n_index",
+      "width": 32,
+      "signed": false
+    },
+    {
+      "name": "first",
+      "width": 1,
+      "signed": false
+    },
+    {
+      "name": "last",
+      "width": 1,
+      "signed": false
+    }
+  ],
+  "modules": [
+    {
+      "id": "M00",
+      "name": "bsc_accel_v2",
+      "status": "planned"
+    },
+    {
+      "id": "M01",
+      "name": "job_controller",
+      "status": "planned"
+    },
+    {
+      "id": "M02",
+      "name": "operand_store",
+      "status": "planned"
+    },
+    {
+      "id": "M03",
+      "name": "bsc_frontend",
+      "status": "planned"
+    },
+    {
+      "id": "M04",
+      "name": "bsc_prepare_bank",
+      "status": "planned"
+    },
+    {
+      "id": "M05",
+      "name": "bsc_zero_mask",
+      "status": "planned"
+    },
+    {
+      "id": "M06",
+      "name": "bsc_addr_compact",
+      "status": "planned"
+    },
+    {
+      "id": "M07",
+      "name": "sparse_issue",
+      "status": "planned"
+    },
+    {
+      "id": "M08",
+      "name": "operand_join",
+      "status": "planned"
+    },
+    {
+      "id": "M09",
+      "name": "dsp_mac_array",
+      "status": "planned"
+    },
+    {
+      "id": "M10",
+      "name": "result_reader",
+      "status": "planned"
+    },
+    {
+      "id": "M11",
+      "name": "pot_quantizer",
+      "status": "planned"
+    }
+  ],
+  "reused_rtl": [
+    "rtl/dsp/dsp48e1_mul_model.sv",
+    "rtl/dsp/dsp48e1_mul.sv",
+    "rtl/dsp/bg_dsp_pack_2x2.sv",
+    "rtl/dsp/bg_dsp_mac_2x2.sv"
+  ],
+  "states": {
+    "job_controller": [
+      "IDLE",
+      "CHECK",
+      "START",
+      "RUN",
+      "DRAIN",
+      "EMIT",
+      "STATUS"
+    ],
+    "bsc_prepare_bank": [
+      "FREE",
+      "FETCH",
+      "DETECT",
+      "COMPACT",
+      "READY",
+      "ACTIVE"
+    ],
+    "sparse_issue": [
+      "WAIT_DESC",
+      "ISSUE",
+      "CLOSE"
+    ],
+    "join_slot": [
+      "FREE",
+      "WAIT_WEIGHT",
+      "READY_MAC"
+    ]
+  },
+  "completion": {
+    "input_closed": "tile_issued.final_tile",
+    "pending_equation": "issued_packs - retired_packs",
+    "emit_guard": [
+      "input_closed",
+      "pending==0",
+      "join_empty",
+      "pipe_empty",
+      "frontend_idle"
+    ],
+    "success": "out_fire && out.last",
+    "release_context": "status_fire"
+  },
+  "memory_regions": [
+    {
+      "id": 0,
+      "name": "ACT_BG"
+    },
+    {
+      "id": 1,
+      "name": "ACT_SIGN"
+    },
+    {
+      "id": 2,
+      "name": "WEIGHT"
+    },
+    {
+      "id": 3,
+      "name": "QPARAM"
+    }
+  ]
+}
