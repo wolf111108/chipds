@@ -1,5 +1,7 @@
 # 模块端口定义与时序图
 
+本目录覆盖原ASIC设计；独立新增的 `rtl/dsp/` 核心与 `tests/dsp/` 测试平台见 [DSP packing接口、周期表与验证记录](../DSP_PACKING_CN.md)。生成器与校验器按此边界检查。
+
 分析基线：[`eff876e`](https://github.com/wolf111108/chipds/tree/eff876e024cc9f187e6940b9a050b7b61fa82645)；参考论文：Zhao 等，IEEE TCSI 2025，[DOI 10.1109/TCSI.2025.3601717](https://doi.org/10.1109/TCSI.2025.3601717)。
 
 覆盖 **33 个 Verilog module、4 个 SystemVerilog interface、1 个 program**，共 **391 个外部端口定义、43 张时序图**。RTL 版本、映射网表和形式分析包装模块分别列出。每个条目都有完整端口表、采样条件、时序图、逐拍说明和边界行为。

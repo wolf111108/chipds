@@ -51,6 +51,12 @@ def inventory():
     result = []
     for path in sorted(ROOT.rglob('*')):
         if path.suffix not in ('.v', '.sv') or 'docs' in path.relative_to(ROOT).parts: continue
+        # This catalogue describes the original ASIC design. The independent
+        # FPGA core and its testbench are documented in docs/DSP_PACKING_CN.md.
+        # Keep detecting changes/new declarations everywhere else.
+        relative = path.relative_to(ROOT)
+        if relative.parts[:2] in (('rtl', 'dsp'), ('tests', 'dsp')) or relative.parts[0] == 'build':
+            continue
         raw = path.read_text()
         clean = uncomment(raw)
         for match in re.finditer(r'^[ \t]*(module|interface|program)\s+(\w+)\b', clean, re.M):
@@ -152,6 +158,7 @@ def build():
         '测试平台、接口与 program':lambda m:m['path'].startswith('sim/'),
     }
     index=['# 模块端口定义与时序图','',
+           '本目录覆盖原ASIC设计；独立新增的 `rtl/dsp/` 核心与 `tests/dsp/` 测试平台见 [DSP packing接口、周期表与验证记录](../DSP_PACKING_CN.md)。生成器与校验器按此边界检查。','',
            f'分析基线：[`{BASE[:7]}`](https://github.com/wolf111108/chipds/tree/{BASE})；参考论文：Zhao 等，IEEE TCSI 2025，[DOI 10.1109/TCSI.2025.3601717](https://doi.org/10.1109/TCSI.2025.3601717)。','',
            f'覆盖 **33 个 Verilog module、4 个 SystemVerilog interface、1 个 program**，共 **{sum(len(m["ports"]) for m in modules)} 个外部端口定义、{sum(len(s["waves"]) for s in SPECS.values())} 张时序图**。RTL 版本、映射网表和形式分析包装模块分别列出。每个条目都有完整端口表、采样条件、时序图、逐拍说明和边界行为。','',
            '## 阅读入口','',
