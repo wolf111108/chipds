@@ -1,0 +1,12 @@
++incdir+.
++incdir+rtl_v2
++incdir+sim_v2/uvm/units
+sim_v2/tb/rtl_v2_compile.sv
+rtl/dsp/dsp48e1_mul_model.sv
+rtl/dsp/dsp48e1_mul.sv
+rtl/dsp/bg_dsp_pack_2x2.sv
+rtl/dsp/bg_dsp_mac_2x2.sv
+sim_v2/uvm/units/v2_units_if.sv
+sim_v2/uvm/units/v2_unit_ref_pkg.sv
+sim_v2/uvm/units/v2_units_pkg.sv
+sim_v2/tb/tb_units.sv

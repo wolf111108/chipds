@@ -28,7 +28,7 @@ module bsc_prepare_bank (
     input  wire                          desc_ready,
     output wire [`V2_DESC_W-1:0]         desc_payload,
     // ---- 释放与查询 ---------------------------------------------------
-    input  wire                          release,        // event
+    input  wire                          \release ,      // event; escaped Verilog keyword, port name remains release
     input  wire [3:0]                    lookup_k,
     output wire [2*`V2_P-1:0]            lookup_bg,      // 取反后, mask 后
     output wire [`V2_P-1:0]              lookup_sign,

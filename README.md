@@ -27,6 +27,7 @@ RTL 顶层为 [`rtl/Accelerator_top.v`](rtl/Accelerator_top.v)。它具有相互
 ## 深入设计文档
 
 - [新版项目实现规范：BSC + DSP packing + PoT quantizer](docs/spec_v2/README.md)
+- [sim_v2：整机及 M01–M11 模块级 UVM、参考模型与回归入口](sim_v2/README.md)
 - [C 参考模型：数据流、数值表示与验证边界](docs/C_MODEL_CN.md)
 - [RTL 系统架构与设计细节](docs/RTL_ARCHITECTURE_CN.md)
 - [VC709 DSP48E1 模型、INT4/INT8 packing 与独立验证](docs/DSP_PACKING_CN.md)
@@ -39,6 +40,8 @@ RTL 顶层为 [`rtl/Accelerator_top.v`](rtl/Accelerator_top.v)。它具有相互
 | [`alg/`](alg/) | C 参考模型、输入/权重测试数据，以及一个简单的构建 Makefile |
 | [`rtl/`](rtl/) | 加速器 RTL、配置宏、SRAM 封装与存储器模型 |
 | [`sim/`](sim/) | UVM 测试平台、`tc_00_000` 示例、VIP，以及仿真器 Makefile |
+| [`rtl_v2/`](rtl_v2/) | BSC + DSP + PoT 的新模块与接口；大部分仍为实现骨架 |
+| [`sim_v2/`](sim_v2/) | 独立全设计/逐模块参考模型、UVM 测试、PoT/DSP 可移植回归与验证记录 |
 | [`syn/`](syn/) | Design Compiler 脚本、时序约束与历史报告 |
 | [`PR/`](PR/) | Innovus 布局布线 Tcl 脚本与设置文件 |
 | [`PT_Power_sim/`](PT_Power_sim/) | PrimeTime 时序/功耗脚本与历史报告 |

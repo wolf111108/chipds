@@ -1,0 +1,13 @@
++incdir+.
++incdir+rtl_v2
++incdir+sim_v2/uvm/system
++incdir+sim_v2/uvm/common
+sim_v2/tb/rtl_v2_compile.sv
+rtl/dsp/dsp48e1_mul_model.sv
+rtl/dsp/dsp48e1_mul.sv
+rtl/dsp/bg_dsp_pack_2x2.sv
+rtl/dsp/bg_dsp_mac_2x2.sv
+sim_v2/uvm/common/sim_v2_math_pkg.sv
+sim_v2/uvm/system/sim_v2_system_if.sv
+sim_v2/uvm/system/sim_v2_system_pkg.sv
+sim_v2/tb/tb_system.sv
