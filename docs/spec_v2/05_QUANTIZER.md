@@ -16,17 +16,17 @@ v1.0 使用 zero point=0，不包含一般定点乘数、非零零点补偿、Re
 
 对 token `t`、输出通道 `c`：
 
-\[
+$$
 x_{t,c}=\operatorname{signed33}(acc_{t,c})+\operatorname{signed33}(bias_q[c])
-\]
+$$
 
-\[
+$$
 z_{t,c}=\operatorname{RNE}\left(x_{t,c}\,2^{scale\_exp[c]}\right)
-\]
+$$
 
-\[
+$$
 q_{t,c}=\min\left(2^{Q-1}-1,\max\left(-2^{Q-1},z_{t,c}\right)\right),\quad Q\in\{4,8\}
-\]
+$$
 
 **必须先舍入，后饱和。** `out_saturated=1` 当且仅当舍入后的 `z` 小于输出下界或大于输出上界。舍入得到边界值不视为饱和。
 
@@ -41,16 +41,16 @@ q_{t,c}=\min\left(2^{Q-1}-1,\max\left(-2^{Q-1},z_{t,c}\right)\right),\quad Q\in\
 
 离线量化约定：
 
-\[
+$$
 A_{real}\approx S_a A_q,\qquad W_{real,c}\approx S_{w,c}W_{q,c},\qquad Y_{real}\approx S_yY_q.
-\]
+$$
 
 软件应提供：
 
-\[
+$$
 bias_q[c]=\operatorname{RNE}\left(\frac{bias_{real}[c]}{S_a S_{w,c}}\right),\qquad
 2^{scale\_exp[c]}\approx\frac{S_aS_{w,c}}{S_y}.
-\]
+$$
 
 硬件严格执行提供的整数 `bias_q` 和 `scale_exp`。当实际比例不是二次幂时，PoT 近似造成的精度变化由软件模型评估；硬件正确性比较必须使用相同的离线参数，不能在 golden 中重新使用原浮点比例。
 
@@ -79,9 +79,9 @@ signed7 中 −64…−32 和 32…63 是非法 exponent。配置校验模块必
 
 必须先把 `x` 符号扩展到 signed64 再左移。允许范围内：
 
-\[
+$$
 (-2^{32})\,2^{31}=-2^{63},\qquad (2^{32}-2)\,2^{31}=2^{63}-2^{32}.
-\]
+$$
 
 所以 signed64 可以准确容纳所有允许的中间结果。先在 32/33bit 上移位再扩展、或在饱和判断前截位，都违反此合同。SV/Verilog 的比较和加法操作数必须显式采用有符号类型，避免 unsigned 表达式传播。
 
