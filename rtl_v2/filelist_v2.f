@@ -1,9 +1,9 @@
-# rtl_v2 filelist (v2.0)
-# 使用: iverilog -g2005-sv -c rtl_v2/filelist_v2.f -s tb_xxx
+# rtl_v2 production sources; paths are relative to the repository root.
+# Example: iverilog -g2012 -c rtl_v2/filelist_v2.f -s bsc_accel_v2
 # 注意: 显式列出复用 DSP 源文件, 防止与旧 rtl/filelist.f 重复定义。
 
 # ---- v2 参数 ------------------------------------------------------
-rtl_v2/config_v2.vh
++incdir+rtl_v2
 
 # ---- 顶层 ----------------------------------------------------------
 rtl_v2/bsc_accel_v2.v

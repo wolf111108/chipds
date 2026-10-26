@@ -8,8 +8,14 @@
 `define CONFIG_V2_VH
 
 // ---- 编译期 profile（单元测试可取 P=2/4, C=16） --------------------
+// These three build-time choices can be supplied with -D/+define+.
+// Geometry/field widths below remain the v1.0 protocol constants.
+`ifndef V2_P
 `define V2_P          8      // 并行 token 数，必须为偶数
+`endif
+`ifndef V2_C
 `define V2_C          256    // 并行输出通道数，16 的正整数倍，最大 256
+`endif
 `define V2_T          16     // 一个 BSC 段的 K 位置数，固定
 `define V2_K_MAX      768    // 每 job 最大 K
 `define V2_SEG_MAX    48     // ceil(K_MAX/T)，也是 bitplane 存储固定 stride
@@ -20,7 +26,9 @@
 `define V2_LOAD_W     128    // 装载口数据位宽
 `define V2_ACT_RSP_DEPTH 2   // activation 读返回预留容量
 `define V2_W_RSP_DEPTH   4   // weight 读返回预留容量
-`define V2_USE_DSP48E1   0   // 0=自写模型 / 1=真实原语（接口已验证不变）
+`ifndef V2_USE_DSP48E1
+`define V2_USE_DSP48E1   0   // 0=portable DSP RTL / 1=vendor primitive
+`endif
 
 // ---- 派生常量（由 profile 计算，勿手改） ----------------------------
 `define V2_G_MAX      (`V2_ACT_MAX_BITS / 2)                 // 6
@@ -30,6 +38,7 @@
 // tile_meta 77 = job_id16 + tile_seq16 + bank_id1 + bg_index3
 //            + seg_id6 + k_base10 + token_mask P + k_mask16 + final1
 `define V2_TILE_META_W (16 + 16 + 1 + 3 + 6 + 10 + `V2_P + 16 + 1)
+`define V2_ACT_RSP_W  (`V2_TILE_META_W + `V2_BG_BITS + `V2_SIGN_BITS)
 `define V2_DESC_W     (`V2_TILE_META_W + 16 + 5 + 64)        // + keep/edn/addr_list
 `define V2_ISSUE_W    (`V2_TILE_META_W + 4 + 2*`V2_P + `V2_P)
 `define V2_W_REQ_W    (16 + 2 + 16 + 3 + 10)                 // 47

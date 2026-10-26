@@ -4,6 +4,10 @@
 
 默认payload宽度：cmd128、load162、load_rsp26、out91、status280、tile_meta77、act_rsp461、desc162、issue105、w_req47、w_rsp2095、mac2117、qin154。P/C变化时按协议公式推导，不把默认宽度复制成魔数。
 
+### RTL 物理端口名称
+
+本表中的 `context` 表示逻辑静态通道。由于 `context` 是 SystemVerilog 保留字，实际 RTL 使用 `job_controller.context_o` 和各接收模块的 `context_i`，顶层内部连线为 `job_context`。`tile_issued` 事件实际展开为 `tile_issued_valid` 与 `tile_issued_payload`。该命名映射不改变任何字段、位宽、握手或生命周期；named-port 实例化应使用实际名称。完整实现与优化记录见 [`rtl_v2/IMPLEMENTATION_NOTES.md`](../../rtl_v2/IMPLEMENTATION_NOTES.md)。
+
 ## M00 `bsc_accel_v2`
 
 | 端口组 | 相对模块方向 | 行为 |

@@ -12,22 +12,23 @@
 // =====================================================================
 `timescale 1ns/1ps
 `default_nettype none
+`include "config_v2.vh"
 
 module bsc_zero_mask (
     // ---- 原始 tile 输入（act_rsp 数据段） --------------------------
-    input  wire [2*`V2_PT-1:0]      raw_bg,        // lane l => raw_bg[2*l+:2]
-    input  wire [`V2_PT-1:0]        sign,          // lane l => sign[l]
+    input  wire [2*`V2_PT-1:0]             raw_bg,        // lane l => raw_bg[2*l+:2]
+    input  wire [`V2_PT-1:0]               sign,          // lane l => sign[l]
     // ---- job 上下文 ------------------------------------------------
-    input  wire [`V2_P-1:0]         token_mask,    // 有效=1
-    input  wire [15:0]              k_mask,        // 有效=1
-    input  wire [2:0]               bg_index,      // 数学位权 g；g==0 为最低组
-    input  wire                     skip_enable,   // 0=保留全部有效 K
+    input  wire [`V2_P-1:0]                token_mask,    // 有效=1
+    input  wire [15:0]                     k_mask,        // 有效=1
+    input  wire [2:0]                      bg_index,      // 数学位权 g；g==0 为最低组
+    input  wire                            skip_enable,   // 0=保留全部有效 K
     // ---- 输出 ------------------------------------------------------
-    output wire [2*`V2_PT-1:0]      normalized_bg, // 取反+mask，尚未加一
-    output wire [`V2_PT-1:0]        masked_sign,   // mask 后的原符号
-    output wire [15:0]              keep,          // 共享保留判定
-    output wire [79:0]              rank,          // exclusive prefix (16*5)
-    output wire [4:0]               edn            // sum(keep), 0..16
+    output wire [2*`V2_PT-1:0]             normalized_bg, // 取反+mask，尚未加一
+    output wire [`V2_PT-1:0]               masked_sign,   // mask 后的原符号
+    output wire [15:0]                     keep,          // 共享保留判定
+    output wire [79:0]                     rank,          // exclusive prefix (16*5)
+    output wire [4:0]                      edn            // sum(keep), 0..16
 );
     // ------------------------------------------------------------------
     // 实现依据 spec 00 §3（BG 数学含义）与 03 M05。纯组合，无时钟。
@@ -51,15 +52,15 @@ module bsc_zero_mask (
             wire [1:0] raw_g  = raw_bg[2*l +: 2];
             wire       s_l    = sign[l];
             wire [1:0] bg_eff = raw_g ^ (s_l ? 2'b11 : 2'b00);
-            wire [2:0] d_l;
 
             assign lane_valid[l]   = t_sel && k_sel;
             assign normalized_bg[2*l +: 2] = lane_valid[l] ? bg_eff : 2'b00;
             assign masked_sign[l]  = lane_valid[l] ? s_l : 1'b0;
             // D = bg + (s && g==0)：padding lane 的 bg/sign 均为 0，天然 D=0
-            assign d_l = {1'b0, normalized_bg[2*l +: 2]}
-                       + {2'b00, masked_sign[l] & (bg_index == 3'd0)};
-            assign lane_nonzero[l] = (d_l != 3'd0);
+            // D is a sum of unsigned, nonnegative terms; its zero test needs
+            // only an OR. Retain negative LSB raw=11 (BG=0, compensation=1).
+            assign lane_nonzero[l] = (|normalized_bg[2*l +: 2])
+                                  || (masked_sign[l] && (bg_index == 3'd0));
         end
     endgenerate
 
@@ -70,17 +71,14 @@ module bsc_zero_mask (
     // nonzero 已含 token/k mask（padding lane 恒 D=0），OR 不受 padding 污染。
     // ------------------------------------------------------------------
     wire keep_any [15:0];
-    genvar kk;
-    integer ti;                       // V2001 兼容：不在 for 内声明
+    genvar kk, ti;
     generate
         for (kk = 0; kk < `V2_T; kk = kk + 1) begin : keep_gen
-            reg or_all;
-            always @(*) begin
-                or_all = 1'b0;
-                for (ti = 0; ti < `V2_P; ti = ti + 1)
-                    or_all = or_all | lane_nonzero[ti*`V2_T + kk];
+            wire [`V2_P-1:0] token_nonzero;
+            for (ti = 0; ti < `V2_P; ti = ti + 1) begin : g_token
+                assign token_nonzero[ti] = lane_nonzero[ti*`V2_T + kk];
             end
-            assign keep_any[kk] = or_all;
+            assign keep_any[kk] = |token_nonzero;
             assign keep[kk] = k_mask[kk] && (skip_enable ? keep_any[kk] : 1'b1);
         end
     endgenerate
@@ -90,21 +88,22 @@ module bsc_zero_mask (
     // edn          = sum(keep)           0..16
     // 顺序累加的组合 for（常量边界 16），综合为前缀加法链。
     // ------------------------------------------------------------------
-    reg [4:0] prefix_cnt;
-    reg [79:0] rank_r;
-    reg [4:0]  edn_r;
+    reg [4:0] prefix_count;
+    reg [79:0] rank_d;
+    reg [4:0]  edn_d;
     integer ki;
     always @(*) begin
-        prefix_cnt = 5'd0;
-        edn_r      = 5'd0;
+        prefix_count = 5'd0;
+        rank_d     = 80'd0;
+        edn_d      = 5'd0;
         for (ki = 0; ki < 16; ki = ki + 1) begin
-            rank_r[5*ki +: 5] = prefix_cnt;      // exclusive：先存再累加
-            prefix_cnt = prefix_cnt + keep[ki];
+            rank_d[5*ki +: 5] = prefix_count;      // exclusive：先存再累加
+            prefix_count = prefix_count + {4'd0, keep[ki]};
         end
-        edn_r = prefix_cnt;                       // 循环结束即 sum(keep)
+        edn_d = prefix_count;                       // 循环结束即 sum(keep)
     end
-    assign rank = rank_r;
-    assign edn  = edn_r;
+    assign rank = rank_d;
+    assign edn  = edn_d;
 
 endmodule
 

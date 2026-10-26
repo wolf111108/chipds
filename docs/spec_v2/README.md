@@ -1,6 +1,6 @@
 # BSC-DSP v2：可据此编写 Verilog 的实现规范
 
-版本：**v1.0 / 2026-10-21 / implementation-ready specification**。这是一份新架构的实现合同，不代表整机RTL已完成。已存在并验证的资产是 `rtl/dsp/` 四个算术模块；新版BSC、调度、存储协议与PoT quantizer仍由后续实现完成。原 `rtl/`、`alg/`、`sim/` 保留作对照。
+版本：**v1.0 / 2026-10-21 / implementation-ready specification**。这是一份新架构的实现合同，原 `rtl/`、`alg/`、`sim/` 保留作对照。2026-10-26 实现状态：M00–M11 核心代码及互连已完成，基础静态检查通过，功能验收待本地完成；详见 [`rtl_v2/README.md`](../../rtl_v2/README.md) 和[实现优化记录](../../rtl_v2/IMPLEMENTATION_NOTES.md)。既有 `rtl/dsp/` 四个算术模块原样复用。
 
 本版保留论文的2bit BG、符号相关共享K跳过、双BSC准备/计算重叠和output-stationary累加；用DSP packing替代BPE局部乘法，用独立PoT quantizer实现输出数值转换，用明确的事务与所有权替代旧时序例外信号。
 
@@ -43,4 +43,4 @@
 
 论文描述目标方法；旧RTL描述可参考的已有实现；本规范明确新项目的合同。PoT缩放、ready/valid协议、单任务约束和软件tile调度是本项目的工程选择，不归因于论文。
 
-建议新代码目录为 `rtl_v2/{control,memory,bsc,compute,output,wrappers}`、`sim_v2/`、`alg/v2/`；这些目录是规划，不暗示已有实现。第一块建议编写 `pot_quantizer` 并通过边界向量，再写BSC纯组合检测/压缩，最后接入已有DSP算术。
+规范最初建议按 `pot_quantizer`、BSC纯组合检测/压缩、DSP算术和整机互连的顺序实现。当前实现位于 `rtl_v2/{control,memory,bsc,compute,output}`；可选系统外壳仍按 §01.7 单列，具体源码状态与编译入口以 `rtl_v2/README.md` 为准。

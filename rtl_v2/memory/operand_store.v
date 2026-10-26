@@ -1,246 +1,309 @@
 // =====================================================================
-// operand_store -- 操作数/参数图像存储与读写适配
-// Spec: docs/spec_v2/03_MODULES.md M02；布局: 02_PROTOCOLS.md §2.1
+// operand_store -- loaded operand images and reserved read responses
+// Spec: docs/spec_v2/02_PROTOCOLS.md sections 2/5/6; 03_MODULES.md M02.
 //
-// region 0 ACT_BG   tile 内 bit = 2*(t*T+k); tile 字节起点 =
-//                  (g*SEG_MAX+seg)*(P*T*2/8)
-// region 1 ACT_SIGN tile 内 bit = t*T+k; tile 字节起点 = seg*(P*T/8)
-// region 2 WEIGHT   byte = k_abs*C + c（W4 用低 4bit）
-// region 3 QPARAM   byte = 8*c; [31:0]=bias, [38:32]=exp, [63:39]=0
-//
-// baseline 读延迟 2 拍, 但端口是弹性请求/响应; 必须为不可停的 RAM
-// 响应预留槽（act 2 / weight 4）; 读端口独立仲裁, 不允许 ACT 背压
-// 破坏 WEIGHT 数据。RAM 内容不用 rst 清零, 只清请求/响应控制。
-// 实现可分为 act_store / weight_store / quant_param_store + 两个响应 FIFO。
+// All region addresses count 128-bit words; data byte zero is the LSB.
+// The two read ports have independent credits and independent pipelines.
+// E1 accepts a request and reserves a response slot, E2 registers that
+// slot's response, and E3 is the earliest response acceptance edge.
+// A reserved slot cannot be reused until its response is accepted.
 // =====================================================================
 `timescale 1ns/1ps
+`include "config_v2.vh"
 `default_nettype none
 
 module operand_store (
-    input  wire                      clk,
-    input  wire                      rst,
-    // ---- 装载 --------------------------------------------------------
-    input  wire                      load_valid,
-    output wire                      load_ready,     // 仅 load_enable 时为 1
-    input  wire [`V2_LOAD_W_TOTAL-1:0] load_payload, // region/addr/data/strb
-    output wire                      load_rsp_valid,
-    input  wire                      load_rsp_ready,
-    output reg  [`V2_LOAD_RSP_W-1:0] load_rsp_payload,
-    input  wire                      load_enable,
-    output wire                      load_idle,
-    // ---- ACT tile 读写 -----------------------------------------------
-    input  wire                      act_req_valid,
-    output wire                      act_req_ready,
-    input  wire [`V2_TILE_META_W-1:0] act_req_payload,
-    output wire                      act_rsp_valid,
-    input  wire                      act_rsp_ready,
-    output reg  [`V2_TILE_META_W+`V2_BG_BITS+`V2_SIGN_BITS-1:0] act_rsp_payload,
-    // ---- weight 行读写 -----------------------------------------------
-    input  wire                      w_req_valid,
-    output wire                      w_req_ready,
-    input  wire [`V2_W_REQ_W-1:0]    w_req_payload,
-    output wire                      w_rsp_valid,
-    input  wire                      w_rsp_ready,
-    output reg  [`V2_W_RSP_W-1:0]    w_rsp_payload,
-    // ---- 参数表（static） ---------------------------------------------
-    output wire [64*`V2_C-1:0]       qtable
+    input  wire                       clk,
+    input  wire                       rst,
+
+    input  wire                       load_valid,
+    output wire                       load_ready,
+    input  wire [`V2_LOAD_W_TOTAL-1:0] load_payload,
+    output wire                       load_rsp_valid,
+    input  wire                       load_rsp_ready,
+    output wire [`V2_LOAD_RSP_W-1:0]   load_rsp_payload,
+    input  wire                       load_enable,
+    output wire                       load_idle,
+
+    input  wire                       act_req_valid,
+    output wire                       act_req_ready,
+    input  wire [`V2_TILE_META_W-1:0]  act_req_payload,
+    output wire                       act_rsp_valid,
+    input  wire                       act_rsp_ready,
+    output wire [`V2_TILE_META_W+`V2_BG_BITS+`V2_SIGN_BITS-1:0] act_rsp_payload,
+
+    input  wire                       w_req_valid,
+    output wire                       w_req_ready,
+    input  wire [`V2_W_REQ_W-1:0]      w_req_payload,
+    output wire                       w_rsp_valid,
+    input  wire                       w_rsp_ready,
+    output wire [`V2_W_RSP_W-1:0]      w_rsp_payload,
+
+    output wire [64*`V2_C-1:0]         qtable
 );
-    // ------------------------------------------------------------------
-    // TODO(V2): 四个 region 的行为 RAM + 地址公式展开 + 响应 FIFO/tag 流水
-    // ==================================================================
-    // 实现依据 spec 03 M02 + 02 §2.1 布局。行为 RAM（核心仿真基线）。
-    // ==================================================================
-    // region 0/1 的尺寸按 bit 计算（每 128bit 一个装载字），
-    // region 2/3 按 byte 计算（每 16 byte 一个装载字）。
-    localparam ACT_BG_WORDS   = (`V2_G_MAX*`V2_SEG_MAX*`V2_PT*2 + 127)/128;  // 9216B -> 576
-    localparam ACT_SIGN_WORDS = (`V2_SEG_MAX*`V2_PT + 127)/128;              // 768B  -> 48
-    localparam WEIGHT_WORDS   = (`V2_K_MAX*`V2_C + 15)/16;                   // 196608B -> 12288
-    localparam QPARAM_WORDS   = (8*`V2_C + 15)/16;                           // 2048B   -> 128
+    localparam [31:0] ACT_BG_WORDS =
+        (`V2_G_MAX * `V2_SEG_MAX * `V2_BG_BITS + 127) / 128;
+    localparam [31:0] ACT_SIGN_WORDS =
+        (`V2_SEG_MAX * `V2_SIGN_BITS + 127) / 128;
+    localparam [31:0] WEIGHT_WORDS = (`V2_K_MAX * `V2_C + 15) / 16;
+    localparam [31:0] QPARAM_WORDS = (8 * `V2_C + 15) / 16;
+    localparam [31:0] SEGMENT_STRIDE = `V2_SEG_MAX;
+    localparam [31:0] ACT_TILE_BITS = `V2_BG_BITS;
+    localparam [31:0] SIGN_TILE_BITS = `V2_SIGN_BITS;
+    localparam [31:0] WEIGHT_WORDS_PER_ROW = `V2_C / 16;
+    localparam integer ACT_RESPONSE_W =
+        `V2_TILE_META_W + `V2_BG_BITS + `V2_SIGN_BITS;
+    localparam integer ACT_DEPTH = `V2_ACT_RSP_DEPTH;
+    localparam integer WEIGHT_DEPTH = `V2_W_RSP_DEPTH;
 
-    reg [127:0] ram_act_bg   [0:ACT_BG_WORDS-1];
-    reg [127:0] ram_act_sign [0:ACT_SIGN_WORDS-1];
-    reg [127:0] ram_weight   [0:WEIGHT_WORDS-1];
-    reg [127:0] ram_qparam   [0:QPARAM_WORDS-1];
+    // Behavioral, single-clock memories. Reset clears control, not images.
+    reg [127:0] act_bg_mem   [0:ACT_BG_WORDS-1];
+    reg [127:0] act_sign_mem [0:ACT_SIGN_WORDS-1];
+    reg [127:0] weight_mem   [0:WEIGHT_WORDS-1];
+    reg [127:0] qparam_mem   [0:QPARAM_WORDS-1];
 
-    // 字段布局（实测与 UVM write_word 对齐）: strb[161:146],
-    // data[145:18], addr[17:2], region[1:0]
-    wire [1:0]  l_region = load_payload[1:0];
-    wire [15:0] l_addr   = load_payload[17:2];
-    wire [127:0] l_data  = load_payload[145:18];
-    wire [15:0] l_strb   = load_payload[161:146];
+    wire [1:0]   load_region    = load_payload[1:0];
+    wire [15:0]  load_word_addr = load_payload[17:2];
+    wire [127:0] load_data      = load_payload[145:18];
+    wire [15:0]  load_strb      = load_payload[161:146];
+    reg          load_addr_valid;
 
-    function [15:0] word_limit(input [1:0] region);
-        word_limit = (region == 2'd0) ? ACT_BG_WORDS[15:0] :
-                     (region == 2'd1) ? ACT_SIGN_WORDS[15:0] :
-                     (region == 2'd2) ? WEIGHT_WORDS[15:0] :
-                                        QPARAM_WORDS[15:0];
-    endfunction
+    always @(*) begin
+        case (load_region)
+            2'd0: load_addr_valid = ({16'd0, load_word_addr} < ACT_BG_WORDS);
+            2'd1: load_addr_valid = ({16'd0, load_word_addr} < ACT_SIGN_WORDS);
+            2'd2: load_addr_valid = ({16'd0, load_word_addr} < WEIGHT_WORDS);
+            2'd3: load_addr_valid = ({16'd0, load_word_addr} < QPARAM_WORDS);
+            default: load_addr_valid = 1'b0;
+        endcase
+    end
 
-    wire addr_ok = (l_addr < word_limit(l_region));
+    // One elastic response slot; a consumed response can be replaced on
+    // the same edge. Invalid addresses respond once without changing RAM.
+    reg                          load_rsp_valid_q;
+    reg [`V2_LOAD_RSP_W-1:0]     load_rsp_payload_q;
+    assign load_ready = !rst && load_enable &&
+                        (!load_rsp_valid_q || load_rsp_ready);
+    assign load_rsp_valid   = !rst && load_rsp_valid_q;
+    assign load_rsp_payload = load_rsp_payload_q;
+    assign load_idle        = !load_rsp_valid_q;
+    wire load_fire     = load_valid && load_ready;
+    wire load_rsp_fire = load_rsp_valid && load_rsp_ready;
 
-    // ---- load 通道: 每 fire 恰一次响应 --------------------------------
-    assign load_ready = load_enable && !load_rsp_valid;
-
-    reg        load_rsp_v_q = 1'b0;
-    reg [25:0] load_rsp_q;
-    assign load_rsp_valid   = load_rsp_v_q;
-    assign load_rsp_payload = load_rsp_q;
-
-    integer b;
-    reg [127:0] wr_word;
+    integer load_byte;
     always @(posedge clk) begin
         if (rst) begin
-            load_rsp_v_q <= 1'b0;
+            load_rsp_valid_q <= 1'b0;
         end else begin
-            if (load_rsp_valid && load_rsp_ready)
-                load_rsp_v_q <= 1'b0;
-            if (load_valid && load_ready) begin
-                load_rsp_v_q <= 1'b1;
-                load_rsp_q   <= {addr_ok ? 8'd0 : 8'd1, l_addr, l_region};  // code[25:18], addr[17:2], region[1:0]
-                if (addr_ok) begin
-                    case (l_region)
-                        2'd0: begin
-                            wr_word = ram_act_bg[l_addr];
-                            for (b = 0; b < 16; b = b + 1)
-                                if (l_strb[b]) wr_word[8*b +: 8] = l_data[8*b +: 8];
-                            ram_act_bg[l_addr] = wr_word;
+            if (load_rsp_fire)
+                load_rsp_valid_q <= 1'b0;
+            if (load_fire) begin
+                load_rsp_valid_q   <= 1'b1;
+                load_rsp_payload_q <= {
+                    load_addr_valid ? 8'd0 : 8'd1, load_word_addr, load_region
+                };
+                if (load_addr_valid) begin
+                    for (load_byte = 0; load_byte < 16; load_byte = load_byte + 1) begin
+                        if (load_strb[load_byte]) begin
+                            case (load_region)
+                                2'd0: act_bg_mem[load_word_addr][8*load_byte +: 8]
+                                          <= load_data[8*load_byte +: 8];
+                                2'd1: act_sign_mem[load_word_addr][8*load_byte +: 8]
+                                          <= load_data[8*load_byte +: 8];
+                                2'd2: weight_mem[load_word_addr][8*load_byte +: 8]
+                                          <= load_data[8*load_byte +: 8];
+                                2'd3: qparam_mem[load_word_addr][8*load_byte +: 8]
+                                          <= load_data[8*load_byte +: 8];
+                                default: begin end
+                            endcase
                         end
-                        2'd1: begin
-                            wr_word = ram_act_sign[l_addr];
-                            for (b = 0; b < 16; b = b + 1)
-                                if (l_strb[b]) wr_word[8*b +: 8] = l_data[8*b +: 8];
-                            ram_act_sign[l_addr] = wr_word;
-                        end
-                        2'd2: begin
-                            wr_word = ram_weight[l_addr];
-                            for (b = 0; b < 16; b = b + 1)
-                                if (l_strb[b]) wr_word[8*b +: 8] = l_data[8*b +: 8];
-                            ram_weight[l_addr] = wr_word;
-                        end
-                        default: begin
-                            wr_word = ram_qparam[l_addr];
-                            for (b = 0; b < 16; b = b + 1)
-                                if (l_strb[b]) wr_word[8*b +: 8] = l_data[8*b +: 8];
-                            ram_qparam[l_addr] = wr_word;
-                        end
-                    endcase
+                    end
                 end
             end
         end
     end
 
-    assign load_idle = !load_rsp_valid;   // 无未完成响应
-
-    // ---- qtable（static） ---------------------------------------------
-    genvar qc;
+    // QPARAM is an indexed static table, with two channels per load word.
+    genvar qchannel;
     generate
-        for (qc = 0; qc < `V2_C; qc = qc + 1) begin : qtbl
-            assign qtable[64*qc +: 64] = ram_qparam[qc/2][64*(qc%2) +: 64];
+        for (qchannel = 0; qchannel < `V2_C; qchannel = qchannel + 1) begin : g_qtable
+            assign qtable[64*qchannel +: 64] =
+                qparam_mem[qchannel/2][64*(qchannel%2) +: 64];
         end
     endgenerate
 
-    // ---- ACT 读: 2 槽深响应 FIFO（V2001: 平铺 reg 数组代替 struct） -----
-    // 必须真正保存 2 项：act_cnt_q 允许两个在途请求，若只有单寄存器，
-    // 第二个 fire 会覆盖尚未交付的第一项（tag/数据错配）。
-    reg [`V2_TILE_META_W+`V2_BG_BITS+`V2_SIGN_BITS-1:0] act_fifo [0:1];
-    reg [1:0] act_cnt_q = 2'd0;
-    reg       act_head_q = 1'b0;
+    // ACT addresses retain the fixed profile stride even for edge tiles.
+    // Every BG pair is naturally aligned and cannot cross a 128-bit word.
+    wire [2:0] act_bg_index = act_req_payload[35:33];
+    wire [5:0] act_segment  = act_req_payload[41:36];
+    wire [31:0] act_bg_bit_base =
+        ({29'd0, act_bg_index} * SEGMENT_STRIDE + {26'd0, act_segment}) * ACT_TILE_BITS;
+    wire [31:0] act_sign_bit_base = {26'd0, act_segment} * SIGN_TILE_BITS;
+    wire act_addr_valid = (act_bg_index < `V2_G_MAX) &&
+                          (act_segment < `V2_SEG_MAX);
 
-    assign act_req_ready = (act_cnt_q != 2'd2);
-
-    // 读数据组装: tile 起点 = (g*SEG+seg)*(PT*2) bit
-    wire [9:0] a_g   = act_req_payload[35:33];
-    wire [5:0] a_seg = act_req_payload[41:36];
-    wire [31:0] act_bit_base = (a_g*`V2_SEG_MAX + a_seg) * (`V2_PT*2);
-    wire [31:0] sgn_bit_base = a_seg * `V2_PT;
-
-    reg [`V2_BG_BITS-1:0]   rd_bg;
-    reg [`V2_SIGN_BITS-1:0] rd_sign;
-    integer ai;
-    reg [31:0] absbit;
+    reg [`V2_BG_BITS-1:0]   act_bg_read;
+    reg [`V2_SIGN_BITS-1:0] act_sign_read;
+    reg [31:0] act_bg_bit_addr;
+    reg [31:0] act_sign_bit_addr;
+    integer act_lane;
     always @(*) begin
-        for (ai = 0; ai < `V2_PT; ai = ai + 1) begin
-            absbit = act_bit_base + 2*ai;
-            // 2bit BG 低位在前: mem[absbit] 是 LSB, mem[absbit+1] 是 MSB
-            rd_bg[2*ai +: 2] = {
-                ram_act_bg[absbit/128][(absbit%128)+1],
-                ram_act_bg[absbit/128][absbit%128]
-            };
-            rd_sign[ai] = ram_act_sign[(sgn_bit_base+ai)/128][(sgn_bit_base+ai)%128];
+        act_bg_read       = {`V2_BG_BITS{1'b0}};
+        act_sign_read     = {`V2_SIGN_BITS{1'b0}};
+        act_bg_bit_addr   = 32'd0;
+        act_sign_bit_addr = 32'd0;
+        if (act_req_valid && act_addr_valid) begin
+            for (act_lane = 0; act_lane < `V2_PT; act_lane = act_lane + 1) begin
+                act_bg_bit_addr   = act_bg_bit_base + 32'd2 * $unsigned(act_lane);
+                act_sign_bit_addr = act_sign_bit_base + $unsigned(act_lane);
+                act_bg_read[2*act_lane +: 2] =
+                    act_bg_mem[act_bg_bit_addr >> 7][act_bg_bit_addr[6:0] +: 2];
+                act_sign_read[act_lane] =
+                    act_sign_mem[act_sign_bit_addr >> 7][act_sign_bit_addr[6:0]];
+            end
         end
     end
 
-    assign act_rsp_valid   = (act_cnt_q != 2'd0);
-    assign act_rsp_payload = act_fifo[act_head_q];
+    // The pipeline is not stalled by act_rsp_ready. Reserving its future
+    // FIFO destination on E1 guarantees that its E2 write always fits.
+    reg [ACT_RESPONSE_W-1:0] act_read_payload_q;
+    reg                      act_read_valid_q;
+    reg                      act_read_slot_q;
+    reg [ACT_RESPONSE_W-1:0] act_response_q [0:ACT_DEPTH-1];
+    reg [ACT_DEPTH-1:0]      act_response_valid_q;
+    reg                      act_head_q;
+    reg                      act_tail_q;
+    reg [1:0]                act_reserved_q;
 
+    // No combinational path from response-ready to request-ready.
+    assign act_req_ready = !rst && (act_reserved_q < 2'd2);
+    assign act_rsp_valid = !rst && act_response_valid_q[act_head_q];
+    assign act_rsp_payload = act_response_q[act_head_q];
     wire act_req_fire = act_req_valid && act_req_ready;
     wire act_rsp_fire = act_rsp_valid && act_rsp_ready;
 
-    // fire 后写入 tail（= head + 在途数，模 2）；交付只走 head。
-    // 由于 valid 取自寄存的计数，响应至少晚于请求一个时钟沿。
     always @(posedge clk) begin
         if (rst) begin
-            act_cnt_q  <= 2'd0;
-            act_head_q <= 1'b0;
+            act_read_valid_q     <= 1'b0;
+            act_response_valid_q <= {ACT_DEPTH{1'b0}};
+            act_head_q           <= 1'b0;
+            act_tail_q           <= 1'b0;
+            act_reserved_q       <= 2'd0;
         end else begin
-            if (act_req_fire)
-                act_fifo[act_head_q ^ act_cnt_q[0]]
-                    <= {rd_sign, rd_bg, act_req_payload};
-
-            if (act_rsp_fire)
-                act_head_q <= ~act_head_q;
-
+            act_read_valid_q <= act_req_fire;
+            if (act_req_fire) begin
+                act_read_payload_q <= {act_sign_read, act_bg_read, act_req_payload};
+                act_read_slot_q    <= act_tail_q;
+                act_tail_q         <= ~act_tail_q;
+            end
+            if (act_read_valid_q) begin
+                act_response_q[act_read_slot_q]       <= act_read_payload_q;
+                act_response_valid_q[act_read_slot_q] <= 1'b1;
+            end
+            if (act_rsp_fire) begin
+                act_response_valid_q[act_head_q] <= 1'b0;
+                act_head_q                      <= ~act_head_q;
+            end
             case ({act_req_fire, act_rsp_fire})
-                2'b10:   act_cnt_q <= act_cnt_q + 2'd1;
-                2'b01:   act_cnt_q <= act_cnt_q - 2'd1;
-                default: act_cnt_q <= act_cnt_q;
+                2'b10: act_reserved_q <= act_reserved_q + 2'd1;
+                2'b01: act_reserved_q <= act_reserved_q - 2'd1;
+                default: act_reserved_q <= act_reserved_q;
             endcase
         end
     end
 
-    // ---- WEIGHT 读: 4 槽深环形 FIFO（V2001 平铺） -----------------------
-    reg [8*`V2_C+46:0] w_fifo [0:3];    // {weight(8C), tag(47)}
-    reg [2:0] w_cnt_q = 3'd0;
-    reg [1:0] w_head_q = 2'd0, w_tail_q = 2'd0;
-
-    assign w_req_ready = (w_cnt_q != 3'd4);
-
-    wire [9:0] w_k = w_req_payload[46:37];
-    wire [31:0] w_row_byte = w_k * `V2_C;
-
-    reg [8*`V2_C-1:0] rd_row;
-    integer wc;
-    reg [31:0] wbyte;
+    // Each complete weight occupies a byte in both W4 and W8 modes.
+    // C is a multiple of 16, so rows and their load words are aligned.
+    wire [9:0] weight_k_abs = w_req_payload[46:37];
+    wire [31:0] weight_row_word = {22'd0, weight_k_abs} * WEIGHT_WORDS_PER_ROW;
+    wire weight_addr_valid = (weight_k_abs < `V2_K_MAX);
+    reg [8*`V2_C-1:0] weight_read;
+    integer weight_channel;
     always @(*) begin
-        for (wc = 0; wc < `V2_C; wc = wc + 1) begin
-            wbyte = w_row_byte + wc;
-            // weight 按 byte 寻址：每 16 byte 一个装载字，字内 8bit 对齐
-            rd_row[8*wc +: 8] = ram_weight[wbyte/16][8*(wbyte%16) +: 8];
+        weight_read = {(8*`V2_C){1'b0}};
+        if (w_req_valid && weight_addr_valid) begin
+            for (weight_channel = 0; weight_channel < `V2_C;
+                 weight_channel = weight_channel + 1) begin
+                weight_read[8*weight_channel +: 8] =
+                    weight_mem[weight_row_word + ($unsigned(weight_channel) >> 4)]
+                              [8*(weight_channel%16) +: 8];
+            end
         end
     end
 
+    reg [`V2_W_RSP_W-1:0] weight_read_payload_q;
+    reg                    weight_read_valid_q;
+    reg [1:0]              weight_read_slot_q;
+    reg [`V2_W_RSP_W-1:0] weight_response_q [0:WEIGHT_DEPTH-1];
+    reg [WEIGHT_DEPTH-1:0] weight_response_valid_q;
+    reg [1:0]              weight_head_q;
+    reg [1:0]              weight_tail_q;
+    reg [2:0]              weight_reserved_q;
+
+    assign w_req_ready   = !rst && (weight_reserved_q < 3'd4);
+    assign w_rsp_valid   = !rst && weight_response_valid_q[weight_head_q];
+    assign w_rsp_payload = weight_response_q[weight_head_q];
     wire w_req_fire = w_req_valid && w_req_ready;
-    assign w_rsp_valid   = (w_cnt_q != 3'd0);
-    assign w_rsp_payload = w_fifo[w_head_q];
     wire w_rsp_fire = w_rsp_valid && w_rsp_ready;
 
     always @(posedge clk) begin
         if (rst) begin
-            w_cnt_q <= 3'd0; w_head_q <= 2'd0; w_tail_q <= 2'd0;
+            weight_read_valid_q     <= 1'b0;
+            weight_response_valid_q <= {WEIGHT_DEPTH{1'b0}};
+            weight_head_q           <= 2'd0;
+            weight_tail_q           <= 2'd0;
+            weight_reserved_q       <= 3'd0;
         end else begin
+            weight_read_valid_q <= w_req_fire;
             if (w_req_fire) begin
-                w_fifo[w_tail_q] <= {rd_row, w_req_payload[46:0]};
-                w_tail_q <= w_tail_q + 2'd1;
+                weight_read_payload_q <= {weight_read, w_req_payload};
+                weight_read_slot_q    <= weight_tail_q;
+                weight_tail_q         <= weight_tail_q + 2'd1;
             end
-            if (w_rsp_fire)
-                w_head_q <= w_head_q + 2'd1;
+            if (weight_read_valid_q) begin
+                weight_response_q[weight_read_slot_q]       <= weight_read_payload_q;
+                weight_response_valid_q[weight_read_slot_q] <= 1'b1;
+            end
+            if (w_rsp_fire) begin
+                weight_response_valid_q[weight_head_q] <= 1'b0;
+                weight_head_q                         <= weight_head_q + 2'd1;
+            end
             case ({w_req_fire, w_rsp_fire})
-                2'b10: w_cnt_q <= w_cnt_q + 3'd1;
-                2'b01: w_cnt_q <= w_cnt_q - 3'd1;
-                default: w_cnt_q <= w_cnt_q;
+                2'b10: weight_reserved_q <= weight_reserved_q + 3'd1;
+                2'b01: weight_reserved_q <= weight_reserved_q - 3'd1;
+                default: weight_reserved_q <= weight_reserved_q;
             endcase
         end
     end
+
+`ifndef SYNTHESIS
+    initial begin
+        if ((ACT_DEPTH != 2) || (WEIGHT_DEPTH != 4))
+            $fatal(1, "operand_store: v1 requires ACT=2 and WEIGHT=4 response credits");
+        if ((ACT_BG_WORDS > 32'd65536) || (ACT_SIGN_WORDS > 32'd65536) ||
+            (WEIGHT_WORDS > 32'd65536) || (QPARAM_WORDS > 32'd65536))
+            $fatal(1, "operand_store: region capacity exceeds the 16-bit word address");
+    end
+
+    always @(posedge clk) begin
+        if (!rst) begin
+            if (act_req_fire && !act_addr_valid)
+                $fatal(1, "operand_store: activation request exceeds the profile");
+            if (w_req_fire && !weight_addr_valid)
+                $fatal(1, "operand_store: weight request exceeds the profile");
+            if ((act_reserved_q > 2'd2) || (weight_reserved_q > 3'd4))
+                $fatal(1, "operand_store: response credit overflow");
+            if (act_read_valid_q && act_response_valid_q[act_read_slot_q])
+                $fatal(1, "operand_store: activation return overwrites an unread response");
+            if (weight_read_valid_q && weight_response_valid_q[weight_read_slot_q])
+                $fatal(1, "operand_store: weight return overwrites an unread response");
+            if (act_rsp_fire && (act_reserved_q == 2'd0))
+                $fatal(1, "operand_store: activation response credit underflow");
+            if (w_rsp_fire && (weight_reserved_q == 3'd0))
+                $fatal(1, "operand_store: weight response credit underflow");
+        end
+    end
+`endif
 
 endmodule
 

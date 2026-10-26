@@ -10,31 +10,32 @@
 // ============================================================================
 `timescale 1ns/1ps
 `default_nettype none
+`include "config_v2.vh"
 
 module bsc_prepare_bank (
-    input  wire clk,
-    input  wire rst,
+    input  wire                            clk,
+    input  wire                            rst,
 
-    input  wire                       reserve,
-    input  wire [`V2_TILE_META_W-1:0] reserve_meta,
-    input  wire                       skip_enable,
+    input  wire                            reserve,
+    input  wire [`V2_TILE_META_W-1:0]      reserve_meta,
+    input  wire                            skip_enable,
 
-    input  wire tile_valid,
-    output wire tile_ready,
+    input  wire                            tile_valid,
+    output wire                            tile_ready,
     input  wire [`V2_TILE_META_W+`V2_BG_BITS+`V2_SIGN_BITS-1:0]
                tile_payload,
 
-    output wire                  desc_valid,
-    input  wire                  desc_ready,
-    output wire [`V2_DESC_W-1:0] desc_payload,
+    output wire                            desc_valid,
+    input  wire                            desc_ready,
+    output wire [`V2_DESC_W-1:0]           desc_payload,
 
-    input  wire               release_i,
-    input  wire [3:0]         lookup_k,
-    output wire [2*`V2_P-1:0] lookup_bg,
-    output wire [`V2_P-1:0]   lookup_sign,
-    output wire               free
+    input  wire                            release_i,
+    input  wire [3:0]                      lookup_k,
+    output wire [2*`V2_P-1:0]              lookup_bg,
+    output wire [`V2_P-1:0]                lookup_sign,
+    output wire                            free
 );
-    localparam TMW = `V2_TILE_META_W;
+    localparam integer META_W = `V2_TILE_META_W;
 
     localparam [2:0]
         S_FREE    = 3'd0,
@@ -46,27 +47,25 @@ module bsc_prepare_bank (
 
     reg [2:0] state_q, state_d;
 
-    reg [TMW-1:0]           resv_meta_q;
-    reg [TMW-1:0]           meta_q;
-    reg [`V2_BG_BITS-1:0]   raw_q;
-    reg [`V2_SIGN_BITS-1:0] sign_q;
-    reg                     skip_q;
+    reg [META_W-1:0]           reserved_meta_q;
+    // C1 stores raw lanes; C2 replaces them with normalized/masked lanes.
+    // The raw copy is dead after DETECT, so no second full tile is needed.
+    reg [`V2_BG_BITS-1:0]      bg_q;
+    reg [`V2_SIGN_BITS-1:0]    sign_q;
+    reg                       skip_enable_q;
+    reg [15:0]                keep_q;
+    reg [79:0]                rank_q;
+    reg [4:0]                 edn_q;
+    reg [63:0]                addr_list_q;
 
-    reg [`V2_BG_BITS-1:0]   norm_bg_q;
-    reg [`V2_SIGN_BITS-1:0] msign_q;
-    reg [15:0]              keep_q;
-    reg [79:0]              rank_q;
-    reg [4:0]               edn_q;
-    reg [63:0]              addr_q;
-
-    wire [TMW-1:0] tile_meta =
-        tile_payload[0 +: TMW];
+    wire [META_W-1:0] tile_meta =
+        tile_payload[0 +: META_W];
 
     wire [`V2_BG_BITS-1:0] tile_raw =
-        tile_payload[TMW +: `V2_BG_BITS];
+        tile_payload[META_W +: `V2_BG_BITS];
 
     wire [`V2_SIGN_BITS-1:0] tile_sign =
-        tile_payload[TMW+`V2_BG_BITS +: `V2_SIGN_BITS];
+        tile_payload[META_W+`V2_BG_BITS +: `V2_SIGN_BITS];
 
     wire [`V2_BG_BITS-1:0]   zm_norm_bg;
     wire [`V2_SIGN_BITS-1:0] zm_sign;
@@ -79,12 +78,12 @@ module bsc_prepare_bank (
     wire desc_fire = desc_valid && desc_ready;
 
     bsc_zero_mask u_zero_mask (
-        .raw_bg        (raw_q),
+        .raw_bg        (bg_q),
         .sign          (sign_q),
-        .token_mask    (meta_q[52 +: `V2_P]),
-        .k_mask        (meta_q[52+`V2_P +: 16]),
-        .bg_index      (meta_q[35:33]),
-        .skip_enable   (skip_q),
+        .token_mask    (reserved_meta_q[52 +: `V2_P]),
+        .k_mask        (reserved_meta_q[52+`V2_P +: 16]),
+        .bg_index      (reserved_meta_q[35:33]),
+        .skip_enable   (skip_enable_q),
         .normalized_bg (zm_norm_bg),
         .masked_sign   (zm_sign),
         .keep          (zm_keep),
@@ -115,63 +114,64 @@ module bsc_prepare_bank (
 
     always @(posedge clk) begin
         if (rst) begin
-            state_q     <= S_FREE;
-            resv_meta_q <= {TMW{1'b0}};
-            meta_q      <= {TMW{1'b0}};
-            raw_q       <= {`V2_BG_BITS{1'b0}};
-            sign_q      <= {`V2_SIGN_BITS{1'b0}};
-            skip_q      <= 1'b0;
-            norm_bg_q   <= {`V2_BG_BITS{1'b0}};
-            msign_q     <= {`V2_SIGN_BITS{1'b0}};
-            keep_q      <= 16'b0;
-            rank_q      <= 80'b0;
-            edn_q       <= 5'b0;
-            addr_q      <= 64'b0;
+            state_q         <= S_FREE;
+            reserved_meta_q <= {META_W{1'b0}};
+            bg_q            <= {`V2_BG_BITS{1'b0}};
+            sign_q          <= {`V2_SIGN_BITS{1'b0}};
+            skip_enable_q   <= 1'b0;
+            keep_q          <= 16'd0;
+            rank_q          <= 80'd0;
+            edn_q           <= 5'd0;
+            addr_list_q     <= 64'd0;
         end else begin
             state_q <= state_d;
 
             if (state_q == S_FREE && reserve)
-                resv_meta_q <= reserve_meta;
+                reserved_meta_q <= reserve_meta;
 
             if (tile_fire) begin
-                meta_q <= tile_meta;
-                raw_q  <= tile_raw;
-                sign_q <= tile_sign;
-                skip_q <= skip_enable;
+                bg_q          <= tile_raw;
+                sign_q        <= tile_sign;
+                skip_enable_q <= skip_enable;
             end
 
             if (state_q == S_DETECT) begin
-                norm_bg_q <= zm_norm_bg;
-                msign_q   <= zm_sign;
-                keep_q    <= zm_keep;
-                rank_q    <= zm_rank;
-                edn_q     <= zm_edn;
+                bg_q   <= zm_norm_bg;
+                sign_q <= zm_sign;
+                keep_q <= zm_keep;
+                rank_q <= zm_rank;
+                edn_q  <= zm_edn;
             end
 
             if (state_q == S_COMPACT)
-                addr_q <= compact_addr;
+                addr_list_q <= compact_addr;
         end
     end
 
-    assign free         = (state_q == S_FREE);
-    assign tile_ready   = (state_q == S_FETCH);
-    assign desc_valid   = (state_q == S_READY);
+    assign free         = !rst && (state_q == S_FREE);
+    assign tile_ready   = !rst && (state_q == S_FETCH);
+    assign desc_valid   = !rst && (state_q == S_READY);
 
     // Payload 低位到高位：meta、keep、edn、addr_list。
-    assign desc_payload = {addr_q, edn_q, keep_q, resv_meta_q};
+    assign desc_payload = {addr_list_q, edn_q, keep_q, reserved_meta_q};
 
     genvar t;
     generate
         for (t = 0; t < `V2_P; t = t + 1) begin : g_lookup
+            // Select the constant token row before the dynamic K field;
+            // this keeps packed indices explicitly unsigned and sized.
+            wire [2*`V2_T-1:0] token_bg =
+                bg_q[2*t*`V2_T +: 2*`V2_T];
+            wire [`V2_T-1:0] token_sign =
+                sign_q[t*`V2_T +: `V2_T];
             wire [1:0] selected_bg =
-                norm_bg_q[2*(t*`V2_T + lookup_k) +: 2];
-            wire selected_sign =
-                msign_q[t*`V2_T + lookup_k];
+                token_bg[{lookup_k, 1'b0} +: 2];
+            wire selected_sign = token_sign[lookup_k];
 
             assign lookup_bg[2*t +: 2] =
-                (state_q == S_ACTIVE) ? selected_bg : 2'b00;
+                (!rst && state_q == S_ACTIVE) ? selected_bg : 2'b00;
             assign lookup_sign[t] =
-                (state_q == S_ACTIVE) ? selected_sign : 1'b0;
+                (!rst && state_q == S_ACTIVE) ? selected_sign : 1'b0;
         end
     endgenerate
 
@@ -181,7 +181,7 @@ module bsc_prepare_bank (
             if (reserve && state_q != S_FREE)
                 $fatal(1, "bsc_prepare_bank: reserve outside FREE");
 
-            if (tile_fire && tile_meta !== resv_meta_q)
+            if (tile_fire && tile_meta !== reserved_meta_q)
                 $fatal(1, "bsc_prepare_bank: tile metadata does not match reservation");
 
             if (release_i && state_q != S_ACTIVE)

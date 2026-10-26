@@ -9,44 +9,46 @@
 // =====================================================================
 `timescale 1ns/1ps
 `default_nettype none
+`include "config_v2.vh"
 
 module bsc_frontend (
-    input  wire                        clk,
-    input  wire                        rst,
-    input  wire [`V2_CMD_W-1:0]        context,      // static
-    input  wire                        start,        // event
-    input  wire                        run_enable,   // level
+    input  wire                            clk,
+    input  wire                            rst,
+    input  wire [`V2_CMD_W-1:0]            context_i,    // job static
+    input  wire                            start,        // event
+    input  wire                            run_enable,   // level
     // ---- ACT 读写 ----------------------------------------------------
-    output wire                        act_req_valid,
-    input  wire                        act_req_ready,
-    output wire [`V2_TILE_META_W-1:0]  act_req_payload,
-    input  wire                        act_rsp_valid,
-    output wire                        act_rsp_ready,
-    input  wire [`V2_TILE_META_W+`V2_BG_BITS+`V2_SIGN_BITS-1:0] act_rsp_payload,
+    output wire                            act_req_valid,
+    input  wire                            act_req_ready,
+    output wire [`V2_TILE_META_W-1:0]      act_req_payload,
+    input  wire                            act_rsp_valid,
+    output wire                            act_rsp_ready,
+    input  wire [`V2_TILE_META_W+`V2_BG_BITS+`V2_SIGN_BITS-1:0]
+                act_rsp_payload,
     // ---- 描述符 -------------------------------------------------------
-    output wire                        desc_valid,
-    input  wire                        desc_ready,
-    output wire [`V2_DESC_W-1:0]       desc_payload,
+    output wire                            desc_valid,
+    input  wire                            desc_ready,
+    output wire [`V2_DESC_W-1:0]           desc_payload,
     // ---- bank 释放与 lookup 转发 ---------------------------------------
-    input  wire                        release_valid,
-    input  wire [16:0]                 release_payload, // bank_id1@bit0 + tile_seq16@[16:1]
-    input  wire                        lookup_bank,   // issue 侧输入，选择 ACTIVE bank
-    input  wire [3:0]                  lookup_k,
-    output wire [2*`V2_P-1:0]          lookup_bg,
-    output wire [`V2_P-1:0]            lookup_sign,
-    output wire                        frontend_idle
+    input  wire                            release_valid,
+    input  wire [16:0]                     release_payload, // bank_id1@bit0 + tile_seq16@[16:1]
+    input  wire                            lookup_bank,   // issue 侧输入，选择 ACTIVE bank
+    input  wire [3:0]                      lookup_k,
+    output wire [2*`V2_P-1:0]              lookup_bg,
+    output wire [`V2_P-1:0]                lookup_sign,
+    output wire                            frontend_idle
 );
-    localparam TMW = `V2_TILE_META_W;
+    localparam integer META_W = `V2_TILE_META_W;
     localparam [3:0] P_CONST = `V2_P;
 
     // ------------------------------------------------------------------
     // context 派生量（static；START 时锁存，job 内保持）
     // ------------------------------------------------------------------
-    wire [15:0] ctx_job_id   = context[23:8];
-    wire [3:0]  ctx_m_count  = context[91:88];
-    wire [9:0]  ctx_k_count  = context[110:101];
-    wire [4:0]  ctx_act_bits = {1'b0, context[114:111]};
-    wire        ctx_skip     = context[123];
+    wire [15:0] ctx_job_id   = context_i[23:8];
+    wire [3:0]  ctx_m_count  = context_i[91:88];
+    wire [9:0]  ctx_k_count  = context_i[110:101];
+    wire [4:0]  ctx_act_bits = {1'b0, context_i[114:111]};
+    wire        ctx_skip_enable = context_i[123];
 
     wire [3:0]  ctx_g_count   = ctx_act_bits[4:1];         // G = act_bits/2
     wire [10:0] ctx_k_p15     = {1'b0, ctx_k_count} + 11'd15;
@@ -60,36 +62,41 @@ module bsc_frontend (
     // ------------------------------------------------------------------
     // 计划游标与候选请求寄存器
     // ------------------------------------------------------------------
-    reg [15:0] job_q;
-    reg [2:0]  g_q;            // 数学位权 bg_index，由 G-1 递减
-    reg [5:0]  seg_q;          // 当前 g 内的 K 段
-    reg [15:0] seq_q;          // 下一个 tile_seq
-    reg [15:0] remain_q;       // 尚未分配的计划项数
-    reg [5:0]  seg_total_q;
+    reg [15:0] job_id_q;
+    reg [2:0]  bg_index_q;           // 数学位权，由 G-1 递减
+    reg [5:0]  segment_q;            // 当前 BG 内的 K 段
+    reg [15:0] tile_seq_q;           // 下一个请求的 tile_seq
+    reg [15:0] remaining_tiles_q;    // 尚未接受的计划请求数
+    reg [5:0]  segment_count_q;
     reg [9:0]  k_count_q;
     reg [3:0]  m_count_q;
-    reg        skip_q;         // job static，透传给 bank
-    reg [15:0] desc_seq_q;     // 下一个应输出的 tile_seq
+    reg        skip_enable_q;        // job static，透传给 bank
+    reg [15:0] expected_desc_seq_q;   // 下一个应输出的 descriptor 序号
 
-    reg        cand_valid_q;
-    reg        cand_bank_q;
-    reg [TMW-1:0] cand_meta_q;
+    reg              candidate_valid_q;
+    reg              candidate_bank_q;
+    reg [META_W-1:0] candidate_meta_q;
 
     // ---- 由计划游标生成当前 tile 的 tile_meta（02 §5 字段次序） --------
-    wire [9:0]  plan_k_base = {seg_q, 4'h0};               // k_base = 16*seg
+    wire [9:0]  plan_k_base = {segment_q, 4'h0};               // k_base = 16*seg
     wire [10:0] plan_rem_k  = {1'b0, k_count_q} - {1'b0, plan_k_base};
     wire [4:0]  plan_rem5   = plan_rem_k[4:0];
     wire [15:0] plan_k_mask = (plan_rem_k >= 11'd16) ? 16'hffff
                             : (16'hffff >> (5'd16 - plan_rem5));
-    wire [3:0]  plan_tok_sh = (m_count_q == 4'd0) ? P_CONST
-                                                  : (P_CONST - m_count_q);
+    wire [3:0]  plan_tok_sh = (m_count_q == 4'd0)
+                            ? P_CONST : (P_CONST - m_count_q);
     wire [`V2_P-1:0] plan_token_mask = {`V2_P{1'b1}} >> plan_tok_sh;
-    wire        plan_final  = (g_q == 3'd0) && (seg_q == (seg_total_q - 6'd1));
+    wire        plan_final = (bg_index_q == 3'd0)
+                          && (segment_q == (segment_count_q - 6'd1));
 
-    wire [TMW-1:0] plan_meta0 = {plan_final, plan_k_mask, plan_token_mask,
-                                 plan_k_base, seg_q, g_q, 1'b0, seq_q, job_q};
-    wire [TMW-1:0] plan_meta1 = {plan_final, plan_k_mask, plan_token_mask,
-                                 plan_k_base, seg_q, g_q, 1'b1, seq_q, job_q};
+    wire [META_W-1:0] plan_meta0 = {
+        plan_final, plan_k_mask, plan_token_mask, plan_k_base,
+        segment_q, bg_index_q, 1'b0, tile_seq_q, job_id_q
+    };
+    wire [META_W-1:0] plan_meta1 = {
+        plan_final, plan_k_mask, plan_token_mask, plan_k_base,
+        segment_q, bg_index_q, 1'b1, tile_seq_q, job_id_q
+    };
 
     // ------------------------------------------------------------------
     // bank 端口与仲裁
@@ -106,47 +113,49 @@ module bsc_frontend (
     wire        release_bank = release_payload[0];
     wire [15:0] release_seq  = release_payload[16:1];
 
-    wire        cand_fire = cand_valid_q && act_req_ready;
-    wire        reserve0  = cand_fire && (cand_bank_q == 1'b0);
-    wire        reserve1  = cand_fire && (cand_bank_q == 1'b1);
+    wire        bank_rst = rst || start;
+    wire        act_req_fire = act_req_valid && act_req_ready;
+    wire        reserve0  = act_req_fire && (candidate_bank_q == 1'b0);
+    wire        reserve1  = act_req_fire && (candidate_bank_q == 1'b1);
 
-    // 补位必须使用更新后的 free 集合：排除本沿刚 reserve 的 bank。
-    wire        avail0 = bank0_free && !reserve0;
-    wire        avail1 = bank1_free && !reserve1;
-    wire        pick_valid = run_enable && (remain_q != 16'd0) &&
-                             (avail0 || avail1);
-    wire        pick_bank  = avail0 ? 1'b0 : 1'b1;
+    // Refill only when the candidate register is empty. The accepted request
+    // has already made its bank FETCH on the previous edge, so the current
+    // free set is sufficient and no downstream-ready path enters selection.
+    wire        pick_valid = run_enable && (remaining_tiles_q != 16'd0)
+                          && (bank0_free || bank1_free);
+    wire        pick_bank = !bank0_free;
 
     // desc 只取下一个预期 tile_seq；先就绪的后续 bank 必须等待
     wire [15:0] desc_seq0 = bank0_desc[16 +: 16];
     wire [15:0] desc_seq1 = bank1_desc[16 +: 16];
-    wire        sel0 = bank0_desc_valid && (desc_seq0 == desc_seq_q);
-    wire        sel1 = bank1_desc_valid && (desc_seq1 == desc_seq_q);
+    wire        sel0 = bank0_desc_valid && (desc_seq0 == expected_desc_seq_q);
+    wire        sel1 = bank1_desc_valid && (desc_seq1 == expected_desc_seq_q);
     wire        desc_ready0 = desc_ready && sel0;
     wire        desc_ready1 = desc_ready && sel1;
     wire        desc_fire   = desc_valid && desc_ready;
 
-    assign act_req_valid   = cand_valid_q;
-    assign act_req_payload = cand_meta_q;
+    assign act_req_valid   = !rst && !start && candidate_valid_q;
+    assign act_req_payload = candidate_meta_q;
 
     // 按 bank_id 路由 ACT 响应；ready 由目标 bank 的 FETCH 状态给出
-    assign act_rsp_ready = rsp_bank ? bank1_tile_ready : bank0_tile_ready;
+    assign act_rsp_ready = !rst && !start
+                         && (rsp_bank ? bank1_tile_ready : bank0_tile_ready);
 
-    assign desc_valid   = sel0 | sel1;
+    assign desc_valid   = !rst && !start && (sel0 || sel1);
     assign desc_payload = sel0 ? bank0_desc : bank1_desc;
 
     assign lookup_bg   = lookup_bank ? bank1_bg   : bank0_bg;
     assign lookup_sign = lookup_bank ? bank1_sign : bank0_sign;
 
-    assign frontend_idle = (remain_q == 16'd0) && !cand_valid_q &&
-                           bank0_free && bank1_free;
+    assign frontend_idle = !rst && !start && (remaining_tiles_q == 16'd0)
+                        && !candidate_valid_q && bank0_free && bank1_free;
 
     bsc_prepare_bank u_bank0 (
         .clk          (clk),
-        .rst          (rst),
+        .rst          (bank_rst),
         .reserve      (reserve0),
-        .reserve_meta (cand_meta_q),
-        .skip_enable  (skip_q),
+        .reserve_meta (candidate_meta_q),
+        .skip_enable  (skip_enable_q),
         .tile_valid   (act_rsp_valid && !rsp_bank),
         .tile_ready   (bank0_tile_ready),
         .tile_payload (act_rsp_payload),
@@ -162,10 +171,10 @@ module bsc_frontend (
 
     bsc_prepare_bank u_bank1 (
         .clk          (clk),
-        .rst          (rst),
+        .rst          (bank_rst),
         .reserve      (reserve1),
-        .reserve_meta (cand_meta_q),
-        .skip_enable  (skip_q),
+        .reserve_meta (candidate_meta_q),
+        .skip_enable  (skip_enable_q),
         .tile_valid   (act_rsp_valid && rsp_bank),
         .tile_ready   (bank1_tile_ready),
         .tile_payload (act_rsp_payload),
@@ -184,76 +193,84 @@ module bsc_frontend (
     // ------------------------------------------------------------------
     always @(posedge clk) begin
         if (rst) begin
-            job_q        <= 16'd0;
-            g_q          <= 3'd0;
-            seg_q        <= 6'd0;
-            seq_q        <= 16'd0;
-            remain_q     <= 16'd0;
-            seg_total_q  <= 6'd0;
-            k_count_q    <= 10'd0;
-            m_count_q    <= 4'd0;
-            skip_q       <= 1'b0;
-            desc_seq_q   <= 16'd0;
-            cand_valid_q <= 1'b0;
-            cand_bank_q  <= 1'b0;
-            cand_meta_q  <= {TMW{1'b0}};
+            job_id_q            <= 16'd0;
+            bg_index_q          <= 3'd0;
+            segment_q           <= 6'd0;
+            tile_seq_q          <= 16'd0;
+            remaining_tiles_q   <= 16'd0;
+            segment_count_q     <= 6'd0;
+            k_count_q           <= 10'd0;
+            m_count_q           <= 4'd0;
+            skip_enable_q       <= 1'b0;
+            expected_desc_seq_q <= 16'd0;
+            candidate_valid_q  <= 1'b0;
+            candidate_bank_q   <= 1'b0;
+            candidate_meta_q   <= {META_W{1'b0}};
         end else if (start) begin
-            job_q        <= ctx_job_id;
-            m_count_q    <= ctx_m_count;
-            k_count_q    <= ctx_k_count;
-            skip_q       <= ctx_skip;
-            seg_total_q  <= ctx_seg_count;
-            g_q          <= (ctx_g_count[2:0] == 3'd0) ? 3'd0
-                                                       : (ctx_g_count[2:0] - 3'd1);
-            seg_q        <= 6'd0;
-            seq_q        <= 16'd0;
-            remain_q     <= ctx_total;
-            desc_seq_q   <= 16'd0;
-            cand_valid_q <= 1'b0;
-            cand_bank_q  <= 1'b0;
-            cand_meta_q  <= {TMW{1'b0}};
+            job_id_q            <= ctx_job_id;
+            m_count_q           <= ctx_m_count;
+            k_count_q           <= ctx_k_count;
+            skip_enable_q       <= ctx_skip_enable;
+            segment_count_q     <= ctx_seg_count;
+            bg_index_q          <= ctx_g_count[2:0] - 3'd1;
+            segment_q           <= 6'd0;
+            tile_seq_q          <= 16'd0;
+            remaining_tiles_q   <= ctx_total;
+            expected_desc_seq_q <= 16'd0;
+            candidate_valid_q  <= 1'b0;
+            candidate_bank_q   <= 1'b0;
+            candidate_meta_q   <= {META_W{1'b0}};
         end else begin
             // 候选请求：阻塞期间 bank_id 与全部 tag 保持不变；
             // 本沿 fire 后下一拍再补位，避免使用旧计划/旧 free 集合。
-            if (cand_fire)
-                cand_valid_q <= 1'b0;
-            else if (!cand_valid_q && pick_valid) begin
-                cand_valid_q <= 1'b1;
-                cand_bank_q  <= pick_bank;
-                cand_meta_q  <= pick_bank ? plan_meta1 : plan_meta0;
+            if (act_req_fire)
+                candidate_valid_q <= 1'b0;
+            else if (!candidate_valid_q && pick_valid) begin
+                candidate_valid_q <= 1'b1;
+                candidate_bank_q  <= pick_bank;
+                candidate_meta_q  <= pick_bank ? plan_meta1 : plan_meta0;
             end
 
-            if (cand_fire) begin
-                seq_q <= seq_q + 16'd1;
-                if (remain_q > 16'd1) begin
-                    remain_q <= remain_q - 16'd1;
-                    if (seg_q == (seg_total_q - 6'd1)) begin
-                        seg_q <= 6'd0;
-                        g_q   <= g_q - 3'd1;
+            if (act_req_fire) begin
+                tile_seq_q <= tile_seq_q + 16'd1;
+                if (remaining_tiles_q > 16'd1) begin
+                    remaining_tiles_q <= remaining_tiles_q - 16'd1;
+                    if (segment_q == (segment_count_q - 6'd1)) begin
+                        segment_q  <= 6'd0;
+                        bg_index_q <= bg_index_q - 3'd1;
                     end else begin
-                        seg_q <= seg_q + 6'd1;
+                        segment_q <= segment_q + 6'd1;
                     end
                 end else begin
-                    remain_q <= 16'd0;
+                    remaining_tiles_q <= 16'd0;
                 end
             end
 
             if (desc_fire)
-                desc_seq_q <= desc_seq_q + 16'd1;
+                expected_desc_seq_q <= expected_desc_seq_q + 16'd1;
         end
     end
 
 `ifndef SYNTHESIS
     // 公共接口不变量；不是可恢复的外部错误，违反即为设计错误。
     always @(posedge clk) begin
-        if (!rst) begin
-            if (act_req_valid && (act_req_payload[32] !== cand_bank_q))
+        if (!rst && !start) begin
+            if (act_req_valid && (act_req_payload[32] !== candidate_bank_q))
                 $fatal(1, "bsc_frontend: ACT request bank tag mismatch");
+
+            if (act_req_valid && !(candidate_bank_q ? bank1_free : bank0_free))
+                $fatal(1, "bsc_frontend: request candidate does not own a FREE bank");
+
+            if (act_req_fire && (remaining_tiles_q == 16'd0))
+                $fatal(1, "bsc_frontend: ACT request after tile plan exhaustion");
+
+            if (act_rsp_valid && !act_rsp_ready)
+                $fatal(1, "bsc_frontend: ACT response without a pending bank reservation");
 
             if (desc_valid && sel0 && sel1)
                 $fatal(1, "bsc_frontend: two banks claim the same tile_seq");
 
-            if (desc_fire && (desc_payload[16 +: 16] !== desc_seq_q))
+            if (desc_fire && (desc_payload[16 +: 16] !== expected_desc_seq_q))
                 $fatal(1, "bsc_frontend: descriptor out of tile_seq order");
 
             if (release_valid && (release_seq !==

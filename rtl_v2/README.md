@@ -1,34 +1,54 @@
-# rtl_v2 -- BSC + DSP packing + PoT quantizer 新设计 RTL
+# rtl_v2 — BSC + DSP packing + PoT
 
-依据规范：[`docs/spec_v2/`](../docs/spec_v2/README.md)（数值合同 `00` / 架构 `01` / 协议 `02` / 模块 `03` / 状态时序 `04` / 量化 `05` / 验证 `06`）。
+按 [spec v1.0](../docs/spec_v2/README.md) 实现的单时钟核心。**M00–M11 已全部实现并互连；本轮完成源代码审阅、语法、展开与静态检查，功能验收由本地验证完成。**
 
-**当前状态：`pot_quantizer`（M11）、`bsc_zero_mask`/`bsc_addr_compact`（M05/M06）、`bsc_prepare_bank`（M04）与 `bsc_frontend`（M03）已实现并通过单元 UVM（VCS）。其余模块仍为端口框架 + TODO，整机不可综合出正确功能。**
+本轮实现基线为 `1b33c01c0dc523f7b3e5db202db936485a2df53e`。完整修改理由、优化取舍、端口迁移和检查结果见 [IMPLEMENTATION_NOTES.md](IMPLEMENTATION_NOTES.md)。
 
-## 目录
+## 模块
 
-| 目录 | 模块 | 规范条目 |
-| --- | --- | --- |
-| `rtl_v2/` | `bsc_accel_v2`（顶层）、`config_v2.vh`（参数）、`filelist_v2.f` | M00 / 00 §2 |
-| `rtl_v2/control/` | `job_controller` | M01 |
-| `rtl_v2/memory/` | `operand_store`（内部可拆 act/weight/qparam store + 响应 FIFO） | M02 |
-| `rtl_v2/bsc/` | `bsc_frontend`、`bsc_prepare_bank`×2、`bsc_zero_mask`*、`bsc_addr_compact`*、`sparse_issue` | M03–M07 |
-| `rtl_v2/compute/` | `operand_join`、`dsp_mac_array` | M08–M09 |
-| `rtl_v2/output/` | `result_reader`、`pot_quantizer` | M10–M11 |
-| `rtl_v2/wrappers/` | 预留 `legacy_io_bridge`、板级 CDC/DDR 外壳 | 01 §7 |
+| 模块 | 实现职责 |
+| --- | --- |
+| `bsc_accel_v2` | 外部 load/cmd/out/status 与全部内部通道连接 |
+| `job_controller` | 配置检查、任务状态机、退休闭合、结果与状态计数 |
+| `operand_store` | 四区图像装载、独立 ACT2/WEIGHT4 返回信用、参数表 |
+| `bsc_frontend` | 高 BG 到低 BG 的双 bank 请求计划与有序描述符 |
+| `bsc_prepare_bank` | C1/C2/C3 准备、ACTIVE 数据保管、明确释放 |
+| `bsc_zero_mask` / `bsc_addr_compact` | 补偿感知共享 K 判定、前缀计数、有序地址压缩 |
+| `sparse_issue` | 按真实有效 K 发射，空/非空 tile 统一关闭 |
+| `operand_join` | 四槽预留、完整 tag 核对、乱序返回与顺序 MAC |
+| `dsp_mac_array` | 2×2 核心阵列、输入 padding、三段影子退休 |
+| `result_reader` | 单槽结果读出，token 外循环、channel 内循环 |
+| `pot_quantizer` | bias33 → PoT/RNE64 → Q4/Q8 饱和，三槽弹性流水 |
 
-\* 纯组合模块。
+`rtl/dsp/` 四个生产源原样复用。名称中的 `dsp48e1_mul_model.sv` 是 spec 明确指定的可移植 DSP 运算后端，并非本轮读取的验证参考模型。
 
-## 复用（不修改）
+## 编译入口
 
-`rtl/dsp/` 下四个已验证模块直接引用：`dsp48e1_mul_model.sv`、`dsp48e1_mul.sv`、`bg_dsp_pack_2x2.sv`、`bg_dsp_mac_2x2.sv`。新 filelist 显式列出，防止与旧 `rtl/filelist.f` 重复定义。
+从仓库根目录使用 `rtl_v2/filelist_v2.f`。每个依赖宏的 RTL 文件显式包含 `config_v2.vh`，filelist 提供 `+incdir+rtl_v2`。混合源含 SystemVerilog DSP 模块，应使用支持 SystemVerilog 的编译模式。
 
-## 建议实现顺序（对应 06 §8 验收阶段）
+默认 `P=8, C=256, USE_DSP48E1=0`；可在命令行设置 `V2_P`、`V2_C`、`V2_USE_DSP48E1`。其他协议常量保持 spec v1.0 定义。基础检查覆盖 P2/C16、P4/C32、P8/C256：
 
-1. **V1** `pot_quantizer`：先实现 `z_next`/`q_next` 两个 TODO 组合块，用 `docs/spec_v2/quantizer_vectors.json` 与 §10 边界表对拍；**已完成**
-2. **V2** `bsc_zero_mask` → `bsc_addr_compact` → `bsc_prepare_bank` → `bsc_frontend` → `sparse_issue` → `operand_store` → `operand_join`；前三项与 `bsc_frontend` **已完成**，其余待实现
-3. **V3** `dsp_mac_array`（generate P/2×C/2 组 + 3 级影子 valid）；
-4. **V4** `job_controller`、`result_reader`、顶层互连，跑通单 job 全流程。
+```sh
+python -m pip install pyslang==12.1.0
+python scripts/check_rtl_v2.py
+python scripts/check_rtl_v2.py --profile 2x16 --show-diagnostics
+```
 
-## 命名约定（03 末节）
+该入口只解析生产源码、展开顶层并运行静态分析，不执行时钟激励、不加载参考模型。输出分别报告错误、新增告警和原样复用 DSP 的既有类型告警。
 
-`*_q` 寄存器 / `*_d` 下一值 / `*_fire` 接受事件 / `*_mask` 有效=1 / `*_count` 可表示容量本身；与 Verilog 关键字冲突的输入端口加 `_i`（如 `release_i`）。
+`USE_DSP48E1=1` 需要真实的 Xilinx UNISIM/DSP48E1 库。本轮检查使用可移植后端，没有用空原语替身代替该库；Vivado 综合、布局布线和时序仍需板级流程确认。
+
+## 本地验证接入
+
+外部五个 ready/valid 通道的字段、位宽和位序保持不变。内部命名统一为：
+
+- 接收上下文的模块使用 `context_i`；controller 输出使用 `context_o`，避开 SystemVerilog 关键字 `context`。
+- controller 的 tile 关闭事件使用 `tile_issued_valid/tile_issued_payload`。
+- 寄存器 `*_q`、下一状态 `*_d`、接受事件 `*_fire`；有效 mask 为 1。
+- 验证 adapter 的 named-port 连接需同步上述名称；依赖旧内部层级名称的监视器也需调整。本轮未修改 `sim_v2` 或参考模型。
+
+成功结束仍要求最后 `out_valid && out_ready && out_payload[81]`，随后接收 status。读出器空、最后 tile 发完和最后 MAC 退休都只是各自阶段的完成条件。
+
+## 系统外壳
+
+核心范围为 M00–M11。旧串行接口、CDC、DDR/PCIe 和板级适配按 spec §01.7 单列；参见 [wrappers/README.md](wrappers/README.md)。已删除只有 clk/rst 的空兼容模块，避免把接口占位文件当作实现。
