@@ -121,7 +121,7 @@ RAM wrapper的返回信用独立计算：`response_reserved = accepted_requests 
 | --- | --- | --- |
 | start | event，controller→frontend/issue/join/array/reader | 仅START；context已稳定，清空本job局部状态 |
 | context | static，controller→所有模块 | cmd字段及派生mask；cmd fire后至status fire保持 |
-| release | event，issue→frontend | bank_id U1,tile_seq U16；最后issue fire后或空desc接受后发一次 |
+| release | event，issue→frontend | bank_id U1,tile_seq U16；最后issue fire后或空desc接受后发一次；frontend 送到 bank 的输入端口名为 `release_i`。17bit 扁平端口按 §1 LSB-first：`[0]=bank_id`，`[16:1]=tile_seq` |
 | tile_issued | event，issue→controller | tile_seq U16,edn U5,k_valid_count U5,final_tile U1 |
 | lookup | lookup，issue→frontend | bank_id U1,k_local U4；返回bg U(2P),sign U(P)，只读ACTIVE bank |
 | mac_retire | event，array→controller | 在实际更新acc的同一上升沿采样为1，携带job_id/tile_seq/g/k |

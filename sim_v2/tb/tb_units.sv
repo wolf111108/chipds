@@ -24,6 +24,7 @@ module tb_units;
     .run_enable(vif.ctl_run_enable),
     .mac_enable(vif.ctl_mac_enable),
     .emit_enable(vif.ctl_emit_enable),
+    .tile_issued_valid(vif.ctl_tile_issued_valid),
     .tile_issued(vif.ctl_tile_issued),
     .issue_fire(vif.ctl_issue_fire),
     .mac_retire(vif.ctl_mac_retire),
@@ -94,7 +95,7 @@ module tb_units;
     .desc_valid(vif.bank_desc_valid),
     .desc_ready(vif.bank_desc_ready),
     .desc_payload(vif.bank_desc_payload),
-    .\release (vif.bank_release),
+    .release_i(vif.bank_release),
     .lookup_k(vif.bank_lookup_k),
     .lookup_bg(vif.bank_lookup_bg),
     .lookup_sign(vif.bank_lookup_sign),
@@ -182,7 +183,8 @@ module tb_units;
     .qtable(vif.reader_qtable),
     .qin_valid(vif.reader_qin_valid),
     .qin_ready(vif.reader_qin_ready),
-    .qin_payload(vif.reader_qin_payload)
+    .qin_payload(vif.reader_qin_payload),
+    .reader_empty(vif.reader_reader_empty)
   );
   pot_quantizer dut_quant (
     .clk(clk),

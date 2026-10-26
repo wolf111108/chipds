@@ -4,6 +4,27 @@
 
 **验收口径：参考模型通过、UVM 静态编译通过、RTL 动态仿真通过分别记录。** 基线 `172de8156c92b3b72e1dcca518e0ecc76b40d1f3` 的 `rtl_v2` 大部分仍是骨架；当前真实 PoT 与原 DSP 可运行，整机与其余模块需要补齐 RTL 后运行 UVM。没有 dummy DUT 或把 skeleton timeout 转成 PASS 的开关。详见 [本次验证记录](docs/VALIDATION.md) 与 [接口缺口](docs/RTL_GAPS.md)。
 
+## 本机环境说明（gpupro6000a，2026-10-26 确认）
+
+| 项 | 状态 |
+| --- | --- |
+| 主机 | `gpupro6000a`（澳门大学集群节点，用户 `lfwang`，无 sudo）；注意与 `gpupro6000e` 是**不同机器、不同 module 清单** |
+| shell | 交互 shell 中 `module` 命令可直接使用；脚本/非交互调用前需 `source /usr/share/Modules/init/bash` |
+| VCS（主力） | `module load synopsys/vcs/P-2019.06-SP2-9`；UVM 用 VCS 自带 1.2（`-ntb_opts uvm-1.2`），无需 UVM_HOME |
+| 备选仿真器 | `cadence/xcelium/2203_01`（`--sim xrun`，默认 `-uvm`）、`mentor/modelsim/SE10_3c`（`--sim questa`，需 UVM_HOME 指向 UVM 源码检出） |
+| Python | 仓库级命令用系统 `python3`；lint 专用 pyslang 9.1.0 在 conda env `chipds`（`/home/lfwang/.conda/envs/chipds/bin/python3`） |
+| pyslang lint 前提 | 本机**尚无** uvm-core 2020.3.1 检出（`~/lrn/uvml/` 仅有 uvm-1.1d tar 包，版本过旧不可用）；lint 需先获取 uvm-core 并设置 `UVM_HOME` |
+| iverilog/vvp | 本机不可用 → `run.py quant`/`dsp` 将报 `TOOL_MISSING`（退出码 2，不算失败项）；PoT/DSP 行为已由 VCS 侧 UVM 覆盖 |
+| 网络代理 | 出网走 `proxy.amsv.um:8080`（慢 ~50 kB/s）；直连（`--noproxy '*'`、pip `--proxy ""` + `env -u` 清变量）可达 ~700 kB/s，下载 uvm-core 等大文件用直连 |
+
+典型 UVM 回归流程（仓库根目录）：
+
+```bash
+module load synopsys/vcs/P-2019.06-SP2-9
+python3 sim_v2/run.py uvm --sim vcs --target units --test v2_bsc_prepare_bank_test --seed 1
+python3 sim_v2/scripts/regress.py --suite units --sim vcs --seeds 1 7 42
+```
+
 ## 最快开始
 
 在仓库根目录执行，Python 参考模型仅使用标准库：
@@ -26,7 +47,7 @@ python3 sim_v2/run.py uvm --sim vcs --target units --test v2_operand_join_test -
 python3 sim_v2/run.py uvm --sim vcs --target system --test v2_system_smoke_test
 ```
 
-`--sim` 支持 `vcs`、`xrun`、`questa`。VCS 默认用自带 UVM 1.2，Xcelium 默认用 `-uvm`；传入 `--uvm-home /path/to/uvm` 时编译该目录的 `src/uvm_pkg.sv`，以 `UVM_NO_DPI` 避免未链接的 UVM C 辅助依赖。Questa 的源代码编译入口要求提供 `UVM_HOME`。这些商业后端命令已生成检查，本次环境没有对应可执行文件，未宣称运行通过。
+`--sim` 支持 `vcs`、`xrun`、`questa`。VCS 默认用自带 UVM 1.2，Xcelium 默认用 `-uvm`；传入 `--uvm-home /path/to/uvm` 时编译该目录的 `src/uvm_pkg.sv`，以 `UVM_NO_DPI` 避免未链接的 UVM C 辅助依赖。Questa 的源代码编译入口要求提供 `UVM_HOME`。这些商业后端命令已生成检查；本机 VCS 可用性见上方环境说明。
 
 ```bash
 # 真正解析、类型检查和层次展开；这条命令不执行 UVM 仿真。

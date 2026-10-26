@@ -42,9 +42,9 @@ RUN到DRAIN使用最后描述符的关闭事件。最后tile可以EDN=0；前面
 | DETECT | C2计算normalized BG、共享keep、exclusive rank、EDN并寄存 | 下一沿→COMPACT |
 | COMPACT | C3按rank压缩地址并寄存 | 下一沿→READY |
 | READY | desc_valid=1，desc及存储内容保持 | desc fire→ACTIVE |
-| ACTIVE | issue按lookup读取；所有内容保持 | release事件→FREE |
+| ACTIVE | issue按lookup读取；所有内容保持 | `release_i`事件→FREE |
 
-无背压的三个准备沿：E1=C1接收，E2=C2，E3=C3；E3沿后desc_valid有效，最早E4接受。地址表和BG由bank自身保持到release，所以EDN=1/4不需要专用历史选择信号。
+无背压的三个准备沿：E1=C1接收，E2=C2，E3=C3；E3沿后desc_valid有效，最早E4接受。地址表和BG由bank自身保持到`release_i`，所以EDN=1/4不需要专用历史选择信号。
 
 两bank示意：bank0的READY/ACTIVE期间bank1可以FETCH/DETECT/COMPACT；bank1先准备好也必须等待其tile_seq轮到。若两bank都未释放，frontend不发第三个tile请求。外部load与该内部ping-pong并发不是一回事：本版busy禁止load。
 

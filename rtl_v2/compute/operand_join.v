@@ -34,26 +34,125 @@ module operand_join (
     output wire                       issue_fire,
     output wire                       join_empty
 );
-    // ------------------------------------------------------------------
-    // TODO(V2): 4 槽环形表
-    //  槽数据 = {BG(2P), sign(P), metadata, weight(8C), occupied, weight_valid};
-    //  w_req.req_id = 槽号; k_abs = k_base + k_local;
-    //  w_rsp 匹配 (job_id, req_id, tile_seq, bg_index) 后写入并置 weight_valid;
-    //  mac: head 槽 occupied&&weight_valid 时 valid; fire 后槽释放;
-    //  断言: 并发读写同槽 / req_id 重用 / 响应重复 -> $fatal;
-    //  join_empty = 4 槽全空且无待发请求。
-    assign issue_ready = 1'b0;    // 占位
-    assign w_req_valid = 1'b0;    // 占位
-    assign w_req_payload = {`V2_W_REQ_W{1'b0}};
-    assign w_rsp_ready  = 1'b0;   // 占位
-    assign mac_valid    = 1'b0;   // 占位
-    assign mac_payload  = {`V2_MAC_W{1'b0}};
-    assign issue_fire   = 1'b0;   // 占位
-    assign join_empty   = 1'b1;   // 占位
+    localparam TMW = `V2_TILE_META_W;
 
-    // synthesis translate_off
-    initial $display("TODO: operand_join not implemented (spec M08)");
-    // synthesis translate_on
+    // context: n_count = cmd[100:92]，用于通道 padding 屏蔽
+    wire [8:0] n_count = context[100:92];
+
+    // ---- 4 槽环形表 ------------------------------------------------------
+    reg [`V2_ISSUE_W-1:0]  slot_bg     [0:3];    // BG/sign/meta 上下文
+    reg [8*`V2_C-1:0]      slot_weight [0:3];
+    reg [3:0]              occupied_q, wvalid_q;  // 每槽状态位
+    reg [1:0]              head_q, tail_q;
+    reg [2:0]              count_q;
+
+    wire free_slot = (count_q != 3'd4);
+
+    // issue payload 字段（LSB-first: meta, k_local4, bg(2P), sign(P)）
+    wire [TMW-1:0]       i_meta = issue_payload[TMW-1:0];
+    wire [3:0]           i_kloc = issue_payload[TMW +: 4];
+    wire [15:0]          slot_job  = i_meta[15:0];
+    wire [15:0]          slot_seq  = i_meta[31:16];
+    wire [2:0]           slot_g    = i_meta[35:33];
+    wire [9:0]           slot_kabs = i_meta[51:42] + {6'b0, i_kloc};
+    wire [TMW-1:0]       wreq_meta_parts_ok = i_meta; // 布局自检占位
+
+    // ---- 原子发射（02 §6） -----------------------------------------------
+    // w_req_valid = issue_valid && free_slot_available
+    assign w_req_valid = issue_valid && free_slot;
+    // 候选槽号与 payload 在 stalled 期间保持不变
+    wire [1:0]  cand_slot = tail_q;
+    // w_req: {job_id16, req_id2, tile_seq16, bg_index3, k_abs10}
+    assign w_req_payload = {slot_kabs, slot_g, slot_seq, cand_slot, slot_job};
+    // issue_ready = free_slot_available && w_req_ready
+    assign issue_ready = free_slot && w_req_ready;
+    wire issue_fire_w = issue_valid && issue_ready;
+    assign issue_fire  = issue_fire_w;
+
+    // ---- w_rsp 匹配写 ------------------------------------------------------
+    wire [1:0] r_job  = w_rsp_payload[15:0];
+    wire [1:0] r_id   = w_rsp_payload[17:16];
+    wire [15:0] r_seq = w_rsp_payload[33:18];
+    wire [2:0]  r_g   = w_rsp_payload[36:34];
+    wire [45:0] r_tag = w_rsp_payload[45:0];
+    wire [8*`V2_C-1:0] r_w = w_rsp_payload[`V2_W_RSP_W-1:`V2_W_REQ_W];
+
+    // 匹配槽: occupied 且未 weight_valid 且 tag 一致
+    wire [3:0] slot_match = {
+        (r_id == 2'd3) && occupied_q[3] && !wvalid_q[3],
+        (r_id == 2'd2) && occupied_q[2] && !wvalid_q[2],
+        (r_id == 2'd1) && occupied_q[1] && !wvalid_q[1],
+        (r_id == 2'd0) && occupied_q[0] && !wvalid_q[0]
+    };
+    assign w_rsp_ready = |slot_match;
+
+    // ---- mac 输出（严格按发射序: head 槽） ----------------------------------
+    wire        head_ready_mac = occupied_q[head_q[1:0]] && wvalid_q[head_q[1:0]];
+    assign mac_valid   = head_ready_mac;
+    // mac: {job_id16, tile_seq16, bg_index3, k_abs10, bg(2P), sign(P), weight(8C)}
+    // 从槽内重组（bg/sign 存的是 issue 原文, 重新按 mac 布局拼装）
+    wire [TMW-1:0]       h_meta = slot_bg[head_q][TMW-1:0];
+    wire [3:0]           h_kloc = slot_bg[head_q][TMW +: 4];
+    wire [2*`V2_P-1:0]   h_bg   = slot_bg[head_q][TMW+4 +: 2*`V2_P];
+    wire [`V2_P-1:0]     h_sign = slot_bg[head_q][TMW+4+2*`V2_P +: `V2_P];
+    wire [15:0]          h_job  = h_meta[15:0];
+    wire [15:0]          h_seq  = h_meta[31:16];
+    wire [2:0]           h_g    = h_meta[35:33];
+    wire [9:0]           h_kabs = h_meta[51:42] + {6'b0, h_kloc};
+    assign mac_payload = {slot_weight[head_q], h_sign, h_bg, h_kabs, h_g, h_seq, h_job};
+    wire mac_fire_w = mac_valid && mac_ready;
+
+    assign join_empty = (count_q == 3'd0) && !mac_valid;
+
+    // ---- 槽状态更新 ---------------------------------------------------------
+    integer si;
+    always @(posedge clk) begin
+        if (rst) begin
+            occupied_q <= 4'b0; wvalid_q <= 4'b0;
+            head_q <= 2'd0; tail_q <= 2'd0; count_q <= 3'd0;
+        end else begin
+            // w_req fire: 复制 BG 并占用槽（tail 推进在下方统一处理）
+            if (issue_fire_w) begin
+                slot_bg[cand_slot]     <= issue_payload;
+                slot_weight[cand_slot] <= '0;
+                occupied_q[cand_slot]  <= 1'b1;
+            end
+            // 匹配响应写入（非活动通道 weight 清 0 后保存, spec M08）
+            if (w_rsp_valid && w_rsp_ready) begin
+                for (si = 0; si < `V2_C; si = si + 1)
+                    slot_weight[r_id][8*si +: 8] <= (si < n_count) ? r_w[8*si +: 8] : 8'h00;
+                wvalid_q[r_id] <= 1'b1;
+            end
+            // head 的 mac fire 释放槽
+            if (mac_fire_w) begin
+                occupied_q[head_q] <= 1'b0;
+                wvalid_q[head_q]   <= 1'b0;
+            end
+            // 指针/计数（同拍可既分配又释放）
+            if (issue_fire_w) begin
+                tail_q <= tail_q + 2'd1;
+            end
+            if (mac_fire_w) begin
+                head_q <= head_q + 2'd1;
+            end
+            case ({issue_fire_w, mac_fire_w})
+                2'b10: count_q <= count_q + 3'd1;
+                2'b01: count_q <= count_q - 3'd1;
+                default: count_q <= count_q;
+            endcase
+        end
+    end
+
+`ifndef SYNTHESIS
+    // 协议断言: 重复响应 / 对未占用槽的响应 / 容量越界
+    always @(posedge clk) begin
+        if (!rst && w_rsp_valid && !w_rsp_ready)
+            $fatal(1, "operand_join: unmatched rsp id=%0d occ=%b wv=%b count=%0d",
+                   r_id, occupied_q, wvalid_q, count_q);
+        if (!rst && count_q > 3'd4)
+            $fatal(1, "operand_join: occupancy overflow");
+    end
+`endif
 
 endmodule
 

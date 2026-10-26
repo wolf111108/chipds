@@ -25,7 +25,7 @@
 | CTL-02 | job_controller | pending、issued/retired/skipped、最终成功关闭 | Python spec 模型覆盖；真实 RTL 缺 tile_issued_valid，独立 completion test 明确失败 |
 | MEM-01 | operand_store | 四 region 固定stride、QPARAM双通道布局、字节strobe/零strobe/越界不写 | load_rsp 保持、load_idle、运行期拒写 |
 | MEM-02 | operand_store | ACT tag/BG/sign、完整 weight 行及请求身份 | ACT两槽/W四槽预留、两读口独立背压、重复响应、reset只清控制 |
-| FRT-01 | bsc_frontend | 高BG→低BG、seg递增、seq/final/k_mask、空中间/最终tile | 候选request保持、两个bank所有权、有序desc、最后release后idle |
+| FRT-01 | bsc_frontend | 高BG→低BG、seg递增、seq/final/k_mask、空中间/最终tile | 候选request保持、两个bank所有权、有序desc、ACTIVE期间按公共`lookup_bank/lookup_k`对拍、最后release后idle |
 | BNK-01 | bsc_prepare_bank | normalized BG、mask sign、keep/rank/EDN/address与lookup一致 | reserve→FETCH→准备→READY→ACTIVE→release；desc背压、FETCH reset |
 | ZER-01 | bsc_zero_mask | 每lane对照、负数raw=11最低组补偿、非最低组全零贡献 | token/K padding同时清BG和sign；skip关闭仅改变keep |
 | CMP-01 | bsc_addr_compact | 严格递增有效地址、地址0合法、尾槽清零 | 默认定向/随机1024；`--plusarg N_MASKS=65536`穷举全部掩码 |
@@ -35,7 +35,7 @@
 | RDR-01 | result_reader | acc/bias/e/meta逐项关联、first/last/global coordinates、token-major | EMIT前无数据、qin背压保持、只按fire推进、M*N之后无多余输出 |
 | QNT-01 | pot_quantizer | 指数-31..31、Q4/Q8、正负tie/饱和边界、32bit acc+bias极值、meta82 | 三槽弹性容量、精确无背压三周期、II=1、输入/输出保持、reset取消、最终守恒 |
 
-单位 UVM 使用 `v2_<module>_test` 选择，完整逐 case 说明在 [units/README](../uvm/units/README.md)。M03 lookup_bank 方向、M10 reader_empty 缺口限制其公开接口覆盖，不能通过 DUT 层次访问绕过。其余已知阻塞见 [RTL_GAPS](RTL_GAPS.md)。
+单位 UVM 使用 `v2_<module>_test` 选择，完整逐 case 说明在 [units/README](../uvm/units/README.md)。M03 `lookup_bank` 已按 spec 作为输入消费并在单元测试中覆盖；M10 `reader_empty` 缺端口仍限制其公开接口覆盖，不能通过 DUT 层次访问绕过。其余已知阻塞见 [RTL_GAPS](RTL_GAPS.md)。
 
 ## 3. 独立模型检查
 

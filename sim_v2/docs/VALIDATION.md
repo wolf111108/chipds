@@ -102,9 +102,70 @@ MODEL_PASS 冒充 RTL_PASS、失败重跑误用旧 receipt 均不能通过。后
 目前不能关闭的验收项：
 
 1. M00–M10 尚未完成的 RTL 功能与整机动态 UVM；需要补齐设计并在真实 UVM 仿真器执行。
-2. `tile_issued_valid` 缺失、`lookup_bank` 方向、`reader_empty` 缺端口和 MAC 高位切片问题，见 [RTL_GAPS](RTL_GAPS.md)。
+2. `tile_issued_valid` 缺失、`reader_empty` 缺端口和 MAC 高位切片问题，见 [RTL_GAPS](RTL_GAPS.md)。
 3. `legacy_io_bridge` 只有时钟/复位，尚缺数据接口和转换合同；没有编造其功能模型。
 4. UNISIM 厂商模型、综合后/门级仿真、板级时钟与 CDC、实际 covergroup 覆盖率数字，本次未执行。
 
-生产 RTL 本次唯一改动是 `bsc_prepare_bank` 的 `release` 端口标识符转义，修复编译语法且保留逻辑端口名。
+生产 RTL 的两次改动：（a）`bsc_prepare_bank` 的释放事件输入端口由 `\release ` 改名为 `release_i`；（b）`bsc_frontend`（M03）由骨架补全实现，见下节。
 其余缺口保持可见，框架会按实际错误、未知值、队列残留或超时失败。
+
+## 4. M03 `bsc_frontend` 实现与实测（本机 VCS）
+
+实现内容按 [03_MODULES M03](../spec_v2/03_MODULES.md) 与 [04_STATES_TIMING](../spec_v2/04_STATES_TIMING.md)：
+
+- `START` 锁存 `job_id/m_count/k_count/skip_enable`，派生 `G=act_bits/2`、`S=ceil(K/16)`、`token_mask=(1<<m_count)-1`、计划项数 `G*S`（移位累加，不推断乘法器）；
+- 计划游标按 `g=G-1..0`、`seg=0..S-1` 推进，逐 tile 生成 `tile_meta`（`tile_seq/k_base/k_mask/final_tile`）；
+- 候选请求寄存器置 `act_req_valid`，阻塞期间 bank_id 与全部 tag 冻结；补位在下一次 fire 之后一拍进行，保证不使用旧 plan/旧 free 集合；
+- `act_rsp` 按 `tile_meta.bank_id` 路由到对应 bank，`act_rsp_ready` 取目标 bank 的 FETCH 状态；
+- `desc` 只输出 `tile_seq==desc_cursor` 的 READY bank，先就绪的后续 bank 等待，EDN=0 也输出；
+- `release` 事件按 `payload[0]=bank_id`、`payload[16:1]=tile_seq`（02 §5 LSB-first）选中 bank，并校验该 bank 的 `tile_seq`（断言）；
+- `lookup_bank/lookup_k` 作为输入转发到所选 bank 的组合输出；`frontend_idle = 计划耗尽 && 无候选 && 两 bank 均 FREE`。
+
+实测命令与结果（`gpupro6000a`，VCS P-2019.06-SP2-9，UVM 1.2）：
+
+```bash
+module load synopsys/vcs/P-2019.06-SP2-9
+python3 sim_v2/run.py uvm --sim vcs --target units --test v2_bsc_frontend_test --seed 1
+python3 sim_v2/run.py uvm --sim vcs --target units --test v2_bsc_frontend_test --seed 7
+python3 sim_v2/run.py uvm --sim vcs --target units --test v2_bsc_frontend_test --seed 42
+python3 sim_v2/run.py uvm --sim vcs --target units --test v2_bsc_frontend_test --p 2 --c 16 --seed 3
+python3 sim_v2/run.py uvm --sim vcs --target units --test v2_bsc_frontend_test --p 4 --c 32 --seed 5
+```
+
+五次均 `rc=0`、`[SIM_V2_UVM_PASS]`、`[UNIT_PASS]`，默认 profile 下每轮 791 项比较
+（含按公共 `lookup_bank/lookup_k` 端口对 ACTIVE bank 逐 K 的 768 项 BG/sign 对拍）。
+`v2_bsc_prepare_bank_test` 与 `v2_pot_quantizer_test` 同步回归通过，确认 `release_i` 改名与
+`bsc_prepare_bank` 无回退。
+
+仍未覆盖：`act_rsp` 与 desc 的完整随机背压压力测试、`run_enable` 在 tile 展开中途撤销、
+多 job 连续（`start` 在上一 job 未 idle 时到达）以及整机级 ILA/UVM（顶层仍是骨架）。
+
+## 5. M02 `operand_store` 修正与实测（本机 VCS）
+
+`v2_operand_store_test` 在本次提交前首次暴露三处实现缺陷，均已按 `02_PROTOCOLS.md` §2.1 修正：
+
+| 问题 | 症状 | 修正 |
+| --- | --- | --- |
+| `WEIGHT_WORDS`/`QPARAM_WORDS` 按 bit 折算（`/128`），但这两区是 **byte** 计数 | 满尺寸 weight（196608B）与 qparam（2048B）容量只有 1/8，超出部分被判越界；`qtable` 对 `c>=32` 读出数组边界 | 改为 `/16`（每 16 byte 一个装载字），weight 12288 字、qparam 128 字 |
+| weight 读出用 `ram_weight[byte/128][byte%128]` | 按 **bit** 索引，取到的是单 bit 而非一字节 | `ram_weight[byte/16][8*(byte%16) +: 8]` |
+| ACT 响应只有**一个** payload 寄存器，但 `act_cnt_q` 允许 2 个在途请求 | 第二个 `act_req` fire 覆盖尚未交付的第一项，tag/数据错配 | 改为真正的 2 槽 FIFO（`act_fifo[0:1]` + head 指针），响应仍至少晚于请求一个时钟沿 |
+
+此外 ACT_BG 的 2bit 字段此前把 `{mem[2i], mem[2i+1]}` 拼成 `rd_bg[2i+:2]`，位序反了；现行写法保证
+`mem[2i]` 是 LSB、`mem[2i+1]` 是 MSB，与 §2.1 "tile 内 bit=`2*(t*T+k)`" 一致。
+
+实测（`gpupro6000a`，VCS P-2019.06-SP2-9）：
+
+```bash
+python3 sim_v2/run.py uvm --sim vcs --target units --test v2_operand_store_test --seed 1
+```
+
+`rc=0`、`[SIM_V2_UVM_PASS]`、162 项比较通过（四 region 布局、字节 strobe、越界不写、load 响应保持、
+ACT 两槽与 W 四槽预留、两读口独立背压、reset 只清控制）。
+
+### 当前单元回归总览（seed 1，P8/C256）
+
+| 单元 | 结果 |
+| --- | --- |
+| `bsc_zero_mask` / `bsc_addr_compact` / `bsc_prepare_bank` / `bsc_frontend` / `sparse_issue` | 通过 |
+| `operand_store` / `operand_join` / `dsp_mac_array` / `pot_quantizer` | 通过 |
+| `job_controller` | **仍失败**：M01 仍是端口框架（`cmd_ready`/`status_valid`/`load_enable` 为占位），见 RTL_GAPS G02/G06 |

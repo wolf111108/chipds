@@ -30,24 +30,81 @@ module bsc_zero_mask (
     output wire [4:0]               edn            // sum(keep), 0..16
 );
     // ------------------------------------------------------------------
-    // TODO(V2): 数值正规化 + 共享判零 + 前缀和
-    //  1) lane_valid[l] = token_mask[t] && k_mask[k]，l=t*T+k；
-    //  2) normalized_bg[2l+:2] = lane_valid ? (raw ^ (sign ? 2'b11 : 2'b00)) : 2'b00;
-    //     masked_sign[l] = lane_valid ? sign[l] : 1'b0;
-    //  3) D[l] = {1'b0, normalized_bg[2l+:2]} + {2'b00, masked_sign[l] & (bg_index==0)};
-    //     nonzero[l] = (D != 0);   // 注意负数最低组 raw=11 -> bg=00, D=1
-    //  4) keep[k] = k_mask[k] && ( skip_enable ? OR_t(token_mask[t] && nonzero) : 1'b1 );
-    //  5) rank: 逐 k 累加 keep 的 exclusive 前缀（组合加法树即可）；
-    //     edn = rank[5*16-1 -: 5] + keep[15] 的和，即 sum(keep)。
-    // 参考旧 rtl/digit_sparsity_detector.v 的前缀树数据组织，但判零判式
-    // 必须含最低组 +1 补偿，不得照抄旧完整判式。
+    // 实现依据 spec 00 §3（BG 数学含义）与 03 M05。纯组合，无时钟。
+    //
+    // lane 编号 l = t*T + k（lane0 在低位）。逐 lane 三件事：
+    //   ① lane_valid[l] = token_mask[t] && k_mask[k]
+    //   ② normalized_bg[2l+:2] = lane_valid ? (raw_g ^ (s ? 2'b11 : 2'b00)) : 2'b00
+    //      masked_sign[l]       = lane_valid ? s : 1'b0
+    //      （取反一次；+1 与符号恢复由 bg_dsp_pack_2x2 完成，不得重复）
+    //   ③ D[l] = bg + (s && g==0)   —— 含最低组 +1 补偿的有效系数 0..4
+    //      nonzero[l] = (D != 0)    —— 负数最低组 raw=11 -> bg=00 -> D=1，保留
+    // ------------------------------------------------------------------
+    wire lane_valid [`V2_PT-1:0];
+    wire lane_nonzero [`V2_PT-1:0];
 
-    // 占位：综合期不得残留未驱动输出
-    assign normalized_bg = {2*`V2_PT{1'b0}};
-    assign masked_sign   = {`V2_PT{1'b0}};
-    assign keep          = 16'd0;
-    assign rank          = 80'd0;
-    assign edn           = 5'd0;
+    genvar l;
+    generate
+        for (l = 0; l < `V2_PT; l = l + 1) begin : lane_norm
+            wire        t_sel = token_mask[l / `V2_T];         // token_mask[t]
+            wire        k_sel = k_mask[l % `V2_T];           // k_mask[k]
+            wire [1:0] raw_g  = raw_bg[2*l +: 2];
+            wire       s_l    = sign[l];
+            wire [1:0] bg_eff = raw_g ^ (s_l ? 2'b11 : 2'b00);
+            wire [2:0] d_l;
+
+            assign lane_valid[l]   = t_sel && k_sel;
+            assign normalized_bg[2*l +: 2] = lane_valid[l] ? bg_eff : 2'b00;
+            assign masked_sign[l]  = lane_valid[l] ? s_l : 1'b0;
+            // D = bg + (s && g==0)：padding lane 的 bg/sign 均为 0，天然 D=0
+            assign d_l = {1'b0, normalized_bg[2*l +: 2]}
+                       + {2'b00, masked_sign[l] & (bg_index == 3'd0)};
+            assign lane_nonzero[l] = (d_l != 3'd0);
+        end
+    endgenerate
+
+    // ------------------------------------------------------------------
+    // keep[k] = k_mask[k] && ( skip_enable
+    //                           ? OR_t(token_mask[t] && nonzero[t,k])
+    //                           : 1 )
+    // nonzero 已含 token/k mask（padding lane 恒 D=0），OR 不受 padding 污染。
+    // ------------------------------------------------------------------
+    wire keep_any [15:0];
+    genvar kk;
+    integer ti;                       // V2001 兼容：不在 for 内声明
+    generate
+        for (kk = 0; kk < `V2_T; kk = kk + 1) begin : keep_gen
+            reg or_all;
+            always @(*) begin
+                or_all = 1'b0;
+                for (ti = 0; ti < `V2_P; ti = ti + 1)
+                    or_all = or_all | lane_nonzero[ti*`V2_T + kk];
+            end
+            assign keep_any[kk] = or_all;
+            assign keep[kk] = k_mask[kk] && (skip_enable ? keep_any[kk] : 1'b1);
+        end
+    endgenerate
+
+    // ------------------------------------------------------------------
+    // rank[5*k+:5] = sum(keep[j], j<k)   exclusive prefix
+    // edn          = sum(keep)           0..16
+    // 顺序累加的组合 for（常量边界 16），综合为前缀加法链。
+    // ------------------------------------------------------------------
+    reg [4:0] prefix_cnt;
+    reg [79:0] rank_r;
+    reg [4:0]  edn_r;
+    integer ki;
+    always @(*) begin
+        prefix_cnt = 5'd0;
+        edn_r      = 5'd0;
+        for (ki = 0; ki < 16; ki = ki + 1) begin
+            rank_r[5*ki +: 5] = prefix_cnt;      // exclusive：先存再累加
+            prefix_cnt = prefix_cnt + keep[ki];
+        end
+        edn_r = prefix_cnt;                       // 循环结束即 sum(keep)
+    end
+    assign rank = rank_r;
+    assign edn  = edn_r;
 
 endmodule
 

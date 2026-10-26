@@ -16,17 +16,20 @@ module bsc_addr_compact (
     output wire [63:0] addr_list    // 16 槽 x 4bit
 );
     // ------------------------------------------------------------------
-    // TODO(V2): scatter 压缩
-    //  reg [63:0] list;
-    //  list = 64'd0;                          // 默认全 0
-    //  for (k=0; k<16; k=k+1)
-    //      if (keep[k]) list[rank[5*k+:5]*4 +:4] = k[3:0];
-    //  assign addr_list = list;
-    // rank 为 exclusive 前缀 => 天然无写冲突。
-    // 若适配旧 Address_Router：需把 keep=0 的槽从网络剔除，并保证
-    // 输出前 edn 项严格递增、后续槽为 0。
-
-    assign addr_list = 64'd0; // 占位
+    // 实现依据 spec 03 M06：对每个 keep[k]=1 写 addr_list[rank[k]*4 +: 4]=k。
+    // rank 为 exclusive 前缀 => 被保留 k 的写地址互异，无写冲突。
+    // 未写槽保持默认 0；数量由外部 edn 解释，地址 0 是合法项。
+    // 组合 for 边界为常数 16，综合为并行 scatter 网络。
+    // ------------------------------------------------------------------
+    reg [63:0] list;
+    integer    k_c;                           // 必须容纳 16：4bit 计数器会回绕
+    always @(*) begin
+        list = 64'd0;                          // 未写槽必须为 0
+        for (k_c = 0; k_c < 16; k_c = k_c + 1)
+            if (keep[k_c])
+                list[rank[5*k_c +: 5]*4 +: 4] = k_c;
+    end
+    assign addr_list = list;
 
 endmodule
 

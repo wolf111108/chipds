@@ -24,7 +24,7 @@ python3 sim_v2/scripts/lint_sv.py --target units --uvm-home /path/to/uvm --p 2 -
 | `v2_bsc_addr_compact_test` | `bsc_addr_compact` / 独立递增有效下标列表 | 地址 0 合法、全零/全一/奇偶 mask、严格顺序、尾槽清零；可穷举全部 65536 masks |
 | `v2_bsc_prepare_bank_test` | `bsc_prepare_bank` / 独立 tile/descriptor 计算 | reserve→tile→descriptor→ACTIVE lookup→release；空 tile、补偿、padding、skip off、desc 背压保持、FETCH reset |
 | `v2_sparse_issue_test` | `sparse_issue` / 地址表计数模型 | EDN 0/1/4/15/16、lookup 顺序、issue 数据与 tag、背压不推进、每 tile 恰一次 release/close、最终空 tile |
-| `v2_bsc_frontend_test` | `bsc_frontend` / `(g,seg,seq)` 计划+独立 BSC 模型 | G=2/K=17 的 4 tile、尾 K mask、空中间/最终 tile、有序 ACT 请求/desc、2 bank 所有权、请求/描述符阻塞保持、最后 release 后 idle |
+| `v2_bsc_frontend_test` | `bsc_frontend` / `(g,seg,seq)` 计划+独立 BSC 模型 | G=2/K=17 的 4 tile、尾 K mask、空中间/最终 tile、有序 ACT 请求/desc、2 bank 所有权、请求/描述符阻塞保持、ACTIVE 期间按公共 `lookup_bank/lookup_k` 逐 K 对拍 BG/sign、最后 release 后 idle |
 | `v2_operand_join_test` | `operand_join` / 请求队列+tag 配对模型 | 四槽满载、原子 issue/w_req、valid 不依赖 ready、候选请求稳定、req_id 不提前重用、逆序响应、头阻塞、有序 MAC、通道 padding、重复/丢失检查、reset 取消预留 |
 | `v2_dsp_mac_array_test` | `dsp_mac_array` / 独立 `coefficient×weight×4^g` 累加 | W8/W4 × full P/C、odd tail (P-1)/(C-1)、1×1 三种 shape；每组前6个接受包定向覆盖 g0..5，最高活动 token BG高位/sign=1、最高活动 channel 非零；高 nibble 噪声、负数补偿、P/C padding 防御、E1/E4 退休与 tag、输入气泡继续排空、token-major sum 布局、pipe_empty、RUN 外不接收 |
 | `v2_result_reader_test` | `result_reader` / `(t,c)` 结果坐标模型 | 输出格式4/8 × 2×3/1×1；单元素 first&&last 同项、EMIT 前无输出、token-major 顺序、acc/bias/e 对齐、first/last/global coordinates、qin 背压保持、M*N 后不重复输出 |
@@ -44,10 +44,10 @@ python3 sim_v2/scripts/lint_sv.py --target units --uvm-home /path/to/uvm --p 2 -
 | 差异 | 影响 | 框架处理 |
 | --- | --- | --- |
 | `job_controller` 有 27bit `tile_issued` payload，没有 event valid | 无法区分非最终 tile 的事件与空闲；skipped 计数和完成合同缺少观测/驱动信息 | 错误命令和 START/RUN/reset 可独立测试；success completion 单独显式失败门控 |
-| `bsc_frontend.lookup_bank` 实际为 output，spec M03 为 input | issue 无法通过正式端口选择 ACTIVE bank；顶层方向合同不成立 | 连接实际 output；测试请求/descriptor/ownership，公开 bank lookup 跨模块验证标为待接口修复 |
+| `bsc_frontend.lookup_bank` 曾被骨架正文反向驱动（端口本已声明 input） | issue 无法通过正式端口选择 ACTIVE bank；顶层方向合同不成立 | 已按 spec 消费该输入；测试在 bank ACTIVE 期间驱动 `lookup_bank/lookup_k` 并逐 K 对拍转发结果 |
 | `result_reader.reader_empty` 只是内部 wire，没有输出端口 | spec 中公开完成电平无法在黑盒接口检查 | 校验 qin 数量/数据/尾项/无多余 valid；不通过层次引用伪造接口覆盖 |
 | `dsp_mac_array` 的 `m_bg`/`m_sign` slice 高位各少 1bit | 写满实现后会漏最高 token 的 bit | 独立 packet/layout/sum oracle 按 spec 正确位序，不能迎合 DUT 错误 |
-| `bsc_prepare_bank.release` 未转义时与语言关键字冲突 | 不同 HDL 前端无法编译 | 只将端口词法写成 `\release `，逻辑名字仍为 `release`；测试连接同名 escaped port |
+| `bsc_prepare_bank.release` 与语言关键字冲突 | 不同 HDL 前端无法编译 | 端口已改名 `release_i`；RTL、tb 绑定与 spec M04 同步，named-port 直接绑定无需转义 |
 | 多处 RTL TODO 用 `{meta, data...}` 注释，与 spec LSB-first 表述相反 | 后续实现易反转复合 payload | 所有参考与激励统一依 spec 02 从 LSB 排字段，actual DUT 错误会比较失败 |
 
 未在单元测试中擅自补齐上述功能接口。RTL 整体功能修复后，应运行单位回归和 system 回归，并扩充 coverage closure。当前静态 elaboration 通过只证明当前测试与实际端口可编译连接。

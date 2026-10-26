@@ -35,31 +35,88 @@ module sparse_issue (
     output reg  [26:0]                 tile_issued_payload // seq,edn,kvc,final
 );
     localparam S_WAIT_DESC=2'd0, S_ISSUE=2'd1, S_CLOSE=2'd2;
-    reg [1:0] state_q;
+    localparam TMW = `V2_TILE_META_W;
 
-    // ------------------------------------------------------------------
-    // TODO(V2):
-    //  - WAIT_DESC: desc fire 锁存 meta/addr_list/edn, cursor=0;
-    //    edn==0 直接 CLOSE, issue_valid 恒 0;
-    //  - ISSUE: lookup_k = addr_list[4*cursor+:4]; issue_payload =
-    //    {tile_meta, k_local, lookup_bg, lookup_sign}; fire 后 cursor++;
-    //    cursor==edn-1 的 fire -> CLOSE;
-    //  - CLOSE: 发 release(bank_id,tile_seq) + tile_issued(seq,edn,kvc,final)
-    //    后回 WAIT_DESC; 事件各恰一次。
-    assign desc_ready  = (state_q == S_WAIT_DESC) && run_enable;
-    assign lookup_bank = 1'b0;    // 占位: 锁存 desc 的 bank_id
-    assign lookup_k    = 4'd0;    // 占位
-    assign issue_valid = 1'b0;    // 占位
-    assign issue_payload = {`V2_ISSUE_W{1'b0}};
+    reg [1:0] state_q, state_d;
 
-    always @(posedge clk) begin
-        if (rst) state_q <= S_WAIT_DESC;
-        else     state_q <= state_q; // TODO: 按 04 §3 转移
+    // desc payload 字段（LSB-first: meta, keep16, edn5, addr_list64）
+    wire [15:0] keep_in = desc_payload[TMW +: 16];
+    wire [4:0]  edn_in  = desc_payload[TMW+16 +: 5];
+
+    // ---- 锁存的当前 tile 描述符 ----------------------------------------
+    reg [TMW-1:0]     meta_q;
+    reg [63:0]        addr_q;
+    reg [4:0]         edn_q;
+    reg [3:0]         cursor_q, cursor_d;   // 已 fire 的有效项计数
+
+    wire desc_fire  = desc_valid  && desc_ready;
+    wire issue_fire = issue_valid && issue_ready;
+
+    // WAIT_DESC 的 desc fire 将 cursor 清零; edn=0 直接 CLOSE, issue_valid 恒 0
+    assign desc_ready = run_enable && (state_q == S_WAIT_DESC);
+
+    // 当前 head 的 k_local 来自地址表; lookup 输出在受阻期间自然稳定
+    wire [3:0] head_k = addr_q[4*cursor_q +: 4];
+    assign lookup_bank = meta_q[32];
+    assign lookup_k    = head_k;
+
+    assign issue_valid = run_enable && (state_q == S_ISSUE);
+    assign issue_payload = {lookup_sign, lookup_bg, cursor_q, meta_q};
+
+    // ---- 状态转移 ---------------------------------------------------------
+    always @(*) begin
+        state_d  = state_q;
+        cursor_d = cursor_q;
+        case (state_q)
+            S_WAIT_DESC:
+                if (desc_fire)
+                    if (edn_in == 5'd0) state_d = S_CLOSE;
+                    else begin state_d = S_ISSUE; cursor_d = 4'd0; end
+            S_ISSUE:
+                // 每次 issue fire 推进; 最后一次 fire -> CLOSE
+                if (issue_fire) begin
+                    if (cursor_q == edn_q - 5'd1) state_d = S_CLOSE;
+                    else                          cursor_d = cursor_q + 4'd1;
+                end
+            S_CLOSE:
+                state_d = S_WAIT_DESC;   // 事件一拍发出后回 WAIT
+            default: state_d = S_WAIT_DESC;
+        endcase
+        if (rst) begin state_d = S_WAIT_DESC; cursor_d = 4'd0; end
     end
 
-    // synthesis translate_off
-    initial $display("TODO: sparse_issue not implemented (spec M07)");
-    // synthesis translate_on
+    // ---- CLOSE 事件（恰一拍） ---------------------------------------------
+    // k_valid_count = k_mask 的 popcount（段内有效 K 位置数, 与稀疏无关）
+    reg [4:0] kvc;
+    integer ki;
+    always @(*) begin
+        kvc = 5'd0;
+        for (ki = 0; ki < 16; ki = ki + 1)
+            kvc = kvc + {4'b0, meta_q[52+`V2_P+ki]};
+    end
+    always @(*) begin
+        release_valid      = (state_q == S_CLOSE);
+        release_payload    = {meta_q[31:16], meta_q[32]};   // tile_seq16, bank_id1
+        tile_issued_valid  = (state_q == S_CLOSE);
+        // {final1, k_valid_count5, edn5, tile_seq16} = 27bit
+        tile_issued_payload = {meta_q[TMW-1], kvc, edn_q, meta_q[31:16]};
+    end
+
+    // ---- 寄存器 ------------------------------------------------------------
+    always @(posedge clk) begin
+        if (rst) begin
+            state_q <= S_WAIT_DESC; cursor_q <= 4'd0;
+            meta_q <= '0; addr_q <= '0; edn_q <= 5'd0;
+        end else begin
+            state_q  <= state_d;
+            cursor_q <= cursor_d;
+            if (desc_fire) begin
+                meta_q <= desc_payload[TMW-1:0];
+                edn_q  <= edn_in;
+                addr_q <= desc_payload[TMW+21 +: 64];
+            end
+        end
+    end
 
 endmodule
 

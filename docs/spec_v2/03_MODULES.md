@@ -61,7 +61,7 @@ baseline读延迟2拍，但端口是弹性请求/响应，必须为不可停的R
 | context / start / run_enable | 输入static/event/level | 计划与启动 |
 | act_req / act_rsp | 发送 / 接收 | 带bank_id的内存操作 |
 | desc | 发送 | 按tile_seq递增，含EDN=0 |
-| release | 输入event：bank_id1,tile_seq16 | 将ACTIVE bank交还 |
+| release | 输入event：bank_id1,tile_seq16 | 将ACTIVE bank交还。在17bit扁平端口中按LSB-first连接：`release_payload[0]=bank_id`，`release_payload[16:1]=tile_seq` |
 | lookup_bank / lookup_k | 输入U1/U4，lookup | issue读ACTIVE bank |
 | lookup_bg / lookup_sign | 输出U(2P)/U(P)，lookup | 取反后BG、mask后的原符号 |
 | frontend_idle | 输出1，level | 所有计划已结束、无候选请求、两个bank均FREE |
@@ -78,12 +78,12 @@ lookup结果仅在所选bank ACTIVE且k属于当前地址项时有效；不要�
 | skip_enable | 输入U1，job static | 精确跳过开关，在本tile接受时锁存 |
 | tile | 接收，payload与act_rsp相同 | C1锁存完整raw_bg/sign与metadata |
 | desc | 发送 | C3后有效；直到frontend/issue接受 |
-| release | 输入1，event | ACTIVE→FREE |
+| release_i | 输入1，event | ACTIVE→FREE（frontend已按`bank_id`解码并选中本bank） |
 | lookup_k | 输入U4 | 当前有效K选择 |
 | lookup_bg / lookup_sign | 输出U(2P)/U(P) | ACTIVE期间组合读取 |
 | free | 输出1 | bank可分配 |
 
-内部状态：FREE、FETCH、DETECT、COMPACT、READY、ACTIVE。完整tile接受时同时保存context-derived skip_enable（可作为job static输入，端口`skip_enable U1`），C2形成normalized BG/sign、keep、rank、EDN；C3形成addr_list并置desc_valid。准备流水在本bank内无外部停顿点，READY用自身存储保持数据。release不允许出现在READY/计算中。
+内部状态：FREE、FETCH、DETECT、COMPACT、READY、ACTIVE。完整tile接受时同时保存context-derived skip_enable（可作为job static输入，端口`skip_enable U1`），C2形成normalized BG/sign、keep、rank、EDN；C3形成addr_list并置desc_valid。准备流水在本bank内无外部停顿点，READY用自身存储保持数据。`release_i`不允许出现在READY/计算中。
 
 需要保存的寄存器：tile_meta、raw或normalized BG矩阵、mask后sign、keep16、rank80、edn5、addr_list64。可删除阶段结束后不用的原始副本。参考ITSB/ED_mux/detector/router，避免同时修改数值定义与时序协议而无独立测试。
 
@@ -177,4 +177,4 @@ normalized BG与masked_sign在token或K无效时都为0。skip_enable=0仅改变
 | `rtl_v2/wrappers/` | legacy_io_bridge、未来板级CDC/DDR外壳 |
 | `rtl_v2/` | bsc_accel_v2、只放新profile参数的include文件 |
 
-避免修改旧全局config1.v来间接改变新项目；新filelist显式列出复用DSP源文件和新模块，防止重复定义。命名约定：`*_q`寄存器，`*_d`下一值，`*_fire`接受事件，`*_mask`有效为1，`*_count`可表示容量本身。
+避免修改旧全局config1.v来间接改变新项目；新filelist显式列出复用DSP源文件和新模块，防止重复定义。命名约定：`*_q`寄存器，`*_d`下一值，`*_fire`接受事件，`*_mask`有效为1，`*_count`可表示容量本身；输入端口若与语言关键字冲突（如`release`）加`_i`后缀（`release_i`），避免escaped identifier。

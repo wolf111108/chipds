@@ -134,10 +134,12 @@ class v2_bsc_frontend_test extends v2_unit_base;
     bit [2*P*T-1:0] raw;bit [P*T-1:0] signs;
     mask_result_t result;desc_t expected_desc,held_desc;
     bit held,req_held;meta_t held_request;bit [16:0] release_tag;bit [2*P*T-1:0] expected_raw;
+    mask_result_t lk_res;bit lk_pending,lk_bank;
     int m,n,kcount,G,S,g,seg;
     m=2;n=3;kcount=17;G=2;S=2;req_count=0;desc_count=0;rel_due=-1;
-    owned[0]=0;owned[1]=0;rsp_active=0;held=0;req_held=0;
+    owned[0]=0;owned[1]=0;rsp_active=0;held=0;req_held=0;lk_pending=0;lk_bank=0;
     @(negedge vif.clk);vif.front_context=command(m,n,kcount,4);vif.front_start=1;
+    vif.front_lookup_bank=0;vif.front_lookup_k=0;
     clocks();@(negedge vif.clk);vif.front_start=0;vif.front_run_enable=1;
     for(cycle=0;cycle<400 && desc_count<G*S;cycle++)begin
       @(negedge vif.clk);
@@ -146,6 +148,19 @@ class v2_bsc_frontend_test extends v2_unit_base;
       if(rel_due>=0 && cycle>=rel_due)begin
         vif.front_release_valid=1;vif.front_release_payload=release_tag;rel_due=-1;
         owned[release_tag[0]]=0;
+      end
+      // The released descriptor leaves its bank ACTIVE for one cycle: the
+      // normalized BG/signature must be readable through the public lookup port.
+      if(lk_pending) begin
+        vif.front_lookup_bank=lk_bank;
+        for(int k=0;k<16;k++) begin
+          vif.front_lookup_k=k;#1ps;
+          for(int t=0;t<P;t++) begin
+            expect_true(vif.front_lookup_bg[2*t+:2]===lk_res.bg[2*(t*T+k)+:2],"frontend lookup BG");
+            expect_true(vif.front_lookup_sign[t]===lk_res.sign[t*T+k],"frontend lookup sign");
+          end
+        end
+        vif.front_lookup_k=0;lk_pending=0;
       end
       if(!rsp_active && requests.size()>0 && ready_at[0]<=cycle)begin
         rsp_meta=requests.pop_front();due=ready_at.pop_front();rsp_active=1;
@@ -174,6 +189,7 @@ class v2_bsc_frontend_test extends v2_unit_base;
         result=zero_mask(expected_raw,'0,P'(3),seg==0?16'hffff:16'h0001,g,1);
         expected_desc=descriptor(expected_meta,result);
         expect_true(vif.front_desc_payload===expected_desc,"frontend descriptor ordering/normalization mismatch");
+        lk_res=result;lk_bank=meta[32];lk_pending=1;
         release_tag={meta[31:16],meta[32]};rel_due=cycle+2;desc_count++;
       end
     end

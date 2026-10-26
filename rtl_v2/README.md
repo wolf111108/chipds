@@ -2,7 +2,7 @@
 
 依据规范：[`docs/spec_v2/`](../docs/spec_v2/README.md)（数值合同 `00` / 架构 `01` / 协议 `02` / 模块 `03` / 状态时序 `04` / 量化 `05` / 验证 `06`）。
 
-**当前状态：骨架模板，全部模块为待实现的端口框架 + TODO 注释，不可综合出正确功能。**
+**当前状态：`pot_quantizer`（M11）、`bsc_zero_mask`/`bsc_addr_compact`（M05/M06）、`bsc_prepare_bank`（M04）与 `bsc_frontend`（M03）已实现并通过单元 UVM（VCS）。其余模块仍为端口框架 + TODO，整机不可综合出正确功能。**
 
 ## 目录
 
@@ -24,11 +24,11 @@
 
 ## 建议实现顺序（对应 06 §8 验收阶段）
 
-1. **V1** `pot_quantizer`：先实现 `z_next`/`q_next` 两个 TODO 组合块，用 `docs/spec_v2/quantizer_vectors.json` 与 §10 边界表对拍；
-2. **V2** `bsc_zero_mask` → `bsc_addr_compact` → `bsc_prepare_bank` → `sparse_issue` → `operand_store` → `operand_join`；
+1. **V1** `pot_quantizer`：先实现 `z_next`/`q_next` 两个 TODO 组合块，用 `docs/spec_v2/quantizer_vectors.json` 与 §10 边界表对拍；**已完成**
+2. **V2** `bsc_zero_mask` → `bsc_addr_compact` → `bsc_prepare_bank` → `bsc_frontend` → `sparse_issue` → `operand_store` → `operand_join`；前三项与 `bsc_frontend` **已完成**，其余待实现
 3. **V3** `dsp_mac_array`（generate P/2×C/2 组 + 3 级影子 valid）；
 4. **V4** `job_controller`、`result_reader`、顶层互连，跑通单 job 全流程。
 
 ## 命名约定（03 末节）
 
-`*_q` 寄存器 / `*_d` 下一值 / `*_fire` 接受事件 / `*_mask` 有效=1 / `*_count` 可表示容量本身。
+`*_q` 寄存器 / `*_d` 下一值 / `*_fire` 接受事件 / `*_mask` 有效=1 / `*_count` 可表示容量本身；与 Verilog 关键字冲突的输入端口加 `_i`（如 `release_i`）。

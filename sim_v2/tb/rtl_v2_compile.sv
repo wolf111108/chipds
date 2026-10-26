@@ -1,4 +1,4 @@
-// The production v2 .v files use Verilog identifiers such as context/release.
+// The production v2 .v files use Verilog identifiers such as context.
 // Keep their original language keyword set; testbenches remain SystemVerilog.
 `include "rtl_v2/config_v2.vh"
 `ifdef SIM_V2_P

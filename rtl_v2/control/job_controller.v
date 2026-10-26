@@ -36,7 +36,8 @@ module job_controller (
     output wire                     mac_enable,
     output wire                     emit_enable,
     // ---- 事件/电平输入 -----------------------------------------------
-    input  wire [26:0]              tile_issued,   // seq16,edn5,kvc5,final1
+    input  wire                     tile_issued_valid,  // event strobe (G02)
+    input  wire [26:0]              tile_issued,        // seq16,edn5,kvc5,final1
     input  wire                     issue_fire,
     input  wire                     mac_retire,
     input  wire                     join_empty,

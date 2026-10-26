@@ -22,7 +22,8 @@ module result_reader (
     // ---- 输出通道 ---------------------------------------------------
     output wire                        qin_valid,
     input  wire                        qin_ready,
-    output reg  [`V2_QIN_W-1:0]        qin_payload    // meta82+acc+bias+exp+fmt
+    output reg  [`V2_QIN_W-1:0]        qin_payload,    // meta82+acc+bias+exp+fmt
+    output wire                        reader_empty    // G04: 公开验收端口
 );
     // ---- 从 context 提取 shape（cmd 布局见 02 §3） -------------------
     wire [31:0] m_base = context[55:24];
