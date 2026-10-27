@@ -146,4 +146,4 @@ phase 0/1 没有输入读请求。phase 2=EDN-3 开始读下一 tile；phase 3=E
 - 结果就绪在 significance_finish 后两拍置位并等握手；此时暂停跨 significance 推进。它不是整个矩阵唯一一次 done。
 - 论文图 7–8 的 SSS pre-scan 与 dense/sparse 动态切换未在此状态机完整实现。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

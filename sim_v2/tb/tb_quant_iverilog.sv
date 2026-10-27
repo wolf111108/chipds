@@ -25,7 +25,8 @@ module tb_quant_iverilog;
   reg [81:0] vm[0:MAX_VECTORS-1];
   integer queued_index[0:MAX_VECTORS-1], queued_cycle[0:MAX_VECTORS-1];
   integer count=0, sent=0, received=0, cancelled=0, head=0, tail=0;
-  integer cycles=0, stalls=0, full_cycles=0, fd, scan, seed=1, rng_seed, dummy;
+  integer cycles=0, stalls=0, full_cycles=0, fd, scan, seed=1, dummy;
+  reg [31:0] rng=1;
   integer reset_events=0, fault_expected=0;
   reg was_stalled=0, was_reset=1, source_accepted=0;
   reg [90:0] held_output;
@@ -35,8 +36,7 @@ module tb_quant_iverilog;
     if (!$value$plusargs("VECTORS=%s", vector_file)) $fatal(1,"VECTORS plusarg required");
     dummy=$value$plusargs("SEED=%d",seed);
     dummy=$value$plusargs("FAULT_EXPECTED=%d",fault_expected);
-    rng_seed=seed;
-    dummy=$urandom(rng_seed);
+    rng=seed; // Private xorshift stream, reproducible across simulators.
     fd=$fopen(vector_file,"r");
     if (!fd) $fatal(1,"Cannot open vectors: %s",vector_file);
     while (!$feof(fd)) begin
@@ -58,15 +58,16 @@ module tb_quant_iverilog;
 
   // Drive on the falling edge; scoreboard samples transfer values before NBA.
   always @(negedge clk) begin
+    rng=rng^(rng<<13); rng=rng^(rng>>17); rng=rng^(rng<<5);
     rst=(cycles<4 || (cycles>=94 && cycles<96) || (cycles>=194 && cycles<196));
     if (rst) begin in_valid=0; out_ready=0; end
     else begin
       out_ready=(sent==count) ? 1 :
           ((cycles>=48 && cycles<64) || (cycles>=86 && cycles<98) ||
-           (cycles>=186 && cycles<198)) ? 0 : (cycles<40 ? 1 : ($urandom_range(0,3)!=0));
+           (cycles>=186 && cycles<198)) ? 0 : (cycles<40 ? 1 : (rng[1:0]!=0));
       // A blocked source keeps the same valid item and all payload bits.
       if (!in_valid || source_accepted) begin
-        in_valid=(sent<count) && (cycles<40 || $urandom_range(0,4)!=0);
+        in_valid=(sent<count) && (cycles<40 || rng[6:2]%5!=0);
         if (in_valid) begin
           in_acc=va[sent]; in_bias=vb[sent]; in_scale_exp=ve[sent];
           in_out_int4=vf[sent]; in_meta=vm[sent];

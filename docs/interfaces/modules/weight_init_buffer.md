@@ -48,4 +48,4 @@ E2：word15 写入、bank0_valid=1，bank_sel 同时变为 1。E3：所有 valid
 - bank_sel 仅在复位时清零，在每次 counter=15 时递增；新一次 SRAM_init 不自动复位 bank_sel。
 - 四次完整组包分别写四个 bank 组，同一地址共组成 1024bit 权重行；地址递增由 Weight_SRAM_controller 的 bank3 事件触发。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

@@ -36,4 +36,4 @@ E0：第一级采样请求。E1：sync[1]=1，因此 config_ack=1、pulse=1。E2
 - dut_if 使用 clk_200M；dut_mon_if 使用 clk_1G。内部探针覆盖 token0 ITSB、前缀计数、EDN、四层路由和控制器地址。
 - WAVES/VCS/IRUN 条件编译控制波形输出；UVM 驱动、scoreboard 与 C 参考模型为验证组件，不属于可综合端口模块。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

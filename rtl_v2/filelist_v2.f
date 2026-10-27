@@ -29,7 +29,7 @@ rtl_v2/compute/dsp_mac_array.v
 rtl_v2/output/result_reader.v
 rtl_v2/output/pot_quantizer.v
 
-# ---- 复用的已验证 DSP 模块（原样引用, 不修改） -------------------------
+# ---- 复用 DSP 模块（保留算术/周期，纳入当前类型和风格审查） -------------------------
 rtl/dsp/dsp48e1_mul_model.sv
 rtl/dsp/dsp48e1_mul.sv
 rtl/dsp/bg_dsp_pack_2x2.sv

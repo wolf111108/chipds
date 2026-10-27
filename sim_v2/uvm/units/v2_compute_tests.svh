@@ -66,12 +66,14 @@ endclass
 
 class v2_dsp_mac_array_test extends v2_unit_base;
   `uvm_component_utils(v2_dsp_mac_array_test)
+  // Persistent scoreboard counters span all six job shapes/modes.
+  int unsigned array_accepted, array_committed;
   function new(string name="v2_dsp_mac_array_test",uvm_component parent=null);super.new(name,parent);endfunction
   task exercise();
     bit [`V2_MAC_W-1:0] pipe[$],packet,retired;int due[$],ignored;
     longint signed sums[P][C];int signed coefficient,w,g;bit retiring;
-    int m,n,accepted,committed,directed_accepted;
-    accepted=0;committed=0;
+    int m,n,directed_accepted;
+    array_accepted=0;array_committed=0;
     // Exercise the physical highest lanes as active data, then verify odd-tail
     // masking. A fixed M=2 would hide the P8 top-token BG/sign slice defect.
     for(int shape=0;shape<3;shape++)for(int mode=0;mode<2;mode++)begin
@@ -113,12 +115,12 @@ class v2_dsp_mac_array_test extends v2_unit_base;
               sums[t][c]+=longint'(coefficient)*w*(64'sd1<<(2*g));
             end
           end
-          committed++;
+          array_committed++;
         end
         if(vif.array_mac_valid)begin
           expect_true(vif.array_mac_ready===1'b1,"RUN/DRAIN array must accept every MAC cycle");
           if(cycle<6)directed_accepted++;
-          pipe.push_back(packet);due.push_back(cycle+3);accepted++;
+          pipe.push_back(packet);due.push_back(cycle+3);array_accepted++;
         end
         #1ps;
         for(int t=0;t<P;t++)for(int c=0;c<C;c++)
@@ -129,8 +131,14 @@ class v2_dsp_mac_array_test extends v2_unit_base;
       expect_true(directed_accepted==6,"highest-active-lane directed g=0..5 packets were not all accepted");
       @(negedge vif.clk);vif.array_mac_enable=0;clocks();expect_true(vif.array_mac_ready===1'b0,"array accepted outside RUN/DRAIN");
     end
-    expect_true(accepted==committed && committed>0,"array dropped or duplicated retirements");
   endtask
+  // Final conservation belongs to the UVM check phase, after all stimulus.
+  function void check_phase(uvm_phase phase);
+    super.check_phase(phase);
+    expect_true(array_accepted==array_committed && array_committed>0,
+                $sformatf("array retirement accounting accepted=%0d committed=%0d",
+                          array_accepted,array_committed));
+  endfunction
 endclass
 
 class v2_result_reader_test extends v2_unit_base;

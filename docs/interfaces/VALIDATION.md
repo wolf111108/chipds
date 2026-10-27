@@ -29,4 +29,4 @@ git diff --check
 
 `inventory.json` 保存源码路径、声明范围、端口元数据和 SHA-256；图源与生成器一并提交，可在独立检出后重建。
 
-[返回索引](README.md)
+[返回索引](INDEX.md)

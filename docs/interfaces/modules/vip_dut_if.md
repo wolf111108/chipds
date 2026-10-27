@@ -46,4 +46,4 @@ clk 接 clk_200M；mck @(posedge clk)，default input #1step output #0。输入�
 - 内部 bEnable/bConfigValid/bConfigValue/bSramInputEn 和两路 16bit 初始化数据初值均为 0。
 - PNUM=8、BNUM=128、OUT_W=14 为接口参数；只有 OUT_W 直接决定 Q_out_i 端口位宽，不能用 BNUM 推断硬件 PE 总数。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

@@ -1,4 +1,14 @@
 // =====================================================================
+// File: operand_join.v
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/compute/operand_join.v
+// Date: 2026-10-27
+// Parameters: P=2/4/8 (default8), C=16..256 step16 (default256),
+// USE_DSP48E1=0/1 (default0); fixed geometry: config_v2.vh.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
+// =====================================================================
 // operand_join -- reserved weight slots with in-order MAC delivery
 // Spec: docs/spec_v2/02_PROTOCOLS.md sections 5/6; 03_MODULES.md M08.
 //
@@ -12,27 +22,45 @@
 `default_nettype none
 
 module operand_join (
+    // Core rising-edge clock; spec 08 timing budget.
     input  wire                       clk,
+    // Synchronous active-high reset; cancels valid/ownership.
     input  wire                       rst,
+    // Static CMD128, spec 02 section 3; locked through status fire.
     input  wire [`V2_CMD_W-1:0]        context_i,
+    // Event: one sampled edge clears job state and accumulators.
     input  wire                       start,
 
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       issue_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       issue_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M08 in 03_MODULES.md.
     input  wire [`V2_ISSUE_W-1:0]      issue_payload,
 
+    // Producer valid; holds with payload until ready or reset.
     output wire                       w_req_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       w_req_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M08 in 03_MODULES.md.
     output wire [`V2_W_REQ_W-1:0]      w_req_payload,
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       w_rsp_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       w_rsp_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M08 in 03_MODULES.md.
     input  wire [`V2_W_RSP_W-1:0]      w_rsp_payload,
 
+    // Producer valid; holds with payload until ready or reset.
     output wire                       mac_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       mac_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M08 in 03_MODULES.md.
     output wire [`V2_MAC_W-1:0]        mac_payload,
 
+    // Event: issue and weight request accepted atomically.
     output wire                       issue_fire,
+    // Level: no owned join slot or presented weight request.
     output wire                       join_empty
 );
     localparam integer TILE_META_W = `V2_TILE_META_W;

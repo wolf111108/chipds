@@ -1,4 +1,14 @@
 // =====================================================================
+// File: bsc_accel_v2.v
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/bsc_accel_v2.v
+// Date: 2026-10-27
+// Parameters: P=2/4/8 (default8), C=16..256 step16 (default256),
+// USE_DSP48E1=0/1 (default0); fixed geometry: config_v2.vh.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
+// =====================================================================
 // bsc_accel_v2 -- single-clock BSC / DSP packing / PoT accelerator
 // Spec: docs/spec_v2/03_MODULES.md M00.
 // This module only connects the documented channels; job_controller owns
@@ -9,25 +19,43 @@
 `include "config_v2.vh"
 
 module bsc_accel_v2 (
+    // Core rising-edge clock; spec 08 timing budget.
     input  wire                       clk,
+    // Synchronous active-high reset; cancels valid/ownership.
     input  wire                       rst,
 
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       load_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       load_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M00 in 03_MODULES.md.
     input  wire [`V2_LOAD_W_TOTAL-1:0] load_payload,
+    // Producer valid; holds with payload until ready or reset.
     output wire                       load_rsp_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       load_rsp_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M00 in 03_MODULES.md.
     output wire [`V2_LOAD_RSP_W-1:0]  load_rsp_payload,
 
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       cmd_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       cmd_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M00 in 03_MODULES.md.
     input  wire [`V2_CMD_W-1:0]        cmd_payload,
+    // Producer valid; holds with payload until ready or reset.
     output wire                       out_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       out_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M00 in 03_MODULES.md.
     output wire [`V2_OUT_W-1:0]        out_payload,
+    // Producer valid; holds with payload until ready or reset.
     output wire                       status_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       status_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M00 in 03_MODULES.md.
     output wire [`V2_STATUS_W-1:0]     status_payload,
+    // Level: active command through status acceptance.
     output wire                       busy
 );
     // Job control and the locked, read-only parameter table.
@@ -80,6 +108,9 @@ module bsc_accel_v2 (
     wire [81:0]                   quantized_meta;
     wire                          out_fire = !rst && out_valid && out_ready;
     wire                          out_stall = out_valid && !out_ready;
+    wire signed [31:0] qin_acc = $signed(qin_payload[82 +: 32]);
+    wire signed [31:0] qin_bias = $signed(qin_payload[114 +: 32]);
+    wire signed [6:0] qin_scale_exp = $signed(qin_payload[146 +: 7]);
 
     job_controller u_job_controller (
         .clk                 (clk),
@@ -238,9 +269,9 @@ module bsc_accel_v2 (
         .rst           (rst),
         .in_valid      (qin_valid),
         .in_ready      (qin_ready),
-        .in_acc        ($signed(qin_payload[82 +: 32])),
-        .in_bias       ($signed(qin_payload[114 +: 32])),
-        .in_scale_exp  ($signed(qin_payload[146 +: 7])),
+        .in_acc        (qin_acc),
+        .in_bias       (qin_bias),
+        .in_scale_exp  (qin_scale_exp),
         .in_out_int4   (qin_payload[153]),
         .in_meta       (qin_payload[81:0]),
         .out_valid     (out_valid),
@@ -251,10 +282,10 @@ module bsc_accel_v2 (
     );
     assign out_payload = {quantized_saturated, quantized_value, quantized_meta};
 
-    // synthesis translate_off
+    `ifndef SYNTHESIS
     initial begin
-        if ((`V2_P < 2) || (`V2_P > 8) || ((`V2_P % 2) != 0))
-            $fatal(1, "bsc_accel_v2: P must be even and in [2,8]");
+        if ((`V2_P != 2) && (`V2_P != 4) && (`V2_P != 8))
+            $fatal(1, "bsc_accel_v2: P must be 2, 4, or 8");
         if ((`V2_C < 16) || (`V2_C > 256) || ((`V2_C % 16) != 0))
             $fatal(1, "bsc_accel_v2: C must be a multiple of 16 in [16,256]");
         if ((`V2_USE_DSP48E1 != 0) && (`V2_USE_DSP48E1 != 1))
@@ -268,7 +299,7 @@ module bsc_accel_v2 (
                 $fatal(1, "bsc_accel_v2: output ended before reader drained");
         end
     end
-    // synthesis translate_on
+    `endif
 endmodule
 
 `default_nettype wire

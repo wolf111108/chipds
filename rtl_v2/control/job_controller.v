@@ -1,4 +1,14 @@
 // =====================================================================
+// File: job_controller.v
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/control/job_controller.v
+// Date: 2026-10-27
+// Parameters: P=2/4/8 (default8), C=16..256 step16 (default256),
+// USE_DSP48E1=0/1 (default0); fixed geometry: config_v2.vh.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
+// =====================================================================
 // job_controller -- one-job lifecycle, configuration checks and accounting
 // Spec: docs/spec_v2/{02_PROTOCOLS,03_MODULES,04_STATES_TIMING}.md, M01.
 // Input closure, retirement, last output and status are separate milestones.
@@ -8,33 +18,61 @@
 `include "config_v2.vh"
 
 module job_controller (
+    // Core rising-edge clock; spec 08 timing budget.
     input  wire                       clk,
+    // Synchronous active-high reset; cancels valid/ownership.
     input  wire                       rst,
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       cmd_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       cmd_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M01 in 03_MODULES.md.
     input  wire [`V2_CMD_W-1:0]        cmd_payload,
+    // Producer valid; holds with payload until ready or reset.
     output wire                       status_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       status_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M01 in 03_MODULES.md.
     output wire [`V2_STATUS_W-1:0]     status_payload,
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       load_valid,
+    // Level: no unconsumed load response remains.
     input  wire                       load_idle,
+    // Level: writes permitted only in IDLE.
     output wire                       load_enable,
+    // Level: active command through status acceptance.
     output wire                       busy,
+    // Static QPARAM64 per channel, lane0 at LSB; spec 02 section 2.
     input  wire [64*`V2_C-1:0]         qtable,
+    // Static CMD128 copy; locked from cmd fire through status fire.
     output wire [`V2_CMD_W-1:0]        context_o,
+    // Event: one sampled edge clears job state and accumulators.
     output wire                       start,
+    // Level: RUN permits new issue/planning; not a clock enable.
     output wire                       run_enable,
+    // Level: RUN/DRAIN admit MAC; pipeline always drains bubbles.
     output wire                       mac_enable,
+    // Level: EMIT freezes sums and enables result reading.
     output wire                       emit_enable,
+    // Event strobe (no ready); spec 02 section 5.
     input  wire                       tile_issued_valid,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M01 in 03_MODULES.md.
     input  wire [26:0]                tile_issued_payload,
+    // Event: issue and weight request accepted atomically.
     input  wire                       issue_fire,
+    // Event: this edge commits one accepted MAC pack.
     input  wire                       mac_retire,
+    // Level: no owned join slot or presented weight request.
     input  wire                       join_empty,
+    // Level: no accepted MAC remains in the three pipeline stages.
     input  wire                       pipe_empty,
+    // Level: plan exhausted, no candidate, both banks FREE.
     input  wire                       frontend_idle,
+    // Event: external result accepted this edge.
     input  wire                       out_fire,
+    // Valid with out_fire/out_stall; final element flag.
     input  wire                       out_last,
+    // Level: external out_valid and not out_ready.
     input  wire                       out_stall
 );
     localparam [2:0] S_IDLE   = 3'd0;
@@ -54,7 +92,7 @@ module job_controller (
     localparam [8:0] CHANNEL_LIMIT = `V2_C;
     localparam [9:0] K_LIMIT       = `V2_K_MAX;
 
-    reg [2:0]                  state_q, state_d;
+    reg [2:0]                  job_cs, job_ns;
     reg [`V2_CMD_W-1:0]        context_q;
     reg [`V2_STATUS_W-1:0]     status_payload_q;
     reg [7:0]                  check_channel_q, check_channel_d;
@@ -97,14 +135,14 @@ module job_controller (
 
     assign context_o      = context_q;
     assign status_payload = status_payload_q;
-    assign cmd_ready      = !rst && (state_q == S_IDLE) && load_idle && !load_valid;
-    assign status_valid   = !rst && (state_q == S_STATUS);
-    assign load_enable    = !rst && (state_q == S_IDLE);
-    assign busy           = !rst && (state_q != S_IDLE);
-    assign start          = !rst && (state_q == S_START);
-    assign run_enable     = !rst && (state_q == S_RUN);
-    assign mac_enable     = !rst && ((state_q == S_RUN) || (state_q == S_DRAIN));
-    assign emit_enable    = !rst && (state_q == S_EMIT);
+    assign cmd_ready      = !rst && (job_cs == S_IDLE) && load_idle && !load_valid;
+    assign status_valid   = !rst && (job_cs == S_STATUS);
+    assign load_enable    = !rst && (job_cs == S_IDLE);
+    assign busy           = !rst && (job_cs != S_IDLE);
+    assign start          = !rst && (job_cs == S_START);
+    assign run_enable     = !rst && (job_cs == S_RUN);
+    assign mac_enable     = !rst && ((job_cs == S_RUN) || (job_cs == S_DRAIN));
+    assign emit_enable    = !rst && (job_cs == S_EMIT);
 
     // Host-visible error priority: version/reserved, shape/coordinates, modes,
     // then one active QPARAM per CHECK cycle.
@@ -112,20 +150,24 @@ module job_controller (
         basic_error_code = CODE_OK;
         if ((context_q[7:0] != 8'd1) || (context_q[127:124] != 4'd0))
             basic_error_code = CODE_VERSION;
-        else if ((m_count == 4'd0) || (m_count > TOKEN_LIMIT)
+        else begin
+            if ((m_count == 4'd0) || (m_count > TOKEN_LIMIT)
               || (n_count == 9'd0) || (n_count > CHANNEL_LIMIT)
               || (k_count == 10'd0) || (k_count > K_LIMIT)
               || last_m_index[32] || last_n_index[32])
-            basic_error_code = CODE_SHAPE;
-        else if (!((act_bits == 4'd4) || (act_bits == 4'd6)
+                basic_error_code = CODE_SHAPE;
+            else begin
+                if (!((act_bits == 4'd4) || (act_bits == 4'd6)
                 || (act_bits == 4'd8) || (act_bits == 4'd10) || (act_bits == 4'd12))
               || !((weight_bits == 4'd4) || (weight_bits == 4'd8))
               || !((out_bits == 4'd4) || (out_bits == 4'd8)))
-            basic_error_code = CODE_MODE;
+                    basic_error_code = CODE_MODE;
+            end
+        end
     end
 
     always @(*) begin
-        state_d               = state_q;
+        job_ns               = job_cs;
         check_channel_d       = check_channel_q;
         input_closed_d        = input_closed_q;
         pending_count_d       = pending_count_q;
@@ -139,10 +181,10 @@ module job_controller (
         status_code           = CODE_OK;
 
         // Exclude the command acceptance edge and STATUS backpressure.
-        if ((state_q != S_IDLE) && (state_q != S_STATUS))
+        if ((job_cs != S_IDLE) && (job_cs != S_STATUS))
             busy_cycles_d = busy_cycles_q + 64'd1;
 
-        if ((state_q == S_RUN) || (state_q == S_DRAIN)) begin
+        if ((job_cs == S_RUN) || (job_cs == S_DRAIN)) begin
             if (issue_fire)
                 issued_packs_d = issued_packs_q + 32'd1;
             if (mac_retire)
@@ -159,17 +201,17 @@ module job_controller (
                     input_closed_d = 1'b1;
             end
         end
-        if (state_q == S_EMIT) begin
+        if (job_cs == S_EMIT) begin
             if (out_fire)
                 output_count_d = output_count_q + 32'd1;
             if (out_stall)
                 output_stall_cycles_d = output_stall_cycles_q + 64'd1;
         end
 
-        case (state_q)
+        case (job_cs)
             S_IDLE: begin
                 if (cmd_fire) begin
-                    state_d               = S_CHECK;
+                    job_ns               = S_CHECK;
                     check_channel_d       = 8'd0;
                     input_closed_d        = 1'b0;
                     pending_count_d       = 4'd0;
@@ -185,49 +227,53 @@ module job_controller (
                 if (basic_error_code != CODE_OK) begin
                     status_code   = basic_error_code;
                     create_status = 1'b1;
-                    state_d       = S_STATUS;
-                end else if (check_qparam_bad) begin
-                    status_code   = CODE_QPARAM;
-                    create_status = 1'b1;
-                    state_d       = S_STATUS;
-                end else if (check_last_channel)
-                    state_d = S_START;
-                else
-                    check_channel_d = check_channel_q + 8'd1;
+                    job_ns       = S_STATUS;
+                end else begin
+                    if (check_qparam_bad) begin
+                        status_code   = CODE_QPARAM;
+                        create_status = 1'b1;
+                        job_ns       = S_STATUS;
+                    end else begin
+                        if (check_last_channel)
+                            job_ns = S_START;
+                        else
+                            check_channel_d = check_channel_q + 8'd1;
+                    end
+                end
             end
             S_START: begin
                 pending_count_d = 4'd0;
                 input_closed_d  = 1'b0;
-                state_d         = S_RUN;
+                job_ns         = S_RUN;
             end
             S_RUN: begin
                 if (tile_issued_valid && tile_final)
-                    state_d = S_DRAIN;
+                    job_ns = S_DRAIN;
             end
             S_DRAIN: begin
                 // Registered closure and occupancy are observed after retirement.
                 // There is deliberately no RUN-to-EMIT shortcut.
                 if (input_closed_q && (pending_count_q == 4'd0)
                     && join_empty && pipe_empty && frontend_idle)
-                    state_d = S_EMIT;
+                    job_ns = S_EMIT;
             end
             S_EMIT: begin
                 if (out_fire && out_last) begin
                     create_status = 1'b1;
-                    state_d       = S_STATUS;
+                    job_ns       = S_STATUS;
                 end
             end
             S_STATUS: begin
                 if (status_fire)
-                    state_d = S_IDLE;
+                    job_ns = S_IDLE;
             end
-            default: state_d = S_IDLE;
+            default: job_ns = S_IDLE;
         endcase
     end
 
     always @(posedge clk) begin
         if (rst) begin
-            state_q               <= S_IDLE;
+            job_cs               <= S_IDLE;
             context_q             <= {`V2_CMD_W{1'b0}};
             status_payload_q      <= {`V2_STATUS_W{1'b0}};
             check_channel_q       <= 8'd0;
@@ -240,7 +286,7 @@ module job_controller (
             output_count_q        <= 32'd0;
             output_stall_cycles_q <= 64'd0;
         end else begin
-            state_q               <= state_d;
+            job_cs               <= job_ns;
             check_channel_q       <= check_channel_d;
             input_closed_q        <= input_closed_d;
             pending_count_q       <= pending_count_d;
@@ -262,16 +308,18 @@ module job_controller (
         end
     end
 
-    // synthesis translate_off
+    `ifndef SYNTHESIS
     wire [31:0] expected_outputs = {28'd0, m_count} * {23'd0, n_count};
     always @(posedge clk) begin
         if (!rst) begin
+            if ((^job_cs === 1'bx) || (job_cs > S_STATUS))
+                $fatal(1, "job_controller: illegal FSM state; reset/reload required");
             if (cmd_fire && (^cmd_payload === 1'bx))
                 $fatal(1, "job_controller: unknown command field");
-            if ((state_q == S_CHECK) && (basic_error_code == CODE_OK)
+            if ((job_cs == S_CHECK) && (basic_error_code == CODE_OK)
                 && (^check_qparam === 1'bx))
                 $fatal(1, "job_controller: active QPARAM was not initialized");
-            if (issue_fire && (state_q != S_RUN))
+            if (issue_fire && (job_cs != S_RUN))
                 $fatal(1, "job_controller: issue outside RUN");
             if (mac_retire && !mac_enable)
                 $fatal(1, "job_controller: retirement outside RUN/DRAIN");
@@ -279,7 +327,7 @@ module job_controller (
                 $fatal(1, "job_controller: retirement without a pending pack");
             if (pending_count_d > 4'd7)
                 $fatal(1, "job_controller: pending exceeds join plus pipe capacity");
-            if (tile_issued_valid && ((state_q != S_RUN) || input_closed_q
+            if (tile_issued_valid && ((job_cs != S_RUN) || input_closed_q
                 || (tile_edn > tile_k_valid_count) || (tile_k_valid_count > 5'd16)))
                 $fatal(1, "job_controller: invalid tile closure event");
             if (out_fire && !emit_enable)
@@ -292,7 +340,7 @@ module job_controller (
                 $fatal(1, "job_controller: success with incomplete accounting");
         end
     end
-    // synthesis translate_on
+    `endif
 endmodule
 
 `default_nettype wire

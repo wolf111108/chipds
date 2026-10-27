@@ -1,4 +1,14 @@
 // =====================================================================
+// File: result_reader.v
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/output/result_reader.v
+// Date: 2026-10-27
+// Parameters: P=2/4/8 (default8), C=16..256 step16 (default256),
+// USE_DSP48E1=0/1 (default0); fixed geometry: config_v2.vh.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
+// =====================================================================
 // result_reader -- serialize frozen accumulators with channel parameters.
 // Spec: 03_MODULES.md M10; 02_PROTOCOLS.md sections 4 and 5.
 //
@@ -11,17 +21,28 @@
 `include "config_v2.vh"
 
 module result_reader (
+    // Core rising-edge clock; spec 08 timing budget.
     input  wire                       clk,
+    // Synchronous active-high reset; cancels valid/ownership.
     input  wire                       rst,
+    // Static CMD128, spec 02 section 3; locked through status fire.
     input  wire [`V2_CMD_W-1:0]       context_i,
+    // Event: one sampled edge clears job state and accumulators.
     input  wire                       start,
+    // Level: EMIT freezes sums and enables result reading.
     input  wire                       emit_enable,
+    // Static in EMIT; signed32 at bit (token*C+channel)*32.
     input  wire [`V2_P*`V2_C*32-1:0] sum_tile,
+    // Static QPARAM64 per channel, lane0 at LSB; spec 02 section 2.
     input  wire [64*`V2_C-1:0]        qtable,
 
+    // Producer valid; holds with payload until ready or reset.
     output wire                       qin_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       qin_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M10 in 03_MODULES.md.
     output reg  [`V2_QIN_W-1:0]       qin_payload,
+    // Level: all M*N qin beats consumed and output slot empty.
     output wire                       reader_empty
 );
     wire [15:0] job_id   = context_i[23:8];
@@ -107,7 +128,7 @@ module result_reader (
         end
     end
 
-    // synthesis translate_off
+    `ifndef SYNTHESIS
     always @(posedge clk) begin
         if (!rst && !start && qin_fire) begin
             if (token_index_q >= m_count || channel_index_q >= n_count)
@@ -116,7 +137,7 @@ module result_reader (
                 $fatal(1, "result_reader: context changed with a pending beat");
         end
     end
-    // synthesis translate_on
+    `endif
 endmodule
 
 `default_nettype wire

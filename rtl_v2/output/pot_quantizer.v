@@ -1,4 +1,14 @@
 // =====================================================================
+// File: pot_quantizer.v
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/output/pot_quantizer.v
+// Date: 2026-10-27
+// Parameters: P=2/4/8 (default8), C=16..256 step16 (default256),
+// USE_DSP48E1=0/1 (default0); fixed geometry: config_v2.vh.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
+// =====================================================================
 // pot_quantizer -- bias33 -> PoT/RNE64 -> saturate/format8.
 // Spec: docs/spec_v2/05_QUANTIZER.md, sections 5 through 8.
 //
@@ -9,21 +19,35 @@
 `default_nettype none
 
 module pot_quantizer (
+    // Core rising-edge clock; spec 08 timing budget.
     input  wire               clk,
+    // Synchronous active-high reset; cancels valid/ownership.
     input  wire               rst,
 
+    // Producer valid; holds with payload until ready or reset.
     input  wire               in_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire               in_ready,
+    // Valid with in_valid; signed32 accumulator, spec 05.
     input  wire signed [31:0] in_acc,
+    // Valid with in_valid; signed32 per-channel bias, spec 05.
     input  wire signed [31:0] in_bias,
+    // Valid with in_valid; signed7 exponent, legal -31..31.
     input  wire signed [6:0]  in_scale_exp,
+    // Valid with in_valid; 1=Q4 sign-extended to 8bit, 0=Q8.
     input  wire               in_out_int4,
+    // Valid with in_valid; META82, LSB-first layout in spec 05.
     input  wire [81:0]        in_meta,
 
+    // Producer valid; holds with payload until ready or reset.
     output wire               out_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire               out_ready,
+    // Valid with out_valid; saturated signed8, Q4 sign-extended.
     output reg signed [7:0]   out_q,
+    // Valid with out_valid; rounded value was outside Q4/Q8.
     output reg                out_saturated,
+    // Valid with out_valid; unchanged META82, spec 05.
     output reg [81:0]         out_meta
 );
     reg               s0_valid_q;
@@ -72,7 +96,7 @@ module pot_quantizer (
         end
     endgenerate
     wire [4:0] guard_index = right_shift_count[4:0] - 5'd1;
-    wire guard_bit = s0_sum_q[guard_index];
+    wire guard_bit = s0_sum_q[{1'b0, guard_index}];
     wire sticky_bit = prefix_or[guard_index];
     wire round_increment = guard_bit && (sticky_bit || floor_value[0]);
     wire signed [63:0] rounded_value =
@@ -135,14 +159,14 @@ module pot_quantizer (
         end
     end
 
-    // synthesis translate_off
+    `ifndef SYNTHESIS
     always @(posedge clk) begin
         if (!rst && in_valid && in_ready) begin
             if ((in_scale_exp >= -7'sd31 && in_scale_exp <= 7'sd31) !== 1'b1)
                 $fatal(1, "pot_quantizer: exponent must be known and within -31..31");
         end
     end
-    // synthesis translate_on
+    `endif
 endmodule
 
 `default_nettype wire

@@ -123,8 +123,8 @@ class v2_job_controller_test extends v2_unit_base;
       endcase
       bad_command(cmd,(testcase<=1)?1:(testcase<=3)?2:(testcase<=5 || testcase==8)?3:4);
     end
-    // Valid setup/start/RUN/reset is testable through the existing pins. Completion
-    // has a separately named failing gate until tile_issued_valid is exposed.
+    // Valid setup/start/RUN/reset; completion and concurrent events are
+    // exercised by v2_job_controller_completion_test.
     @(negedge vif.clk);vif.ctl_qtable='0;vif.ctl_qtable[64*2+39]=1;cmd=command(1,1,1,4);
     `V2_SEND(vif.ctl_cmd_valid,vif.ctl_cmd_ready,vif.ctl_cmd_payload,cmd)
     `V2_WAIT(vif.ctl_start,"legal command did not start (inactive qparams must be ignored)")
@@ -138,7 +138,88 @@ endclass
 class v2_job_controller_completion_test extends v2_unit_base;
   `uvm_component_utils(v2_job_controller_completion_test)
   function new(string name="v2_job_controller_completion_test",uvm_component parent=null);super.new(name,parent);endfunction
+  // Drive only public events; the scoreboard expectations do not read FSM state.
+  task complete_job(bit empty_job);
+    bit [127:0] cmd;
+    logic [279:0] held_status;
+    int packs;
+    packs=empty_job ? 0 : 3;
+    cmd=command(1,2,17,4);
+    @(negedge vif.clk);
+    vif.ctl_load_idle=1;
+    vif.ctl_qtable='0;
+    vif.ctl_join_empty=0;
+    vif.ctl_pipe_empty=0;
+    vif.ctl_frontend_idle=0;
+    `V2_SEND(vif.ctl_cmd_valid,vif.ctl_cmd_ready,vif.ctl_cmd_payload,cmd)
+    `V2_WAIT(vif.ctl_start,"legal command did not reach START")
+    clocks();
+    expect_true(vif.ctl_run_enable===1'b1,"START to RUN");
+    if(!empty_job) begin
+      // 3 issues, 2 retires; the middle edge has simultaneous issue/retire.
+      @(negedge vif.clk);vif.ctl_issue_fire=1;
+      clocks();
+      @(negedge vif.clk);vif.ctl_mac_retire=1;
+      clocks(2);
+      @(negedge vif.clk);vif.ctl_issue_fire=0;vif.ctl_mac_retire=0;
+    end
+    // Four descriptors for ACT4/K17. Consecutive close events are legal.
+    for(int seq=0;seq<4;seq++) begin
+      @(negedge vif.clk);
+      vif.ctl_tile_issued_valid=1;
+      vif.ctl_tile_issued={1'(seq==3),5'((seq%2)==0 ? 16 : 1),
+                           5'((seq==0) ? packs : 0),16'(seq)};
+      clocks();
+    end
+    @(negedge vif.clk);vif.ctl_tile_issued_valid=0;
+    expect_true(vif.ctl_run_enable===1'b0 && vif.ctl_mac_enable===1'b1,
+                "final empty descriptor must enter DRAIN");
+    // Keep the payload visible while valid=0: it must not be counted twice.
+    clocks(3);
+    expect_true(vif.ctl_emit_enable===1'b0,"DRAIN cannot ignore owner/pipe gates");
+    if(!empty_job) begin
+      @(negedge vif.clk);vif.ctl_mac_retire=1;
+      clocks();
+      @(negedge vif.clk);vif.ctl_mac_retire=0;
+    end
+    vif.ctl_join_empty=1;vif.ctl_pipe_empty=1;
+    clocks(2);
+    expect_true(vif.ctl_emit_enable===1'b0,"frontend ownership must also drain");
+    @(negedge vif.clk);vif.ctl_frontend_idle=1;
+    clocks();
+    expect_true(vif.ctl_emit_enable===1'b1,"drained closed job must enter EMIT");
+    @(negedge vif.clk);vif.ctl_out_fire=1;vif.ctl_out_last=0;
+    clocks();
+    @(negedge vif.clk);vif.ctl_out_fire=0;vif.ctl_out_last=1;vif.ctl_out_stall=1;
+    repeat(5) begin
+      clocks();
+      expect_true(vif.ctl_status_valid===1'b0,"last valid without fire cannot complete");
+    end
+    @(negedge vif.clk);vif.ctl_out_fire=1;vif.ctl_out_stall=0;
+    clocks();
+    @(negedge vif.clk);vif.ctl_out_fire=0;vif.ctl_out_last=0;
+    held_status=vif.ctl_status_payload;
+    expect_true(vif.ctl_status_valid===1'b1,"last acceptance must publish status");
+    expect_true(held_status[23:16]===8'd0,"success status code");
+    expect_true(held_status[119:88]===32'(packs) && held_status[151:120]===32'(packs),
+                "simultaneous issue/retire accounting");
+    expect_true(held_status[183:152]===32'(34-packs),"empty/final tile skipped accounting");
+    expect_true(held_status[215:184]===32'd2 && held_status[279:216]===64'd5,
+                "last output and stalled-last statistics");
+    repeat(5) begin
+      clocks();
+      expect_true(vif.ctl_status_payload===held_status && vif.ctl_status_valid===1'b1,
+                  "all status counters frozen under stall");
+      expect_true(vif.ctl_context===cmd && !vif.ctl_cmd_ready && !vif.ctl_load_enable,
+                  "context and admission locked through status");
+    end
+    @(negedge vif.clk);vif.ctl_status_ready=1;
+    clocks();
+    @(negedge vif.clk);vif.ctl_status_ready=0;
+    expect_true(vif.ctl_busy===1'b0 && vif.ctl_cmd_ready===1'b1,"return to IDLE");
+  endtask
   task exercise();
-    `uvm_fatal("SPEC_PORT_GAP","M01 lacks tile_issued_valid in rtl_v2. A payload value cannot distinguish an event from idle. Add the event strobe to the public RTL interface before enabling completion/pending/status-success verification.")
+    complete_job(0);
+    complete_job(1);
   endtask
 endclass

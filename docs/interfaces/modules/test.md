@@ -34,4 +34,4 @@ program 的 initial 调用 run_test；随后测试的阶段/objection 决定运�
 
 tc_base/tc_00_000、agent、driver、monitor、scoreboard、sequence 等是 UVM class，不定义硬件 input/output 端口；接口信号见 vip_dut_if / vip_dut_mon_if。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

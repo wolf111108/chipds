@@ -15,7 +15,8 @@ from sim_v2.run import SYSTEM_TESTS, UNITS
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--suite', choices=['portable', 'units', 'system', 'all'], default='portable')
-    parser.add_argument('--sim', choices=['vcs', 'xrun', 'questa'], default='vcs')
+    parser.add_argument('--rtl-sim', choices=['iverilog', 'verilator'], default='iverilog')
+    parser.add_argument('--sim', choices=['vcs', 'xrun', 'questa', 'verilator'], default='vcs')
     parser.add_argument('--seeds', type=int, nargs='+', default=[1, 7, 42])
     parser.add_argument('--uvm-home')
     parser.add_argument('--p', type=int, default=8)
@@ -32,6 +33,7 @@ def main():
     jobs = []
     if args.suite in ('portable', 'all'):
         jobs += [('models', ['models']), ('dsp', ['dsp'])]
+        jobs += [(f'core_{seed}', ['core', '--seed', str(seed), '--check-checker']) for seed in args.seeds]
         jobs += [(f'quant_{seed}', ['quant', '--seed', str(seed), '--check-checker']) for seed in args.seeds]
     if args.suite in ('units', 'all'):
         jobs += [(f'{unit}_{seed}', ['uvm', '--target', 'units', '--test', f'v2_{unit}_test', '--seed', str(seed)])
@@ -46,7 +48,7 @@ def main():
         # A failed parser/tool launch must not reuse a previous run's receipt.
         summary_file.unlink(missing_ok=True)
         command = [sys.executable, str(ROOT / 'sim_v2/run.py'), *flags, '--output', str(out / name),
-                   '--sim', args.sim, '--p', str(args.p), '--c', str(args.c), '--jobs', str(args.jobs)]
+                   '--sim', args.sim, '--rtl-sim', args.rtl_sim, '--p', str(args.p), '--c', str(args.c), '--jobs', str(args.jobs)]
         if args.uvm_home:
             command += ['--uvm-home', args.uvm_home]
         if args.dry_run:

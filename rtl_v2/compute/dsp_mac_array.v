@@ -1,4 +1,14 @@
 // =====================================================================
+// File: dsp_mac_array.v
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/compute/dsp_mac_array.v
+// Date: 2026-10-27
+// Parameters: P=2/4/8 (default8), C=16..256 step16 (default256),
+// USE_DSP48E1=0/1 (default0); fixed geometry: config_v2.vh.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
+// =====================================================================
 // dsp_mac_array -- output-stationary P x C accumulator array.
 // Spec: 03_MODULES.md M09; 04_STATES_TIMING.md section 4.
 //
@@ -11,19 +21,31 @@
 `include "config_v2.vh"
 
 module dsp_mac_array (
+    // Core rising-edge clock; spec 08 timing budget.
     input  wire                       clk,
+    // Synchronous active-high reset; cancels valid/ownership.
     input  wire                       rst,
+    // Static CMD128, spec 02 section 3; locked through status fire.
     input  wire [`V2_CMD_W-1:0]       context_i,
+    // Event: one sampled edge clears job state and accumulators.
     input  wire                       start,
+    // Level: RUN/DRAIN admit MAC; pipeline always drains bubbles.
     input  wire                       mac_enable,
 
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       mac_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       mac_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M09 in 03_MODULES.md.
     input  wire [`V2_MAC_W-1:0]       mac_payload,
 
+    // Event strobe (no ready); spec 02 section 5.
     output wire                       mac_retire_valid,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M09 in 03_MODULES.md.
     output wire [44:0]                mac_retire_payload,
+    // Level: no accepted MAC remains in the three pipeline stages.
     output wire                       pipe_empty,
+    // Static in EMIT; signed32 at bit (token*C+channel)*32.
     output wire [`V2_P*`V2_C*32-1:0] sum_tile
 );
     // Packet fields are LSB-first, exactly as in 02_PROTOCOLS.md.
@@ -39,6 +61,7 @@ module dsp_mac_array (
     wire [8:0] n_count     = context_i[100:92];
     wire       weight_int4 = (context_i[118:115] == 4'd4);
     wire [4:0] mac_shift   = {1'b0, mac_bg_index, 1'b0};
+    wire last_bg = (mac_bg_index == 3'd0);
 
     assign mac_ready = !rst && !start && mac_enable;
     wire mac_fire = mac_valid && mac_ready;
@@ -91,7 +114,7 @@ module dsp_mac_array (
         end
     endgenerate
 
-    // synthesis translate_off
+    `ifndef SYNTHESIS
     // The registered core commit is checked one edge after retirement.
     reg expected_commit_q;
     always @(posedge clk) begin
@@ -109,7 +132,7 @@ module dsp_mac_array (
                 $fatal(1, "dsp_mac_array: K index out of range");
         end
     end
-    // synthesis translate_on
+    `endif
 
     // Every core receives the same valid/reset/CE. Four outputs map back
     // to token-major order: bit offset = (token*C + channel)*32.
@@ -120,10 +143,14 @@ module dsp_mac_array (
                 wire signed [31:0] acc00, acc01, acc10, acc11;
                 wire commit_valid;
                 wire core_done;
+                wire signed [7:0] weight0 =
+                    $signed(active_weight[16*channel_pair +: 8]);
+                wire signed [7:0] weight1 =
+                    $signed(active_weight[16*channel_pair+8 +: 8]);
                 bg_dsp_mac_2x2 #(
                     .USE_DSP48E1(`V2_USE_DSP48E1),
                     .ACC_WIDTH(32)
-                ) u_mac (
+                ) u_bg_dsp_mac_2x2 (
                     .clk(clk),
                     .rst(rst),
                     .ce(1'b1),
@@ -135,10 +162,10 @@ module dsp_mac_array (
                     .bg1(active_bg[4*token_pair+2 +: 2]),
                     .sign0(active_sign[2*token_pair]),
                     .sign1(active_sign[2*token_pair+1]),
-                    .last_bg(mac_bg_index == 3'd0),
+                    .last_bg(last_bg),
                     .weight_int4(weight_int4),
-                    .weight0($signed(active_weight[16*channel_pair +: 8])),
-                    .weight1($signed(active_weight[16*channel_pair+8 +: 8])),
+                    .weight0(weight0),
+                    .weight1(weight1),
                     .commit_valid(commit_valid),
                     .done(core_done),
                     .acc00(acc00),
@@ -152,14 +179,14 @@ module dsp_mac_array (
                 assign sum_tile[32*((2*token_pair+1)*`V2_C + 2*channel_pair) +: 32] = $unsigned(acc10);
                 assign sum_tile[32*((2*token_pair+1)*`V2_C + 2*channel_pair+1) +: 32] = $unsigned(acc11);
 
-                // synthesis translate_off
+                `ifndef SYNTHESIS
                 always @(posedge clk) begin
                     if (!rst && !start && (commit_valid !== expected_commit_q))
                         $fatal(1, "dsp_mac_array: core retirement is misaligned");
                     if (!rst && !start && (core_done !== 1'b0))
                         $fatal(1, "dsp_mac_array: core done asserted with in_last tied low");
                 end
-                // synthesis translate_on
+                `endif
             end
         end
     endgenerate

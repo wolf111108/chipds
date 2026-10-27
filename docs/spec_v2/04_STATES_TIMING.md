@@ -119,3 +119,9 @@ reset取消在途load/读响应/mac/quant结果的valid，所有owner同步回�
 ## 9. 性能统计口径
 
 分别报告load周期、CHECK周期、BSC准备/等待、weight等待、MAC接受与退休、EMIT周期、out背压。当前单lane输出最多2048项，满tile至少2048次输出fire，单context在此期间不计算下一job；这是可解释的首版吞吐取舍。未来增加结果快照bank或多量化lane需升级所有权与输出排序合同，不能只把ready接高宣称无阻塞。
+
+## 10. 事件采样与非法状态
+
+`tile_issued_valid`、`release_valid`、`mac_retire_valid` 在采样上升沿前有效，payload 同沿解释；无 ready，连续有效的每个沿均是独立事件。CLOSE 的 release/tile_issued 同沿发生，空 descriptor 也恰一次；禁止借 payload 是否为零判断事件。M01 计数必须覆盖 issue 与 retire 同沿的净零更新。
+
+FSM 非法编码使用 default 回初始状态，仿真同时报告错误；这仅用于定位内部状态损坏，不承诺故障恢复或继续完成原 job。系统须复位、重新装载再启动。正常复位仍取消在途事务，不能产生成功状态。

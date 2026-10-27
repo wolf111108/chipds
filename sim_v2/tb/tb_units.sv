@@ -202,6 +202,62 @@ module tb_units;
     .out_saturated(vif.quant_out_saturated),
     .out_meta(vif.quant_out_meta)
   );
+// Shared output stability checks for each standalone unit.
+  v2_rv_assertions #(.WIDTH(`V2_STATUS_W)) check_ctl_status (
+    .clk(clk), .rst(vif.rst),
+    .valid(vif.ctl_status_valid), .ready(vif.ctl_status_ready),
+    .payload(vif.ctl_status_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_LOAD_RSP_W)) check_store_load_rsp (
+    .clk(clk), .rst(vif.rst),
+    .valid(vif.store_load_rsp_valid), .ready(vif.store_load_rsp_ready),
+    .payload(vif.store_load_rsp_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_ACT_RSP_W)) check_store_act_rsp (
+    .clk(clk), .rst(vif.rst),
+    .valid(vif.store_act_rsp_valid), .ready(vif.store_act_rsp_ready),
+    .payload(vif.store_act_rsp_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_W_RSP_W)) check_store_w_rsp (
+    .clk(clk), .rst(vif.rst),
+    .valid(vif.store_w_rsp_valid), .ready(vif.store_w_rsp_ready),
+    .payload(vif.store_w_rsp_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_TILE_META_W)) check_front_act_req (
+    .clk(clk), .rst(vif.rst || vif.front_start),
+    .valid(vif.front_act_req_valid), .ready(vif.front_act_req_ready),
+    .payload(vif.front_act_req_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_DESC_W)) check_front_desc (
+    .clk(clk), .rst(vif.rst || vif.front_start),
+    .valid(vif.front_desc_valid), .ready(vif.front_desc_ready),
+    .payload(vif.front_desc_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_DESC_W)) check_bank_desc (
+    .clk(clk), .rst(vif.rst),
+    .valid(vif.bank_desc_valid), .ready(vif.bank_desc_ready),
+    .payload(vif.bank_desc_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_ISSUE_W)) check_issue_issue (
+    .clk(clk), .rst(vif.rst || vif.issue_start),
+    .valid(vif.issue_issue_valid), .ready(vif.issue_issue_ready),
+    .payload(vif.issue_issue_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_W_REQ_W)) check_join_w_req (
+    .clk(clk), .rst(vif.rst || vif.join_start),
+    .valid(vif.join_w_req_valid), .ready(vif.join_w_req_ready),
+    .payload(vif.join_w_req_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_MAC_W)) check_join_mac (
+    .clk(clk), .rst(vif.rst || vif.join_start),
+    .valid(vif.join_mac_valid), .ready(vif.join_mac_ready),
+    .payload(vif.join_mac_payload)
+  );
+  v2_rv_assertions #(.WIDTH(`V2_QIN_W)) check_reader_qin (
+    .clk(clk), .rst(vif.rst || vif.reader_start),
+    .valid(vif.reader_qin_valid), .ready(vif.reader_qin_ready),
+    .payload(vif.reader_qin_payload)
+  );
   initial begin
     vif.initialize();
     uvm_config_db#(virtual v2_units_if)::set(null, "*", "vif", vif);

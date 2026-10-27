@@ -1,3 +1,4 @@
++incdir+sim_v2/assertions
 +incdir+.
 +incdir+rtl_v2
 +incdir+sim_v2/uvm/system
@@ -10,4 +11,6 @@ rtl/dsp/bg_dsp_mac_2x2.sv
 sim_v2/uvm/common/sim_v2_math_pkg.sv
 sim_v2/uvm/system/sim_v2_system_if.sv
 sim_v2/uvm/system/sim_v2_system_pkg.sv
+sim_v2/assertions/v2_rv_assertions.sv
+sim_v2/assertions/v2_core_accounting.sv
 sim_v2/tb/tb_system.sv

@@ -18,6 +18,7 @@ module tb_system;
     .out_valid(bus.out_valid),.out_ready(bus.out_ready),.out_payload(bus.out_payload),
     .status_valid(bus.status_valid),.status_ready(bus.status_ready),.status_payload(bus.status_payload),.busy(bus.busy)
   );
+  `include "v2_core_checks.svh"
 `endif
   initial begin
     uvm_config_db#(virtual sim_v2_system_if)::set(null,"uvm_test_top.env.*","vif",bus);

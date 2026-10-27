@@ -1,4 +1,14 @@
 // =====================================================================
+// File: operand_store.v
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/memory/operand_store.v
+// Date: 2026-10-27
+// Parameters: P=2/4/8 (default8), C=16..256 step16 (default256),
+// USE_DSP48E1=0/1 (default0); fixed geometry: config_v2.vh.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
+// =====================================================================
 // operand_store -- loaded operand images and reserved read responses
 // Spec: docs/spec_v2/02_PROTOCOLS.md sections 2/5/6; 03_MODULES.md M02.
 //
@@ -13,32 +23,55 @@
 `default_nettype none
 
 module operand_store (
+    // Core rising-edge clock; spec 08 timing budget.
     input  wire                       clk,
+    // Synchronous active-high reset; cancels valid/ownership.
     input  wire                       rst,
 
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       load_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       load_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M02 in 03_MODULES.md.
     input  wire [`V2_LOAD_W_TOTAL-1:0] load_payload,
+    // Producer valid; holds with payload until ready or reset.
     output wire                       load_rsp_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       load_rsp_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M02 in 03_MODULES.md.
     output wire [`V2_LOAD_RSP_W-1:0]   load_rsp_payload,
+    // Level: writes permitted only in IDLE.
     input  wire                       load_enable,
+    // Level: no unconsumed load response remains.
     output wire                       load_idle,
 
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       act_req_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       act_req_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M02 in 03_MODULES.md.
     input  wire [`V2_TILE_META_W-1:0]  act_req_payload,
+    // Producer valid; holds with payload until ready or reset.
     output wire                       act_rsp_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       act_rsp_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M02 in 03_MODULES.md.
     output wire [`V2_TILE_META_W+`V2_BG_BITS+`V2_SIGN_BITS-1:0] act_rsp_payload,
 
+    // Producer valid; holds with payload until ready or reset.
     input  wire                       w_req_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       w_req_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M02 in 03_MODULES.md.
     input  wire [`V2_W_REQ_W-1:0]      w_req_payload,
+    // Producer valid; holds with payload until ready or reset.
     output wire                       w_rsp_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       w_rsp_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M02 in 03_MODULES.md.
     output wire [`V2_W_RSP_W-1:0]      w_rsp_payload,
 
+    // Static QPARAM64 per channel, lane0 at LSB; spec 02 section 2.
     output wire [64*`V2_C-1:0]         qtable
 );
     localparam [31:0] ACT_BG_WORDS =
@@ -69,12 +102,14 @@ module operand_store (
     reg          load_addr_valid;
 
     always @(*) begin
+        // All four binary region encodings are listed; X/Z falls back
+        // to invalid, with the input-known checker reporting the error.
+        load_addr_valid = 1'b0;
         case (load_region)
             2'd0: load_addr_valid = ({16'd0, load_word_addr} < ACT_BG_WORDS);
             2'd1: load_addr_valid = ({16'd0, load_word_addr} < ACT_SIGN_WORDS);
             2'd2: load_addr_valid = ({16'd0, load_word_addr} < WEIGHT_WORDS);
             2'd3: load_addr_valid = ({16'd0, load_word_addr} < QPARAM_WORDS);
-            default: load_addr_valid = 1'b0;
         endcase
     end
 
@@ -106,15 +141,15 @@ module operand_store (
                     for (load_byte = 0; load_byte < 16; load_byte = load_byte + 1) begin
                         if (load_strb[load_byte]) begin
                             case (load_region)
-                                2'd0: act_bg_mem[load_word_addr][8*load_byte +: 8]
+                                2'd0: act_bg_mem[load_word_addr[$clog2(ACT_BG_WORDS)-1:0]][8*load_byte +: 8]
                                           <= load_data[8*load_byte +: 8];
-                                2'd1: act_sign_mem[load_word_addr][8*load_byte +: 8]
+                                2'd1: act_sign_mem[load_word_addr[$clog2(ACT_SIGN_WORDS)-1:0]][8*load_byte +: 8]
                                           <= load_data[8*load_byte +: 8];
-                                2'd2: weight_mem[load_word_addr][8*load_byte +: 8]
+                                2'd2: weight_mem[load_word_addr[$clog2(WEIGHT_WORDS)-1:0]][8*load_byte +: 8]
                                           <= load_data[8*load_byte +: 8];
-                                2'd3: qparam_mem[load_word_addr][8*load_byte +: 8]
+                                2'd3: qparam_mem[load_word_addr[$clog2(QPARAM_WORDS)-1:0]][8*load_byte +: 8]
                                           <= load_data[8*load_byte +: 8];
-                                default: begin end
+                                // All four binary region encodings.
                             endcase
                         end
                     end
@@ -139,8 +174,8 @@ module operand_store (
     wire [31:0] act_bg_bit_base =
         ({29'd0, act_bg_index} * SEGMENT_STRIDE + {26'd0, act_segment}) * ACT_TILE_BITS;
     wire [31:0] act_sign_bit_base = {26'd0, act_segment} * SIGN_TILE_BITS;
-    wire act_addr_valid = (act_bg_index < `V2_G_MAX) &&
-                          (act_segment < `V2_SEG_MAX);
+    wire act_addr_valid = ({29'd0, act_bg_index} < `V2_G_MAX) &&
+                          ({26'd0, act_segment} < `V2_SEG_MAX);
 
     reg [`V2_BG_BITS-1:0]   act_bg_read;
     reg [`V2_SIGN_BITS-1:0] act_sign_read;

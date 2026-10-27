@@ -23,6 +23,7 @@ def main():
         return 2
     try:
         import pyslang
+        from pyslang.driver import Driver
     except ImportError:
         print('TOOL_MISSING: pip install -r sim_v2/requirements-lint.txt', file=sys.stderr)
         return 2
@@ -40,7 +41,7 @@ def main():
                  f'+incdir+{uvm_src}', '+define+UVM_NO_DPI',
                  f'+define+SIM_V2_P={args.p}', f'+define+SIM_V2_C={args.c}',
                  str(uvm_src / 'uvm_pkg.sv'), *sources]
-        driver = pyslang.Driver()
+        driver = Driver()
         driver.addStandardArgs()
         ok = (driver.parseCommandLine(shlex.join(flags)) and driver.processOptions()
               and driver.parseAllSources() and driver.runFullCompilation())

@@ -207,6 +207,7 @@ interface v2_units_if(input logic clk);
     front_desc_ready = '0;
     front_release_valid = '0;
     front_release_payload = '0;
+    front_lookup_bank = '0;
     front_lookup_k = '0;
     bank_reserve = '0;
     bank_reserve_meta = '0;

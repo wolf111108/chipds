@@ -51,4 +51,4 @@ E0 输出当前变换值 01，并保存历史 01。E1 Wait1_Exception 输入为 
 - 历史寄存器在原始 poping 高时采样沿前 ITSB 输出。输出复制寄存器每拍更新，模块没有 valid 输出。
 - 变换值为 sign?~raw_bg:raw_bg，范围 0..3；最低 BG 的 +1 在 Digit_ACC 中完成。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

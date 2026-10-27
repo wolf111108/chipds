@@ -142,3 +142,9 @@ mac_retire采用阵列入口valid的3级影子流水线，在E4沿前表示E1那
 controller只有在input_closed且pending=0、join_empty、pipe_empty且frontend_idle时才进入EMIT。空job的全部EDN均为0，仍通过final_tile事件关闭，pending一直为0；不伪造末MAC，也不等待现有核心done。v1把核心in_last固定0，任务结束由此闭合协议负责。
 
 EMIT结束以最后out fire为准；STATUS结束以status fire为准。累加器在下一START清零，不连接旧quantizer_hand_shake清零脉冲。
+
+## 9. 规范审查补充（v1.1）
+
+ready/valid 的保持义务适用于所有内部通道，不能只检查 out/status。同步高有效 rst 在有效上升沿取消事务；核心对外 valid/ready 使用 rst 门控，复位期间无 fire，payload 无效时不要求清零。static/lookup 的持有条件见 [边界时序表](08_RTL_CONFORMANCE.md)。
+
+`cmd_ready` 保留 load_valid/load_idle 组合仲裁；量化器保留三级弹性 ready 链；lookup 保留同周期读出。寄存化改造需要单独升级周期合同、容量和测试，本次不增加接口延迟。组合输出受 INT-05 管理，边界时序在没有 STA 报告前保持 OPEN。

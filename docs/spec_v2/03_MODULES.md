@@ -6,7 +6,7 @@
 
 ### RTL 物理端口名称
 
-本表中的 `context` 表示逻辑静态通道。由于 `context` 是 SystemVerilog 保留字，实际 RTL 使用 `job_controller.context_o` 和各接收模块的 `context_i`，顶层内部连线为 `job_context`。`tile_issued` 事件实际展开为 `tile_issued_valid` 与 `tile_issued_payload`。该命名映射不改变任何字段、位宽、握手或生命周期；named-port 实例化应使用实际名称。完整实现与优化记录见 [`rtl_v2/IMPLEMENTATION_NOTES.md`](../../rtl_v2/IMPLEMENTATION_NOTES.md)。
+本表中的 `context` 表示逻辑静态通道。由于 `context` 是 SystemVerilog 保留字，实际 RTL 使用 `job_controller.context_o` 和各接收模块的 `context_i`，顶层内部连线为 `job_context`。`tile_issued` 事件实际展开为 `tile_issued_valid` 与 `tile_issued_payload`。该命名映射不改变任何字段、位宽、握手或生命周期；named-port 实例化应使用实际名称。完整实现与优化记录见 [`docs/rtl_v2/IMPLEMENTATION_NOTES.md`](../rtl_v2/IMPLEMENTATION_NOTES.md)。
 
 ## M00 `bsc_accel_v2`
 
@@ -152,7 +152,7 @@ normalized BG与masked_sign在token或K无效时都为0。skip_enable=0仅改变
 
 分组 `(tp,cp)`映射`t=2*tp,c=2*cp`，四路acc回填(t,c)、(t,c+1)、(t+1,c)、(t+1,c+1)。旧16个DAA分组可以保留为generate层级；对外sum_tile统一token-major。旧顶层DAA-major打平布局由兼容adapter转换，不泄漏进新协议。
 
-直接复用文件：`rtl/dsp/dsp48e1_mul_model.sv`、`dsp48e1_mul.sv`、`bg_dsp_pack_2x2.sv`、`bg_dsp_mac_2x2.sv`。四模块现有端口/时序见[已验证DSP说明](../DSP_PACKING_CN.md)。本次规范不修改这些文件。
+直接复用文件：`rtl/dsp/dsp48e1_mul_model.sv`、`dsp48e1_mul.sv`、`bg_dsp_pack_2x2.sv`、`bg_dsp_mac_2x2.sv`。四模块现有端口/时序见[已验证DSP说明](../DSP_PACKING_CN.md)。v1.1 允许不改变算术、端口和周期的显式类型/命名/排版修订；复用模块同样进入 lint 和 DSP 回归。
 
 ## M10 `result_reader`
 
@@ -181,4 +181,4 @@ normalized BG与masked_sign在token或K无效时都为0。skip_enable=0仅改变
 | `rtl_v2/wrappers/` | legacy_io_bridge、未来板级CDC/DDR外壳 |
 | `rtl_v2/` | bsc_accel_v2、只放新profile参数的include文件 |
 
-避免修改旧全局config1.v来间接改变新项目；新filelist显式列出复用DSP源文件和新模块，防止重复定义。命名约定：`*_q`寄存器，`*_d`下一值，`*_fire`接受事件，`*_mask`有效为1，`*_count`可表示容量本身；输入端口若与语言关键字冲突（如`release`）加`_i`后缀（`release_i`），避免escaped identifier。
+避免修改旧全局config1.v来间接改变新项目；新filelist显式列出复用DSP源文件和新模块，防止重复定义。命名约定：FSM采用`<fsm>_cs/<fsm>_ns`；其他`*_q`寄存器，`*_d`下一值，`*_fire`接受事件，`*_mask`有效为1，`*_count`可表示容量本身；输入端口若与语言关键字冲突（如`release`）加`_i`后缀（`release_i`），避免escaped identifier。

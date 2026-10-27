@@ -21,7 +21,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-UNITS = ['job_controller', 'operand_store', 'bsc_frontend', 'bsc_prepare_bank', 'bsc_zero_mask',
+UNITS = ['job_controller', 'job_controller_completion', 'operand_store', 'bsc_frontend', 'bsc_prepare_bank', 'bsc_zero_mask',
          'bsc_addr_compact', 'sparse_issue', 'operand_join', 'dsp_mac_array', 'result_reader', 'pot_quantizer']
 SYSTEM_TESTS = ['smoke', 'random', 'backpressure', 'negative', 'reset', 'arbitration', 'modes']
 
@@ -69,6 +69,25 @@ def require_uvm_pass(output, model_only=False):
     return marker in output and seen == {'ERROR', 'FATAL'} and all(int(value) == 0 for _, value in counts)
 
 
+def portable_commands(args, out, top, sources, includes, defines, vectors):
+    """Compile the same real RTL testbench with either portable simulator."""
+    plus = ([] if vectors is None else ['+VECTORS=' + str(vectors)]) + [f'+SEED={args.seed}']
+    find = (lambda name, environment: name) if args.dry_run else executable
+    if args.rtl_sim == 'verilator':
+        compiler = find('verilator', 'VERILATOR')
+        obj = out / 'obj'
+        flags = shlex.split(os.environ.get('VERILATOR_FLAGS', ''))
+        return [[compiler, '--binary', '--timing', '--assert', '-j', '2', '-Wno-fatal',
+                 '-CFLAGS', '-std=c++20', *flags, *includes, *defines,
+                 '--top-module', top, '--Mdir', str(obj), *sources],
+                [str(obj / ('V' + top)), *plus]]
+    compiler = find('iverilog', 'IVERILOG')
+    runtime = find('vvp', 'VVP')
+    binary = out / (top + '.vvp')
+    return [[compiler, '-g2012', *includes, *defines, '-s', top, '-o', str(binary), *sources],
+            [runtime, str(binary), *plus]]
+
+
 def uvm_commands(args, out):
     target = args.target
     test = args.test or ('v2_system_smoke_test' if target == 'system' else 'v2_pot_quantizer_test')
@@ -99,6 +118,16 @@ def uvm_commands(args, out):
         return test, [[find('xrun'), '-64bit', '-sv', '-timescale', '1ns/1ps',
                        *(uvm if uvm else ['-uvm']), *defines, *sources, '-top', top,
                        '-xmlibdirname', str(out / 'xcelium.d'), '-seed', str(args.seed), *plus]]
+    if args.sim == 'verilator':
+        if not uvm:
+            raise FileNotFoundError('Verilator requires --uvm-home/UVM_HOME (Accellera UVM sources)')
+        compiler = 'verilator' if args.dry_run else executable('verilator', 'VERILATOR')
+        flags = shlex.split(os.environ.get('VERILATOR_FLAGS', ''))
+        obj = out / 'obj'
+        build = [compiler, '--binary', '--timing', '--assert', '-Wno-fatal', '-j', '4',
+                 '-CFLAGS', '-std=c++20 -O0', *flags, *uvm, *defines, *sources,
+                 '--top-module', top, '--Mdir', str(obj)]
+        return test, [build, [str(obj / ('V' + top)), f'+verilator+seed+{args.seed}', *plus]]
     if not uvm:
         raise FileNotFoundError('Questa source build requires --uvm-home/UVM_HOME; use an installed Accellera UVM source root')
     work = str(out / 'work')
@@ -111,8 +140,10 @@ def uvm_commands(args, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['list', 'models', 'quant', 'lint', 'uvm', 'dsp'])
-    parser.add_argument('--sim', choices=['vcs', 'xrun', 'questa'], default='vcs')
+    parser.add_argument('action', choices=['list', 'models', 'quant', 'lint', 'uvm', 'dsp', 'core'])
+    parser.add_argument('--sim', choices=['vcs', 'xrun', 'questa', 'verilator'], default='vcs')
+    parser.add_argument('--rtl-sim', choices=['iverilog', 'verilator'], default='iverilog',
+                        help='portable quant/core/DSP backend; UVM uses --sim')
     parser.add_argument('--target', choices=['system', 'units', 'all'], default='units')
     parser.add_argument('--test')
     parser.add_argument('--seed', type=int, default=1)
@@ -125,7 +156,7 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--plusarg', action='append', default=[])
     parser.add_argument('--dry-run', action='store_true')
-    parser.add_argument('--check-checker', action='store_true', help='quant only: inject a wrong oracle value; require detection')
+    parser.add_argument('--check-checker', action='store_true', help='quant/core: inject a wrong oracle value; require detection')
     args = parser.parse_args()
     if args.p not in (2, 4, 8) or not (16 <= args.c <= 256 and args.c % 16 == 0):
         parser.error('profile requires P=2/4/8, C=16..256 multiple of 16')
@@ -143,7 +174,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     receipt = {'action': args.action, 'seed': args.seed, 'profile': {'P': args.p, 'C': args.c},
                'timestamp_utc': now, 'status': 'planned' if args.dry_run else 'running',
-               'commands': [], 'logs': [], 'test': args.test, 'simulation': args.action in ('quant', 'uvm', 'dsp')}
+               'commands': [], 'logs': [], 'test': args.test, 'simulation': args.action in ('quant', 'uvm', 'dsp', 'core')}
     receipt['git_commit'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     receipt['source_dirty'] = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True).strip())
     status = 0
@@ -165,31 +196,71 @@ def main():
             receipt['commands'].append(command)
             status, output = run_step(command, out / 'lint.log', args.timeout, args.dry_run)
         elif args.action == 'dsp':
-            # The preserved legacy script resolves these tools from PATH.
+            if args.rtl_sim == 'verilator':
+                sources = ['rtl/dsp/' + name + '.sv' for name in
+                           ('dsp48e1_mul_model', 'dsp48e1_mul', 'bg_dsp_pack_2x2', 'bg_dsp_mac_2x2')]
+                sources.append('tests/dsp/tb_dsp_packing.sv')
+                commands = [[sys.executable, 'tests/dsp/check_packing_math.py'],
+                            *portable_commands(args, out, 'tb_dsp_packing', sources, [], [], None)]
+                for index, command in enumerate(commands):
+                    receipt['commands'].append(command)
+                    status, output = run_step(command, out / f'dsp_{index}.log', args.timeout, args.dry_run)
+                    if status: break
+                    if index == 0 and not args.dry_run:
+                        status = int(not re.search(r'^PASS packing mathematics: [1-9]\d* combinations', output, re.MULTILINE))
+                        if status: break
+                if not args.dry_run and not status:
+                    status = int(not re.search(r'^PASS backend=0 cycles=[1-9]\d* packed_checks=[1-9]\d* commits=[1-9]\d* dense_jobs=32$', output, re.MULTILINE))
+                receipt['dsp_backends'] = [0]  # Vendor library remains a separate Icarus/Vivado acceptance.
+            else:
+                # The preserved legacy script resolves these tools from PATH.
+                if not args.dry_run:
+                    for tool in ('bash', 'python3', 'iverilog', 'vvp'):
+                        if not shutil.which(tool):
+                            raise FileNotFoundError(f'TOOL_MISSING: {tool}; tests/dsp/run.sh requires it on PATH')
+                command = ['bash', 'tests/dsp/run.sh']
+                receipt['commands'].append(command)
+                status, output = run_step(command, out / 'dsp.log', args.timeout, args.dry_run)
+                if not args.dry_run and not status:
+                    math_pass = re.search(r'^PASS packing mathematics: [1-9]\d* combinations', output, re.MULTILINE)
+                    backends = (0, 1) if os.environ.get('UNISIM_DIR') else (0,)
+                    rtl_pass = all(re.search(
+                        rf'^PASS backend={backend} cycles=[1-9]\d* packed_checks=[1-9]\d* commits=[1-9]\d* dense_jobs=32$',
+                        output, re.MULTILINE) for backend in backends)
+                    status = int(not (math_pass and rtl_pass))
+        elif args.action == 'core':
+            from sim_v2.scripts.gen_system_vectors import generate
+            vectors = out / 'system_vectors.mem'
             if not args.dry_run:
-                for tool in ('bash', 'python3', 'iverilog', 'vvp'):
-                    if not shutil.which(tool):
-                        raise FileNotFoundError(f'TOOL_MISSING: {tool}; tests/dsp/run.sh requires it on PATH')
-            command = ['bash', 'tests/dsp/run.sh']
-            receipt['commands'].append(command)
-            status, output = run_step(command, out / 'dsp.log', args.timeout, args.dry_run)
+                receipt['fixture'] = generate(vectors, args.seed, args.p, args.c)
+            commands = portable_commands(args, out, 'tb_system_portable',
+                ['-f', 'rtl_v2/filelist_v2.f', 'sim_v2/assertions/v2_rv_assertions.sv',
+                 'sim_v2/assertions/v2_core_accounting.sv', 'sim_v2/tb/tb_system_portable.sv'],
+                ['-I.', '-Irtl_v2', '-Isim_v2/assertions'],
+                [f'-DV2_P={args.p}', f'-DV2_C={args.c}'], vectors)
+            for index, command in enumerate(commands):
+                receipt['commands'].append(command)
+                status, output = run_step(command, out / f'core_{index}.log', args.timeout, args.dry_run)
+                if status: break
             if not args.dry_run and not status:
-                math_pass = re.search(r'^PASS packing mathematics: [1-9]\d* combinations', output, re.MULTILINE)
-                backends = (0, 1) if os.environ.get('UNISIM_DIR') else (0,)
-                rtl_pass = all(re.search(
-                    rf'^PASS backend={backend} cycles=[1-9]\d* packed_checks=[1-9]\d* commits=[1-9]\d* dense_jobs=32$',
-                    output, re.MULTILINE) for backend in backends)
-                status = int(not (math_pass and rtl_pass))
+                receipt['counts'] = dict(re.findall(r'(completed|cancelled|matched|cycles)=(\d+)', output))
+                status = int('SIM_V2_SYSTEM_PORTABLE_PASS' not in output or
+                             int(receipt['counts'].get('completed', 0)) != receipt['fixture']['completed'] or
+                             int(receipt['counts'].get('cancelled', 0)) != receipt['fixture']['cancelled'])
+            if args.check_checker and not args.dry_run and not status:
+                command = commands[1] + ['+FAULT_EXPECTED=1']
+                receipt['commands'].append(command)
+                fault_code, fault_log = run_step(command, out / 'checker_negative.log', args.timeout)
+                receipt['checker_detected_corruption'] = bool(fault_code != 0 and 'SYSTEM_MISMATCH' in fault_log)
+                status = int(not receipt['checker_detected_corruption'])
         elif args.action == 'quant':
             from sim_v2.scripts.gen_quant_vectors import generate
             vectors = out / 'quant_vectors.mem'
             if not args.dry_run:
                 receipt['fixture'] = generate(vectors, args.seed)
-            iv = 'iverilog' if args.dry_run else executable('iverilog', 'IVERILOG')
-            vv = 'vvp' if args.dry_run else executable('vvp', 'VVP')
-            commands = [[iv, '-g2012', '-I.', '-Isim_v2/uvm/common', '-s', 'tb_quant_iverilog', '-o', str(out / 'quant.vvp'),
-                         'sim_v2/uvm/common/sim_v2_math_pkg.sv', 'rtl_v2/output/pot_quantizer.v', 'sim_v2/tb/tb_quant_iverilog.sv'],
-                        [vv, str(out / 'quant.vvp'), '+VECTORS=' + str(vectors), f'+SEED={args.seed}']]
+            commands = portable_commands(args, out, 'tb_quant_iverilog',
+                ['sim_v2/uvm/common/sim_v2_math_pkg.sv', 'rtl_v2/output/pot_quantizer.v',
+                 'sim_v2/tb/tb_quant_iverilog.sv'], ['-I.', '-Isim_v2/uvm/common'], [], vectors)
             for index, command in enumerate(commands):
                 receipt['commands'].append(command)
                 status, output = run_step(command, out / f'quant_{index}.log', args.timeout, args.dry_run)

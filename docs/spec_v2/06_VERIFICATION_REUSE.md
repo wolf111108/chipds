@@ -1,8 +1,8 @@
 # 验证框架复用与分阶段验收
 
-实现入口：[sim_v2](../../sim_v2/README.md) 已提供整机与逐模块 UVM、独立参考模型、回归脚本和测试点。实际运行证据与未闭合的 RTL 接口分别见 [验证记录](../../sim_v2/docs/VALIDATION.md) 和 [接口缺口](../../sim_v2/docs/RTL_GAPS.md)。本章保留规范要求，不据此宣称尚未实现的 RTL 功能通过。
+实现入口：[sim_v2](../verification/GUIDE.md) 已提供整机与逐模块 UVM、独立参考模型、回归脚本和测试点。实际运行证据与已闭合接口的历史记录分别见 [验证记录](../verification/VALIDATION.md) 和 [接口缺口](../verification/INTERFACE_HISTORY.md)。本章保留验收要求，当前实现和执行证据分别记录。
 
-本章规定新 RTL 的验证入口、旧资产的复用边界和完成条件。所有接口、数值和结束语义以 [数值合同](00_SCOPE_NUMERICS.md)、[接口协议](02_PROTOCOLS.md)、[模块划分](03_MODULES.md)、[状态与时序](04_STATES_TIMING.md) 和 [PoT 量化](05_QUANTIZER.md) 为准。本章是待实现验证工作的规格，不表示新系统已实现或整机回归已通过。
+本章规定新 RTL 的验证入口、旧资产的复用边界和完成条件。所有接口、数值和结束语义以 [数值合同](00_SCOPE_NUMERICS.md)、[接口协议](02_PROTOCOLS.md)、[模块划分](03_MODULES.md)、[状态与时序](04_STATES_TIMING.md) 和 [PoT 量化](05_QUANTIZER.md) 为准。本章定义验收条件；实际通过项以当前验证记录为准。
 
 ## 1. 已有验证资产能证明什么
 
@@ -148,3 +148,7 @@ v1采用核心单时钟。CDC测试只针对后续独立异步FIFO/桥接外壳�
 每次回归保存：代码提交、仿真器与版本、后端选择、任务参数、seed、输入fixture校验值、旧数据转换规则、测试数量、成功/失败数、首个失败事务的完整字段、波形路径及未运行项目。报告应包含接受的任务数、输出总数、成功状态数、复位取消数及最终outstanding，避免仅凭一行PASS或仿真正常退出判定成功。
 
 首个失败的诊断顺序为：输入原始数值与布局 → BSC事件列表 → W/BG拼接标签 → 解包标量积 → 累加值 → bias后宽值 → PoT结果 → 输出顺序与状态。这样可直接复用旧项目的内部观察经验，同时保持最终判定由规范化接口和独立参考模型完成。
+
+## v1.1 验证落实
+
+机器可读要求编号在 contracts.json.verification_requirements，映射到 docs/verification/TRACEABILITY.md。M01 completion 用真实事件序列替换固定失败门控，并进入默认 units 清单。整机接入逐通道保持检查及独立事务守恒检查；模型自测、静态展开、RTL 仿真、综合、STA 分别记账。P=2/4/8 与 C=16..256（16倍数）在模型、runner 和 RTL 一致；代表性 lint 覆盖2×16、4×32、8×256，非二次幂C另测。

@@ -55,4 +55,4 @@ E0 输入 digit=1、compute_en=1：子 PE 寄存乘积 3，DAA 同时把使能�
 - 输出映射 `(token*16+column)*14+:14`；16 个顶层 DAA 合计输出 28672bit。
 - 外部握手在 E_n 被 DAA 延迟，子 PE 在 E_(n+1) 清 acc。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

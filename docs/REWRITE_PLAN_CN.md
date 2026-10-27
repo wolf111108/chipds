@@ -1,6 +1,6 @@
 # BSC v2：保留数据流与验证资产，重写模块边界和时序协议
 
-> 历史草案，已由 [BSC-DSP v2 实现规范 v1.0](spec_v2/README.md) 替代。下文“DSP为后续工作”“INT8拆4bit”“量化可选”等提议已经失效，保留此文只用于追溯早期方案；实现以新版规范为准。
+> 历史草案，已由 [BSC-DSP v2 实现规范 v1.0](spec_v2/INDEX.md) 替代。下文“DSP为后续工作”“INT8拆4bit”“量化可选”等提议已经失效，保留此文只用于追溯早期方案；实现以新版规范为准。
 
 状态：设计草案；本文没有实现或替换现有 RTL，也没有宣称新核心已通过仿真。范围是精确 BSC 计算、INT4/INT8 权重、清晰接口及可执行验证。DSP packing、近似门控和板级 DDR 接入作为后续独立工作。
 
@@ -177,7 +177,7 @@ bank 生命周期：`FREE → FILLING → READY → ACTIVE → DRAINING → FREE
 
 - [现有 RTL 架构分析](RTL_ARCHITECTURE_CN.md)
 - [现有 C 模型说明](C_MODEL_CN.md)
-- [原模块端口与时序](interfaces/README.md)
+- [原模块端口与时序](interfaces/INDEX.md)
 - [cocotb 仿真器支持](https://docs.cocotb.org/en/stable/simulator_support.html)
 - [Verilator SystemVerilog 支持及限制](https://verilator.org/guide/latest/languages.html)
 

@@ -1,6 +1,7 @@
 # Invoke from anywhere with make -C <repo>/sim_v2 <target>.
 PYTHON ?= python3
 SIM ?= vcs
+RTL_SIM ?= iverilog
 SEED ?= 1
 TEST ?= v2_pot_quantizer_test
 TARGET ?= units
@@ -9,9 +10,9 @@ C ?= 256
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
 RUN := $(PYTHON) $(ROOT)/sim_v2/run.py
 
-.PHONY: help list models quant lint uvm system dsp regress
+.PHONY: help list models quant core lint uvm system dsp regress
 help:
-	@echo 'Targets: list models quant lint uvm system dsp regress'
+	@echo 'Targets: list models quant core lint uvm system dsp regress'
 	@echo 'Example: make -C sim_v2 uvm SIM=vcs TEST=v2_operand_join_test SEED=7'
 	@echo 'Lint needs UVM_HOME and pyslang; quant needs iverilog/vvp.'
 list:
@@ -19,7 +20,9 @@ list:
 models:
 	$(RUN) models
 quant:
-	$(RUN) quant --seed $(SEED) --check-checker
+	$(RUN) quant --rtl-sim $(RTL_SIM) --seed $(SEED) --check-checker
+core:
+	$(RUN) core --rtl-sim $(RTL_SIM) --seed $(SEED) --p $(P) --c $(C) --check-checker
 lint:
 	$(RUN) lint --target all --p $(P) --c $(C)
 uvm:
@@ -27,6 +30,6 @@ uvm:
 system:
 	$(RUN) uvm --sim $(SIM) --target system --test v2_system_smoke_test --seed $(SEED) --p $(P) --c $(C)
 dsp:
-	$(RUN) dsp
+	$(RUN) dsp --rtl-sim $(RTL_SIM)
 regress:
-	$(PYTHON) $(ROOT)/sim_v2/scripts/regress.py --suite portable
+	$(PYTHON) $(ROOT)/sim_v2/scripts/regress.py --suite portable --rtl-sim $(RTL_SIM)

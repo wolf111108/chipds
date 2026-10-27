@@ -63,7 +63,11 @@ class v2_quant_driver extends uvm_driver#(v2_quant_item);
       @(posedge vif.clk);
       if(pending && vif.quant_in_valid)begin
         if(!vif.rst && vif.quant_in_ready===1'b1)begin seq_item_port.item_done();pending=0;end
-        else begin wait_count++;if(wait_count>256)`uvm_fatal("Q_TIMEOUT","quantizer input permanently blocked")end
+        else begin
+          wait_count++;
+          if(wait_count>256)
+            `uvm_fatal("Q_TIMEOUT","quantizer input permanently blocked")
+        end
       end
     end
   endtask

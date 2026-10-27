@@ -46,4 +46,4 @@ E0 只装载 tile。E1 按 EDA=2 输出 01/0。E2 freezing=1 保持旧输出；E
 
 load 与 pop 独立：同拍 load+pop 会装载新 tile，同时按旧 ITS/sign_reg 选出 digit。输出优先级为复位→poping_finish→freezing→poping→保持。这里不进行负数取反。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

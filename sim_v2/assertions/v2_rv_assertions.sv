@@ -1,20 +1,33 @@
-// Optional bind/instance checker for any v2 ready/valid producer.
-// It observes public interfaces only and does not constrain the receiver.
-module v2_rv_assertions #(parameter int WIDTH=1, parameter bit CHECK_RESET=0)
-  (input logic clk, rst, valid, ready, input logic [WIDTH-1:0] payload);
-  property held_until_accepted;
-    @(posedge clk) disable iff(rst)
-      valid && !ready |=> valid && $stable(payload);
-  endproperty
-  a_hold: assert property(held_until_accepted)
-    else $fatal(1,"ready/valid producer dropped or changed a blocked item");
-  a_known_control: assert property(@(posedge clk) disable iff(rst)
-      !$isunknown({valid,ready})) else $fatal(1,"X/Z on ready/valid");
-  a_known_payload: assert property(@(posedge clk) disable iff(rst)
-      valid |-> !$isunknown(payload)) else $fatal(1,"X/Z on valid payload");
-  generate if (CHECK_RESET) begin
-    a_reset: assert property(@(posedge clk) rst |-> !valid)
-      else $fatal(1,"producer valid during reset");
-  end endgenerate
+// Simulation-only checker shared by UVM and portable RTL tests.
+// Samples BEFORE NBA, exactly like a receiver. Reset cancels a held item.
+// Sequential implementation also works in simulators without concurrent SVA.
+`timescale 1ns/1ps
+module v2_rv_assertions #(
+    parameter integer WIDTH = 1,
+    parameter bit CHECK_RESET = 0
+) (
+    input wire clk,
+    input wire rst,
+    input wire valid,
+    input wire ready,
+    input wire [WIDTH-1:0] payload
+);
+    bit blocked = 0;
+    logic [WIDTH-1:0] held;
+    always @(posedge clk) begin
+        if (rst) begin
+            blocked <= 0;
+            if (CHECK_RESET && valid !== 1'b0)
+                $fatal(1, "%m: RV_RESET: producer valid during reset");
+        end else begin
+            if ($isunknown({valid, ready}))
+                $fatal(1, "%m: RV_CONTROL: X/Z on ready/valid");
+            if (valid && $isunknown(payload))
+                $fatal(1, "%m: RV_PAYLOAD: X/Z on valid payload");
+            if (blocked && (valid !== 1'b1 || payload !== held))
+                $fatal(1, "%m: RV_HOLD: producer changed blocked item");
+            blocked <= valid && !ready;
+            if (valid && !ready) held <= payload;
+        end
+    end
 endmodule
-

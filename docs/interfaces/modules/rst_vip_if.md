@@ -34,4 +34,4 @@ initial 设置 rst_o=1、rst_n_o=0；后续复位动作由外部 rst_vip 驱动�
 
 两个 logic 成员没有自动互补连线；VIP 驱动负责同时维护正确极性。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

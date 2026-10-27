@@ -60,4 +60,4 @@ E0 的 pck 样本仍为旧 EDN0=0；DUT 在同沿 NBA 后更新为 5。E1 的 pc
 
 所有端口均为 input；AR*_effective_addr_layer* 是组合探针，Zero_counter_*/EDN* 是寄存状态。接口默认 BNUM=128 与当前 DUT b=256 不一致，但这些探针位宽按实际显式声明列出。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

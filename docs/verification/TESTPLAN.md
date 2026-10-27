@@ -35,7 +35,7 @@
 | RDR-01 | result_reader | acc/bias/e/meta逐项关联、first/last/global coordinates、token-major | EMIT前无数据、qin背压保持、只按fire推进、M*N之后无多余输出 |
 | QNT-01 | pot_quantizer | 指数-31..31、Q4/Q8、正负tie/饱和边界、32bit acc+bias极值、meta82 | 三槽弹性容量、精确无背压三周期、II=1、输入/输出保持、reset取消、最终守恒 |
 
-单位 UVM 使用 `v2_<module>_test` 选择，完整逐 case 说明在 [units/README](../uvm/units/README.md)。M03 `lookup_bank` 已按 spec 作为输入消费并在单元测试中覆盖；M10 `reader_empty` 缺端口仍限制其公开接口覆盖，不能通过 DUT 层次访问绕过。其余已知阻塞见 [RTL_GAPS](RTL_GAPS.md)。
+单位 UVM 使用 `v2_<module>_test` 选择，完整逐 case 说明在 [units/README](UNIT_TESTS.md)。M03 `lookup_bank` 已按 spec 作为输入消费并在单元测试中覆盖；M10 `reader_empty` 缺端口仍限制其公开接口覆盖，不能通过 DUT 层次访问绕过。其余已知阻塞见 [RTL_GAPS](INTERFACE_HISTORY.md)。
 
 ## 3. 独立模型检查
 

@@ -46,4 +46,4 @@ E1 后同步 pulse=1；E2 消费该 pulse，锁存数据并置内部写请求。
 - 宽数据采用 bundled-data 方式，必须覆盖从原始 valid 到 E2 接收的时间；本模块没有逐 bit 同步。
 - input_counter_update 才连接 Controller 的同名 input_SRAM_wr_en 端口。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

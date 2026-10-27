@@ -40,7 +40,7 @@ flowchart TD
 | `result_reader` | 冻结结果按坐标读取，附加逐通道参数 | 不实现量化数值运算 |
 | `pot_quantizer` | bias、PoT、RNE、饱和，转发元数据 | 不进行整块结果存储或任务调度 |
 
-`operand_store`内部可分ACT/WEIGHT/QPARAM三个Verilog文件，但对外合同不变。`bsc_prepare_bank`显式包含两个纯组合子模块；已有DSP四层模块继续原样复用。
+`operand_store`内部可分ACT/WEIGHT/QPARAM三个Verilog文件，但对外合同不变。`bsc_prepare_bank`显式包含两个纯组合子模块；已有DSP四层模块保留算术及周期复用。
 
 ## 3. 从输入到结果的七步
 

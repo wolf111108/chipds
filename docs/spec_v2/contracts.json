@@ -1,7 +1,7 @@
 {
-  "spec_revision": "1.0",
-  "date": "2026-10-21",
-  "status": "specification; new v2 RTL not implemented",
+  "spec_revision": "1.1",
+  "date": "2026-10-27",
+  "status": "implemented RTL; current validation evidence in docs/verification/VALIDATION.md",
   "rtl_baseline_commit": "612d5bca62180cdec2674a972551e0824483c769",
   "defaults": {
     "P": 8,
@@ -41,7 +41,13 @@
   "clock": {
     "domains": 1,
     "reset": "synchronous_active_high",
-    "reset_cancels_job": true
+    "reset_cancels_job": true,
+    "source": "external clk, posedge only",
+    "nominal_period_ns": 10,
+    "period_is": "reference synthesis budget, not measured Fmax",
+    "phase_relations": "one core domain; no internal CDC",
+    "reset_min_edges": 1,
+    "reset_release": "synchronous to clk; external async source must be synchronized in wrapper"
   },
   "job": {
     "granularity": "single output tile; complete K reduction",
@@ -995,5 +1001,47 @@
       "id": 3,
       "name": "QPARAM"
     }
-  ]
+  ],
+  "review_baseline_commit": "6a2c3fdfd6d10cb9cafbb1f54096964df181d968",
+  "command_wire_version": 1,
+  "style_manual": "docs/RTL_Design_Manual_v1.1.md",
+  "supported_profiles": {
+    "P": [
+      2,
+      4,
+      8
+    ],
+    "C": {
+      "min": 16,
+      "max": 256,
+      "multiple": 16
+    },
+    "USE_DSP48E1": [
+      0,
+      1
+    ]
+  },
+  "interface_timing": {
+    "document": "08_RTL_CONFORMANCE.md",
+    "reference_period_ns": 10,
+    "input_delay_max_ns": 2,
+    "input_delay_min_ns": 0,
+    "output_delay_max_ns": 2,
+    "output_delay_min_ns": 0,
+    "clock_uncertainty_ns": 0.2,
+    "sta_status": "OPEN until target implementation report",
+    "no_protocol_retiming": true
+  },
+  "verification_requirements": {
+    "V2-RV-01": "Every valid/payload holds during stall; reset cancels obligations",
+    "V2-EVT-01": "Every accepted descriptor closes once, including EDN=0; event strobe defines occurrence",
+    "V2-OWN-01": "ACT reservation=accepted requests minus delivered responses (capacity 2); W capacity 4",
+    "V2-OWN-02": "Join allocated=issue minus mac acceptance (capacity 4); issue_fire equals w_req_fire",
+    "V2-DRAIN-01": "Retire belongs to accepted MAC; final closure plus drained queues precedes EMIT",
+    "V2-CTX-01": "Context and active QPARAM stable from cmd acceptance through status acceptance",
+    "V2-OUT-01": "Exactly M*N outputs; status follows last output acceptance; frozen status under stall",
+    "V2-RST-01": "Reset cancels all live transactions; no old valid/result after reset",
+    "V2-NUM-01": "Dense independent integer oracle and RNE/saturation; compare payload/meta/counts",
+    "V2-PAR-01": "Supported profiles consistent across spec, RTL, runner and reference models"
+  }
 }

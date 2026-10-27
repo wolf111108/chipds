@@ -1,4 +1,14 @@
 // =====================================================================
+// File: bsc_addr_compact.v
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/bsc/bsc_addr_compact.v
+// Date: 2026-10-27
+// Parameters: P=2/4/8 (default8), C=16..256 step16 (default256),
+// USE_DSP48E1=0/1 (default0); fixed geometry: config_v2.vh.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
+// =====================================================================
 // bsc_addr_compact -- 根据 keep/rank 形成有序地址表（纯组合）
 // Spec: docs/spec_v2/03_MODULES.md M06；对应论文 C3。
 //

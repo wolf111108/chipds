@@ -53,4 +53,4 @@ E0 仍然把 counter 清 0、valid 置 1，slot15 保持旧值；E1 再输入 D1
 
 数据写入仅由 sram_input_en 门控，未再检查 SRAM_init。初始化结束/禁用时应撤销 sram_input_en。除末槽特殊回卷外，中间槽位可在 sram_input_en=0 时暂停。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

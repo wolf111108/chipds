@@ -12,7 +12,7 @@
 - [顶层接口](modules/Accelerator_top.md) → [Controller](modules/Controller.md)
 - [BSC 输出与时序](modules/Digit_Sparsity_Exploiting_Engine.md) → [DAA](modules/DAA.md) → [Digit_ACC](modules/Digit_ACC.md)
 - [初始化写入](modules/Input_SRAM_wr_controller.md)、[权重寻址](modules/Weight_SRAM_controller.md)、[结果串行读出](modules/quantizer.md)
-- [覆盖与验证记录](VALIDATION.md)
+- [覆盖与验证记录](../verification/VALIDATION.md)
 
 ## 时序图约定
 

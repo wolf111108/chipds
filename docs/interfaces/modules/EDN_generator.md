@@ -43,4 +43,4 @@ E0 没有 finish，EDN 保持 0。E1 消费稀疏数 11 得到 EDN=5。E2 稀疏
 
 RTL 通过 `{sparsity[4],~sparsity[3:0]}+1` 的 5bit 截断实现换算；没有 load/valid 端口。实际有效项数包含 0 和 16，Controller 中“数量减一”的旧注释不应作为接口定义。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

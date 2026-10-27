@@ -1,3 +1,13 @@
+// =====================================================================
+// File: bsc_prepare_bank.v
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/bsc/bsc_prepare_bank.v
+// Date: 2026-10-27
+// Parameters: P=2/4/8 (default8), C=16..256 step16 (default256),
+// USE_DSP48E1=0/1 (default0); fixed geometry: config_v2.vh.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
 // ============================================================================
 // bsc_prepare_bank -- 单个 BSC 准备 bank
 //
@@ -13,26 +23,42 @@
 `include "config_v2.vh"
 
 module bsc_prepare_bank (
+    // Core rising-edge clock; spec 08 timing budget.
     input  wire                            clk,
+    // Synchronous active-high reset; cancels valid/ownership.
     input  wire                            rst,
 
+    // Event: FREE bank is reserved on ACT request fire.
     input  wire                            reserve,
+    // Valid with reserve; tile_meta layout in spec 02 section 5.
     input  wire [`V2_TILE_META_W-1:0]      reserve_meta,
+    // Job-static: 1 applies exact shared-K skip, 0 retains k_mask.
     input  wire                            skip_enable,
 
+    // Producer valid; holds with payload until ready or reset.
     input  wire                            tile_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     output wire                            tile_ready,
+    // Port semantics: docs/spec_v2/03_MODULES.md M04 and 02_PROTOCOLS.md.
     input  wire [`V2_TILE_META_W+`V2_BG_BITS+`V2_SIGN_BITS-1:0]
                tile_payload,
 
+    // Producer valid; holds with payload until ready or reset.
     output wire                            desc_valid,
+    // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                            desc_ready,
+    // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M04 in 03_MODULES.md.
     output wire [`V2_DESC_W-1:0]           desc_payload,
 
+    // Event: ACTIVE owner released after BG copies are accepted.
     input  wire                            release_i,
+    // Combinational local K address 0..15; fixed under issue stall.
     input  wire [3:0]                      lookup_k,
+    // Lookup: normalized 2bit BG per token, token0 at LSB.
     output wire [2*`V2_P-1:0]              lookup_bg,
+    // Lookup: original sign per token, token0 at LSB.
     output wire [`V2_P-1:0]                lookup_sign,
+    // Level: FREE bank may accept reserve; false during reset.
     output wire                            free
 );
     localparam integer META_W = `V2_TILE_META_W;
@@ -45,7 +71,7 @@ module bsc_prepare_bank (
         S_READY   = 3'd4,
         S_ACTIVE  = 3'd5;
 
-    reg [2:0] state_q, state_d;
+    reg [2:0] bank_cs, bank_ns;
 
     reg [META_W-1:0]           reserved_meta_q;
     // C1 stores raw lanes; C2 replaces them with normalized/masked lanes.
@@ -77,7 +103,7 @@ module bsc_prepare_bank (
     wire tile_fire = tile_valid && tile_ready;
     wire desc_fire = desc_valid && desc_ready;
 
-    bsc_zero_mask u_zero_mask (
+    bsc_zero_mask u_bsc_zero_mask (
         .raw_bg        (bg_q),
         .sign          (sign_q),
         .token_mask    (reserved_meta_q[52 +: `V2_P]),
@@ -93,28 +119,28 @@ module bsc_prepare_bank (
 
     // C3 只从 C2 寄存器读取，避免形成 zero_mask -> addr_compact
     // 的同拍组合路径。
-    bsc_addr_compact u_addr_compact (
+    bsc_addr_compact u_bsc_addr_compact (
         .keep      (keep_q),
         .rank      (rank_q),
         .addr_list (compact_addr)
     );
 
     always @(*) begin
-        state_d = state_q;
-        case (state_q)
-            S_FREE:    if (reserve)    state_d = S_FETCH;
-            S_FETCH:   if (tile_fire)  state_d = S_DETECT;
-            S_DETECT:                  state_d = S_COMPACT;
-            S_COMPACT:                 state_d = S_READY;
-            S_READY:   if (desc_fire)  state_d = S_ACTIVE;
-            S_ACTIVE:  if (release_i)  state_d = S_FREE;
-            default:                   state_d = S_FREE;
+        bank_ns = bank_cs;
+        case (bank_cs)
+            S_FREE:    if (reserve)    bank_ns = S_FETCH;
+            S_FETCH:   if (tile_fire)  bank_ns = S_DETECT;
+            S_DETECT:                  bank_ns = S_COMPACT;
+            S_COMPACT:                 bank_ns = S_READY;
+            S_READY:   if (desc_fire)  bank_ns = S_ACTIVE;
+            S_ACTIVE:  if (release_i)  bank_ns = S_FREE;
+            default:                   bank_ns = S_FREE;
         endcase
     end
 
     always @(posedge clk) begin
         if (rst) begin
-            state_q         <= S_FREE;
+            bank_cs         <= S_FREE;
             reserved_meta_q <= {META_W{1'b0}};
             bg_q            <= {`V2_BG_BITS{1'b0}};
             sign_q          <= {`V2_SIGN_BITS{1'b0}};
@@ -124,9 +150,9 @@ module bsc_prepare_bank (
             edn_q           <= 5'd0;
             addr_list_q     <= 64'd0;
         end else begin
-            state_q <= state_d;
+            bank_cs <= bank_ns;
 
-            if (state_q == S_FREE && reserve)
+            if (bank_cs == S_FREE && reserve)
                 reserved_meta_q <= reserve_meta;
 
             if (tile_fire) begin
@@ -135,7 +161,7 @@ module bsc_prepare_bank (
                 skip_enable_q <= skip_enable;
             end
 
-            if (state_q == S_DETECT) begin
+            if (bank_cs == S_DETECT) begin
                 bg_q   <= zm_norm_bg;
                 sign_q <= zm_sign;
                 keep_q <= zm_keep;
@@ -143,14 +169,14 @@ module bsc_prepare_bank (
                 edn_q  <= zm_edn;
             end
 
-            if (state_q == S_COMPACT)
+            if (bank_cs == S_COMPACT)
                 addr_list_q <= compact_addr;
         end
     end
 
-    assign free         = !rst && (state_q == S_FREE);
-    assign tile_ready   = !rst && (state_q == S_FETCH);
-    assign desc_valid   = !rst && (state_q == S_READY);
+    assign free         = !rst && (bank_cs == S_FREE);
+    assign tile_ready   = !rst && (bank_cs == S_FETCH);
+    assign desc_valid   = !rst && (bank_cs == S_READY);
 
     // Payload 低位到高位：meta、keep、edn、addr_list。
     assign desc_payload = {addr_list_q, edn_q, keep_q, reserved_meta_q};
@@ -169,22 +195,24 @@ module bsc_prepare_bank (
             wire selected_sign = token_sign[lookup_k];
 
             assign lookup_bg[2*t +: 2] =
-                (!rst && state_q == S_ACTIVE) ? selected_bg : 2'b00;
+                (!rst && bank_cs == S_ACTIVE) ? selected_bg : 2'b00;
             assign lookup_sign[t] =
-                (!rst && state_q == S_ACTIVE) ? selected_sign : 1'b0;
+                (!rst && bank_cs == S_ACTIVE) ? selected_sign : 1'b0;
         end
     endgenerate
 
 `ifndef SYNTHESIS
     always @(posedge clk) begin
         if (!rst) begin
-            if (reserve && state_q != S_FREE)
+            if ((^bank_cs === 1'bx) || (bank_cs > S_ACTIVE))
+                $fatal(1, "bsc_prepare_bank: illegal FSM state; reset/reload required");
+            if (reserve && bank_cs != S_FREE)
                 $fatal(1, "bsc_prepare_bank: reserve outside FREE");
 
             if (tile_fire && tile_meta !== reserved_meta_q)
                 $fatal(1, "bsc_prepare_bank: tile metadata does not match reservation");
 
-            if (release_i && state_q != S_ACTIVE)
+            if (release_i && bank_cs != S_ACTIVE)
                 $fatal(1, "bsc_prepare_bank: release outside ACTIVE");
         end
     end

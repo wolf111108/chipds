@@ -2,7 +2,7 @@
 
 **状态：待实现规范。** 本文定义 `pot_quantizer` 的精确数值行为和逐拍接口，供 Verilog 实现与独立参考模型使用。已完成本文所述整数算法检查；尚未编写或验证新的量化器 RTL。
 
-阅读入口：[规范索引](README.md) · [公共协议](02_PROTOCOLS.md) · [模块划分](03_MODULES.md) · [状态与时序](04_STATES_TIMING.md) · [验证与代码复用](06_VERIFICATION_REUSE.md)。本文中的“必须”是 v1.0 的实现与验收要求。
+阅读入口：[规范索引](INDEX.md) · [公共协议](02_PROTOCOLS.md) · [模块划分](03_MODULES.md) · [状态与时序](04_STATES_TIMING.md) · [验证与代码复用](06_VERIFICATION_REUSE.md)。本文中的“必须”是 v1.0 的实现与验收要求。
 
 ## 1. 功能与模块边界
 

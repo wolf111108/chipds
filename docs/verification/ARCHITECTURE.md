@@ -46,11 +46,11 @@ M01 的完成事件缺口、M03 lookup 方向和 M10 reader_empty 缺口使当�
 | `tests/dsp` | 原样复用，由新 runner 调用 | 保留已有穷举与标量 oracle 证据 |
 | `rtl/dsp` | 仍使用原四个实现文件 | unit 阵列验证核对 v2 接入与退休合同 |
 
-没有把旧 12bit 权重数据静默截断成 W8。需要迁移旧 fixture 时，先声明维度、原位宽、转置方式和量化策略，再重算 v2 golden；详见 `fixtures/README.md`。
+没有把旧 12bit 权重数据静默截断成 W8。需要迁移旧 fixture 时，先声明维度、原位宽、转置方式和量化策略，再重算 v2 golden；详见 `docs/verification/FIXTURES.md`。
 
 ## 五、编译边界
 
-`tb/rtl_v2_compile.sv` 在 Verilog-2005 关键词域包含 `.v` 文件，使 `context` 等 SystemVerilog 关键字可作为 Verilog-2001 标识符使用。生产 RTL 现已避免与该关键字冲突：`job_controller` 输出 `context_o`，其余模块接收 `context_i`，`tile_issued` 事件展开为 `tile_issued_valid`/`tile_issued_payload`；`bsc_prepare_bank` 的释放事件端口为 `release_i`。因此单元 tb 的 named-port 绑定直接使用这些实际名称，不再需要 escaped identifier。映射关系见 `docs/spec_v2/03_MODULES.md` M03 表头与 `rtl_v2/IMPLEMENTATION_NOTES.md`。
+`sim_v2/tb/rtl_v2_compile.sv` 统一profile宏并在SystemVerilog模式包含生产`.v`文件，使仿真侧`$fatal`/`$isunknown`具有标准语义；综合逻辑仍保留Verilog写法。已删除过时的Verilog-2005关键词域限制。生产RTL避免保留字冲突：`job_controller` 输出 `context_o`，其余模块接收 `context_i`，`tile_issued` 事件展开为 `tile_issued_valid`/`tile_issued_payload`；`bsc_prepare_bank` 的释放事件端口为 `release_i`。因此单元 tb 的 named-port 绑定直接使用这些实际名称，不再需要 escaped identifier。映射关系见 `docs/spec_v2/03_MODULES.md` M03 表头与 `docs/rtl_v2/IMPLEMENTATION_NOTES.md`。
 
 每份 filelist 明确列出四个 DSP 文件，旧 `rtl/filelist.f` 不参与，以免重复定义。P/C 测试 profile 在 include config 后局部覆写，默认 P8/C256；所有包布局继续从宏推导，禁止直接复制默认宽度到可变 P/C 的内部通道。
 

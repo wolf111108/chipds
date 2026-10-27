@@ -137,7 +137,7 @@ def build():
             wid=m['id']+('' if len(s['waves'])==1 else f'_{i}')
             (OUT/'waves'/f'{wid}.json').write_text(json.dumps(w['diagram'],ensure_ascii=False,indent=2)+'\n')
             text += [f"### {w['title']}",'',w['assumptions'],'',f"![{w['title']}](../waves/{wid}.svg)",'',f"[可编辑 WaveDrom 源文件](../waves/{wid}.json)",'',w['explanation'],'']
-        text += ['## 边界条件与代码差异','',s['notes'],'','[返回模块索引](../README.md)','']
+        text += ['## 边界条件与代码差异','',s['notes'],'','[返回模块索引](../INDEX.md)','']
         if m['name'].startswith('TS1N28'):
             raw=(ROOT/m['path']).read_text()
             values={}
@@ -181,7 +181,7 @@ def build():
               '```sh\npython3 docs/interfaces/tools/build_docs.py\nnpm ci --prefix docs/interfaces/tools\nnpm run render --prefix docs/interfaces/tools\npython3 docs/interfaces/tools/validate_docs.py\n```','',
               '生成器从 HDL 提取端口，语义与波形来自人工核对的 `reviewed_ports.py` 和 `reviewed_specs.py`；仅重新生成不能替代源码变更后的语义复核。解析器限定于本仓库的声明风格，遇到未知位宽表达式会报错。','',
               '工具依赖锁定在 `tools/package-lock.json`，运行时不需要在线图像服务。所有工具与图源都只服务文档，未修改 RTL 或原有仿真入口。','']
-    (OUT/'README.md').write_text('\n'.join(index))
+    (OUT/'INDEX.md').write_text('\n'.join(index))
     return modules
 
 

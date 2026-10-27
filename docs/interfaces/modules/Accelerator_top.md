@@ -52,4 +52,4 @@ E0：第一级采样请求。E1：sync[1]=1，因此 config_ack=1、pulse=1。E2
 - 计算接口见 [Engine](Digit_Sparsity_Exploiting_Engine.md)、[DAA](DAA.md)；输出边界见 [quantizer](quantizer.md)。
 - 论文的 SSS pre-scan、p=64 dense mode、IAG 及非线性单元，在该顶层未完整例化。不能把论文图 7 的调度周期直接套到此顶层。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

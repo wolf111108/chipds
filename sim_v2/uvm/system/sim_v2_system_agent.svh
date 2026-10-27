@@ -169,14 +169,15 @@ endclass
 class v2_system_coverage extends uvm_subscriber #(v2_cycle);
   `uvm_component_utils(v2_system_coverage)
   int ab,wb,ob,m,n,k,code;
+  bit legal_command;
   bit skip,saturated,zero_mac;
   covergroup jobs;
     option.per_instance=1;
     act_width: coverpoint ab {bins supported[]={4,6,8,10,12};}
     weight_width: coverpoint wb {bins supported[]={4,8};}
     out_width: coverpoint ob {bins supported[]={4,8};}
-    rows: coverpoint m {bins one={1};bins tail={[2:7]};bins full={8};}
-    channels: coverpoint n {bins boundary[]={1,15,16,255,256};bins middle={[2:14],[17:254]};}
+    rows: coverpoint m iff(legal_command) {bins supported[]={[1:`V2_P]};}
+    channels: coverpoint n iff(legal_command) {bins supported[]={[1:`V2_C]};}
     depth: coverpoint k {bins boundary[]={1,15,16,17,767,768};bins middle={[2:14],[18:766]};}
     sparse_mode: coverpoint skip;
     numerical_modes: cross act_width,weight_width,out_width,sparse_mode;
@@ -198,6 +199,8 @@ class v2_system_coverage extends uvm_subscriber #(v2_cycle);
     if(t.cmd_valid && t.cmd_ready) begin
       ab=t.cmd_payload[114:111];wb=t.cmd_payload[118:115];ob=t.cmd_payload[122:119];
       m=t.cmd_payload[91:88];n=t.cmd_payload[100:92];k=t.cmd_payload[110:101];skip=t.cmd_payload[123];
+      legal_command=(m>=1 && m<=`V2_P && n>=1 && n<=`V2_C && k>=1 && k<=768
+                     && ab inside {4,6,8,10,12} && wb inside {4,8} && ob inside {4,8});
       jobs.sample();
     end
     if(t.out_valid && t.out_ready) begin saturated=t.out_payload[90];outputs.sample();end

@@ -34,4 +34,4 @@ initial 将 clk_o=1；实际翻转由外部 clk_vip 驱动。ref_o 在本接口�
 
 clk_o、ref_o 是 interface 内部成员，不在外部端口表中。virtual interface typedef 供 UVM 组件连接。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

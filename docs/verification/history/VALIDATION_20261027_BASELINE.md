@@ -102,14 +102,14 @@ MODEL_PASS 冒充 RTL_PASS、失败重跑误用旧 receipt 均不能通过。后
 `1b33c01` 时不能关闭的验收项，其状态在 `10ae72a` 后已更新，最新结论见 §9：
 
 1. ~~M00–M10 尚未完成的 RTL 功能与整机动态 UVM~~ → **已关闭**：11 个单元 + 7 个整机 test 全部通过。
-2. ~~`tile_issued_valid` 缺失、`reader_empty` 缺端口和 MAC 高位切片~~ → **已关闭**，见 [RTL_GAPS](RTL_GAPS.md) G02/G04/G05。
+2. ~~`tile_issued_valid` 缺失、`reader_empty` 缺端口和 MAC 高位切片~~ → **已关闭**，见 [RTL_GAPS](../INTERFACE_HISTORY.md) G02/G04/G05。
 3. UNISIM 厂商模型、综合后/门级仿真、板级时钟与 CDC、静态 lint、原 DSP 可移植回归，仍未执行（缺工具或缺授权）。
 
 生产 RTL 在 `1b33c01` 的两次改动：（a）`bsc_prepare_bank` 的释放事件输入端口由 `\release ` 改名为 `release_i`；（b）`bsc_frontend`（M03）由骨架补全实现，见下节。`10ae72a` 完成 M00–M11 其余部分。
 
 ## 4. M03 `bsc_frontend` 实现与实测（本机 VCS）
 
-实现内容按 [03_MODULES M03](../spec_v2/03_MODULES.md) 与 [04_STATES_TIMING](../spec_v2/04_STATES_TIMING.md)：
+实现内容按 [03_MODULES M03](../../spec_v2/03_MODULES.md) 与 [04_STATES_TIMING](../../spec_v2/04_STATES_TIMING.md)：
 
 - `START` 锁存 `job_id/m_count/k_count/skip_enable`，派生 `G=act_bits/2`、`S=ceil(K/16)`、`token_mask=(1<<m_count)-1`、计划项数 `G*S`（移位累加，不推断乘法器）；
 - 计划游标按 `g=G-1..0`、`seg=0..S-1` 推进，逐 tile 生成 `tile_meta`（`tile_seq/k_base/k_mask/final_tile`）；

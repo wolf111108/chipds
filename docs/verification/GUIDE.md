@@ -1,21 +1,25 @@
-# sim_v2：按模块运行的 BSC v2 验证环境
+# sim_v2 验证使用手册
+
+当前spec v1.1入口：`sim_v2/run.py`。默认unit清单为12类（11模块+controller completion）；system保留7类UVM测试。13个ready/valid通道和核心信用/事件守恒检查同时接入UVM system和portable core。
+
+新增无需UVM的整机入口：
+
+```sh
+python sim_v2/run.py core --p 2 --c 16 --seed 1 --check-checker
+```
+
+该入口由独立Python dense/PoT模型生成图像及期望结果，实际实例化完整bsc_accel_v2；覆盖40种数值/skip组合、K=1/15/16/17/767/768、全零/稀疏尾、输出/status背压、三处reset取消及错误命令。它补充UVM验证，执行结果分别记录，不能代称UVM通过。
+
+静态环境锁定pyslang12.1.0。`lint --target all --uvm-home ...`解析真实Accellera UVM源码。`quant`使用独立确定性PRNG驱动背压，不依赖各模拟器的线程播种差异。所有输出含源码hash和seed；checker故障注入必须被检出。
+
+当前验收见 [VALIDATION](VALIDATION.md)，要求映射见 [TRACEABILITY](TRACEABILITY.md)。以下是详细接口与既有后端使用方式；历史版本结果已归档。
+
 
 本目录实现 `docs/spec_v2` 对应的 **M00 整机 + M01–M11 模块级 UVM 验证**，并提供不依赖商业仿真器的 Python 参考模型、真实 PoT RTL 回归、原 DSP 回归入口。旧 `sim/` 保留为 legacy，v2 不依赖旧工艺 SRAM、固定文件 DPI 或旧 DUT 层级路径。
 
-**验收口径：参考模型通过、UVM 静态编译通过、RTL 动态仿真通过分别记录。** 基线 `172de8156c92b3b72e1dcca518e0ecc76b40d1f3` 的 `rtl_v2` 大部分仍是骨架；当前真实 PoT 与原 DSP 可运行，整机与其余模块需要补齐 RTL 后运行 UVM。没有 dummy DUT 或把 skeleton timeout 转成 PASS 的开关。详见 [本次验证记录](docs/VALIDATION.md) 与 [接口缺口](docs/RTL_GAPS.md)。
+**验收口径：模型单测、UVM静态编译、portable RTL仿真和UVM动态回归分别记录。** 当前RTL已实现；旧骨架和接口缺口结论仅保留在历史记录中。当前环境与执行结果统一见 [VALIDATION](VALIDATION.md)。
 
-## 本机环境说明（gpupro6000a，2026-10-26 确认）
-
-| 项 | 状态 |
-| --- | --- |
-| 主机 | `gpupro6000a`（澳门大学集群节点，用户 `lfwang`，无 sudo）；注意与 `gpupro6000e` 是**不同机器、不同 module 清单** |
-| shell | 交互 shell 中 `module` 命令可直接使用；脚本/非交互调用前需 `source /usr/share/Modules/init/bash` |
-| VCS（主力） | `module load synopsys/vcs/P-2019.06-SP2-9`；UVM 用 VCS 自带 1.2（`-ntb_opts uvm-1.2`），无需 UVM_HOME |
-| 备选仿真器 | `cadence/xcelium/2203_01`（`--sim xrun`，默认 `-uvm`）、`mentor/modelsim/SE10_3c`（`--sim questa`，需 UVM_HOME 指向 UVM 源码检出） |
-| Python | 仓库级命令用系统 `python3`；lint 专用 pyslang 9.1.0 在 conda env `chipds`（`/home/lfwang/.conda/envs/chipds/bin/python3`） |
-| pyslang lint 前提 | 本机**尚无** uvm-core 2020.3.1 检出（`~/lrn/uvml/` 仅有 uvm-1.1d tar 包，版本过旧不可用）；lint 需先获取 uvm-core 并设置 `UVM_HOME` |
-| iverilog/vvp | 本机不可用 → `run.py quant`/`dsp` 将报 `TOOL_MISSING`（退出码 2，不算失败项）；PoT/DSP 行为已由 VCS 侧 UVM 覆盖 |
-| 网络代理 | 出网走 `proxy.amsv.um:8080`（慢 ~50 kB/s）；直连（`--noproxy '*'`、pip `--proxy ""` + `env -u` 清变量）可达 ~700 kB/s，下载 uvm-core 等大文件用直连 |
+`quant`/`core`/`dsp`默认使用Icarus；可用 `--rtl-sim verilator` 切换。`VERILATOR`可指定可执行文件，`VERILATOR_FLAGS`可追加工具安装所需的编译参数。Verilator使用两态执行，不能替代四态X传播验证。Verilator的DSP入口只验证backend=0；厂商库回归由Icarus/Vivado单列。
 
 典型 UVM 回归流程（仓库根目录）：
 
@@ -47,7 +51,7 @@ python3 sim_v2/run.py uvm --sim vcs --target units --test v2_operand_join_test -
 python3 sim_v2/run.py uvm --sim vcs --target system --test v2_system_smoke_test
 ```
 
-`--sim` 支持 `vcs`、`xrun`、`questa`。VCS 默认用自带 UVM 1.2，Xcelium 默认用 `-uvm`；传入 `--uvm-home /path/to/uvm` 时编译该目录的 `src/uvm_pkg.sv`，以 `UVM_NO_DPI` 避免未链接的 UVM C 辅助依赖。Questa 的源代码编译入口要求提供 `UVM_HOME`。这些商业后端命令已生成检查；本机 VCS 可用性见上方环境说明。
+`--sim` 支持 `vcs`、`xrun`、`questa`、`verilator`。Verilator须提供UVM_HOME及可用Z3求解器（PATH中的z3或VERILATOR_SOLVER），按两态执行结果记录，不能替代四态X传播或商业工具覆盖率验收。VCS 默认用自带 UVM 1.2，Xcelium 默认用 `-uvm`；传入 `--uvm-home /path/to/uvm` 时编译该目录的 `src/uvm_pkg.sv`，以 `UVM_NO_DPI` 避免未链接的 UVM C 辅助依赖。Questa 的源代码编译入口要求提供 `UVM_HOME`。这些商业后端保留原有入口；本次是否执行以验证记录为准。
 
 ```bash
 # 真正解析、类型检查和层次展开；这条命令不执行 UVM 仿真。
@@ -84,7 +88,7 @@ python3 sim_v2/scripts/regress.py --suite system --sim vcs --seeds 1 7 42 --jobs
 | M10 | `result_reader` | `v2_result_reader_test` | token-major 索引、acc/qparam/meta 同项、背压 |
 | M11 | `pot_quantizer` | `v2_pot_quantizer_test` | 独立 RNE/sat、meta、三槽容量、随机背压、reset |
 
-M01 的完整成功结束链另有 `v2_job_controller_completion_test`，当前主动报 `SPEC_PORT_GAP`，原因是 RTL 缺少 `tile_issued_valid`，见接口缺口文档。M03 的 lookup bank 输入、M10 的 `reader_empty` 也无法按当前端口完整验证；实际可检查项与待闭合项见 [测试计划](docs/TESTPLAN.md)。
+M01 完整成功结束链由 `v2_job_controller_completion_test` 验证，已加入默认unit回归；包括空末tile、连续完成事件、同拍issue/retire、DRAIN等待、末输出反压和status冻结。旧接口缺口已闭合。
 
 整机测试另外包括：`v2_system_random_test`、`v2_system_backpressure_test`、`v2_system_negative_test`、`v2_system_reset_test`、`v2_system_arbitration_test`、`v2_system_modes_test`。`v2_system_model_selftest` 只检查 SV oracle，日志标记为 `SIM_V2_MODEL_PASS`，不能替代 DUT 测试。
 
@@ -100,10 +104,10 @@ M01 的完整成功结束链另有 `v2_job_controller_completion_test`，当前�
 | `tb/`、`filelists/` | 明确的 DUT 绑定、关键词兼容编译单元与源文件顺序 |
 | `assertions/` | 可复用 ready/valid 停顿、X、reset 断言 |
 | `scripts/` | 精确向量生成、真实 UVM 静态编译、批量回归 |
-| `docs/` | 验证架构、测试点、模型边界、RTL 缺口、实测记录 |
+| `docs/verification/`（仓库根下） | 验证架构、测试点、模型边界和实测记录 |
 | `out/` | 忽略提交的日志、波形、仿真产物、seed 与 SHA256 receipt |
 
 每轮记录 `summary.json`、执行命令、seed、profile、源码哈希清单和日志。UVM 成功必须同时满足工具退出成功、对应 PASS marker、零 UVM_ERROR/FATAL；模型自检采用不同 marker。Python 要求实际发现测试且退出成功，静态编译要求真实解析与展开成功，PoT/DSP 要求独立检查及 RTL 的 PASS 标识。缺工具返回 2，失败返回 1，正常通过返回 0。任何测试的预期队列未清空、无有效比较、超时或重复输出均导致失败；重用输出目录时，旧 receipt 不参与本轮通过判定。
 
-本目录不包含外部 UVM 库或商业工具安装包。静态验证固定使用 Accellera UVM 2020.3.1（`78c06547a2a0a29b3dc9dcafae62b75b2ff61544`）和 pyslang 9.1.0；下载源与边界见验证记录。
+本目录不包含外部 UVM 库或商业工具安装包。静态验证固定使用 Accellera UVM 2020.3.1（`78c06547a2a0a29b3dc9dcafae62b75b2ff61544`）和 pyslang 12.1.0；下载源与边界见验证记录。
 

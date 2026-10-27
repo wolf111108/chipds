@@ -1,4 +1,13 @@
 // =====================================================================
+// File: config_v2.vh
+// Author: Codex (OpenAI); project contact: github.com/wolf111108/chipds/issues
+// Revision: RTL-STYLE 1.1 alignment; source history: git log -- rtl_v2/config_v2.vh
+// Date: 2026-10-27
+// Parameters: none locally; profile definitions documented in spec 00.
+// Function/clock/reset: see description below and docs/spec_v2/08_RTL_CONFORMANCE.md.
+// Verification: docs/verification/TRACEABILITY.md; simulation code is SYNTHESIS-guarded.
+// =====================================================================
+// =====================================================================
 // config_v2.vh -- v2 profile parameters (spec_v2/00_SCOPE_NUMERICS.md §2)
 // 新项目独立参数文件：不得通过修改旧 rtl/config1.v2 间接改变本项目。
 // 位宽推导公式见 docs/spec_v2/02_PROTOCOLS.md §5；P/C 变化时按公式

@@ -55,4 +55,4 @@ E0/E1 后输出 D1021/D1022，quantization_out 仍为 1。E2 沿前 counter=1023
 - out_valid 若一直保持到读出结束，空闲后会再次握手。Controller 应在接收到 hand_shake_d1 后撤销结果就绪。
 - out_valid 只有一级寄存，宽总线跨域直接锁存；本图未给出 CDC 可靠性证明。
 
-[返回模块索引](../README.md)
+[返回模块索引](../INDEX.md)

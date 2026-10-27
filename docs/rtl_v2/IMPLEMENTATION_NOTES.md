@@ -1,5 +1,7 @@
 # RTL v2 实现与优化记录
 
+> 历史实现记录（2026-10-26）。当前修订以 [OVERVIEW](OVERVIEW.md)、[重构总结](../review/REFACTOR_SUMMARY.md) 为准；下文“原样保留DSP/告警”等属于旧版本描述。
+
 日期：2026-10-26。目标分支：`docs/bsc-dsp-v2-spec`。实现起点：`1b33c01c0dc523f7b3e5db202db936485a2df53e`。
 
 ## 1. 依据、范围与交付状态
@@ -95,7 +97,7 @@ BSC 就地存储优化在默认 P8 下减少 `2 × (3×P×T + TILE_META_W) = 922
 
 删除仅含 clk/rst 与提示信息的 `rtl_v2/wrappers/legacy_io_bridge.v`。spec §01.7 将该兼容层、旧串口节拍、CDC、DDR/PCIe 定为独立板级工作，当前没有完整端口协议可据以实现。该空文件原本不在核心 filelist 内，删除不影响 M00–M11。
 
-`wrappers/README.md` 记录系统外壳接入边界；核心五个 ready/valid 通道均已实现。本轮没有为未定义的旧主机协议虚构兼容行为。
+`docs/rtl_v2/WRAPPERS.md` 记录系统外壳接入边界；核心五个 ready/valid 通道均已实现。本轮没有为未定义的旧主机协议虚构兼容行为。
 
 ## 7. 交叉审阅与基础检查
 
