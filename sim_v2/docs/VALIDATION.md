@@ -99,15 +99,13 @@ MODEL_PASS 冒充 RTL_PASS、失败重跑误用旧 receipt 均不能通过。后
 测试源码、UVM、模型、spec fixture 和使用的 RTL 由仓库提交保存。安装相同工具后即可从该提交重跑；
 使用本地修改时应同时保留 receipt 中的 `source_dirty` 和源码哈希，不只依赖 Git HEAD。
 
-目前不能关闭的验收项：
+`1b33c01` 时不能关闭的验收项，其状态在 `10ae72a` 后已更新，最新结论见 §9：
 
-1. M00–M10 尚未完成的 RTL 功能与整机动态 UVM；需要补齐设计并在真实 UVM 仿真器执行。
-2. `tile_issued_valid` 缺失、`reader_empty` 缺端口和 MAC 高位切片问题，见 [RTL_GAPS](RTL_GAPS.md)。
-3. `legacy_io_bridge` 只有时钟/复位，尚缺数据接口和转换合同；没有编造其功能模型。
-4. UNISIM 厂商模型、综合后/门级仿真、板级时钟与 CDC、实际 covergroup 覆盖率数字，本次未执行。
+1. ~~M00–M10 尚未完成的 RTL 功能与整机动态 UVM~~ → **已关闭**：11 个单元 + 7 个整机 test 全部通过。
+2. ~~`tile_issued_valid` 缺失、`reader_empty` 缺端口和 MAC 高位切片~~ → **已关闭**，见 [RTL_GAPS](RTL_GAPS.md) G02/G04/G05。
+3. UNISIM 厂商模型、综合后/门级仿真、板级时钟与 CDC、静态 lint、原 DSP 可移植回归，仍未执行（缺工具或缺授权）。
 
-生产 RTL 的两次改动：（a）`bsc_prepare_bank` 的释放事件输入端口由 `\release ` 改名为 `release_i`；（b）`bsc_frontend`（M03）由骨架补全实现，见下节。
-其余缺口保持可见，框架会按实际错误、未知值、队列残留或超时失败。
+生产 RTL 在 `1b33c01` 的两次改动：（a）`bsc_prepare_bank` 的释放事件输入端口由 `\release ` 改名为 `release_i`；（b）`bsc_frontend`（M03）由骨架补全实现，见下节。`10ae72a` 完成 M00–M11 其余部分。
 
 ## 4. M03 `bsc_frontend` 实现与实测（本机 VCS）
 
@@ -160,12 +158,120 @@ python3 sim_v2/run.py uvm --sim vcs --target units --test v2_operand_store_test 
 ```
 
 `rc=0`、`[SIM_V2_UVM_PASS]`、162 项比较通过（四 region 布局、字节 strobe、越界不写、load 响应保持、
-ACT 两槽与 W 四槽预留、两读口独立背压、reset 只清控制）。
+ACT 两槽与 W 四槽预留、两读口独立背压、reset 只清控制）。该节记录的是 `1b33c01` 时的状态；M01/M00 随后在 `10ae72a` 实现，最新总览见 §9。
 
-### 当前单元回归总览（seed 1，P8/C256）
+## 6. 静态 lint（未执行）
 
-| 单元 | 结果 |
+`python3 sim_v2/run.py lint --target all` 返回 `TOOL_MISSING: supply --uvm-home or UVM_HOME`。
+本机无 uvm-core 2020.3.1 检出，无法完成真实解析与层次展开。
+
+## 7. 原 DSP 可移植回归（未执行）
+
+`python3 sim_v2/run.py dsp` 与 `quant` 均返回 `TOOL_MISSING: iverilog`（rc=2），脚本要求
+`iverilog`/`vvp` 在 PATH。
+
+## 8. PoT 专用向量回归（VCS 替代 iverilog）
+
+用同一 testbench 与同一向量生成器在 VCS 上执行，未修改任何源码：
+
+```bash
+vcs -sverilog +incdir+. +incdir+sim_v2/uvm/common -top tb_quant_iverilog \
+    sim_v2/uvm/common/sim_v2_math_pkg.sv rtl_v2/output/pot_quantizer.v \
+    sim_v2/tb/tb_quant_iverilog.sv -o sim_v2/out/cov_quant/qsimv
+sim_v2/out/cov_quant/qsimv +VECTORS=q<seed>.mem +SEED=<seed>
+```
+
+| seed | 标记 | 计数 |
+| --- | --- | --- |
+| 1 / 7 / 42 | `SIM_V2_SV_ORACLE_PASS` + `SIM_V2_QUANT_PASS` | accepted=22257 received=22251 reset_cancelled=6 stalls=7372 full=4808 cycles=32662 |
+
+三份向量的 md5 各不相同。`+FAULT_EXPECTED=1` 在 `Mismatch vector=0` 处命中，检查器有效。
+
+两条工具侧观察：
+
+1. 三个 seed 的 `stalls/full/cycles` 完全相同，说明 tb 内 `$urandom(seed)` 播种在 VCS 下未生效，seed 只影响向量内容。
+2. VCS 对 `$fatal` 返回退出码 0，而 `run.py` 的 checker 负向判定要求非零退出码；`quant` 切到 VCS 后端时该判定会误报。
+
+## 9. `10ae72a` 全量验证（2026-10-27）
+
+先修复 `tb_units.sv` 的 6 处过期绑定（G07），随后执行：
+
+```bash
+python3 sim_v2/run.py models
+python3 sim_v2/scripts/regress.py --suite units  --sim vcs --seeds 1 7 42 --jobs 20
+python3 sim_v2/scripts/regress.py --suite system --sim vcs --seeds 1 7 42 --jobs 20
+```
+
+| 验证层 | 结果 |
 | --- | --- |
-| `bsc_zero_mask` / `bsc_addr_compact` / `bsc_prepare_bank` / `bsc_frontend` / `sparse_issue` | 通过 |
-| `operand_store` / `operand_join` / `dsp_mac_array` / `pot_quantizer` | 通过 |
-| `job_controller` | **仍失败**：M01 仍是端口框架（`cmd_ready`/`status_valid`/`load_enable` 为占位），见 RTL_GAPS G02/G06 |
+| Python 参考模型 | **38/38 通过** |
+| 逐模块 UVM（11 模块 × 3 seeds） | **33/33 通过** |
+| 整机 UVM（7 test × 3 seeds + 模型自检） | **22/22 通过** |
+
+逐模块检查项数（seed 1/7/42，P8/C256；`bsc_prepare_bank` seed 7 因随机向量少访问一条 lookup 路径为 2337，其余 2385）：
+
+| 单元 | checked | 单元 | checked |
+| --- | ---: | --- | ---: |
+| `bsc_zero_mask` | 3,000 | `sparse_issue` | 384 |
+| `dsp_mac_array` | 1,673,983 | `job_controller` | 196 |
+| `bsc_prepare_bank` | 2,385 | `operand_join` | 193 |
+| `bsc_addr_compact` | 1,024 | `operand_store` | 162 |
+| `bsc_frontend` | 791 | `pot_quantizer` | 681 |
+| `result_reader` | 50 | | |
+
+整机 21 次 RTL 运行（scoreboard `V2_COUNTS` 求和）：accepted_jobs=219、completed_jobs=210、
+cancelled_jobs=9、matched_outputs=275,136、matched_loads=147,555，每次结束 outstanding=0。
+
+### 9.1 代码覆盖率（VCS `-cm line+cond+fsm+tgl+branch`）
+
+整机：编译一次 `tb_system`，21 次运行（7 test × 3 seed）累积到同一 vdb，`urg` 合并：
+
+| 范围 | SCORE | LINE | COND | TOGGLE | FSM | BRANCH | GROUP |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 总计（含 tb） | 84.38 | 93.38 | 80.98 | 87.08 | 68.42 | 79.13 | 97.32 |
+| 顶层 `dut` | 81.80 | 93.39 | 80.98 | 87.10 | 68.42 | 79.13 | – |
+
+单元：编译一次 `tb_units`，33 次运行（11 test × 3 seed）累积，33 个 test 过滤后按实例取值：
+
+| 范围 | SCORE | LINE | COND | TOGGLE | FSM | BRANCH | GROUP |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 总计（含 tb） | 80.25 | 93.36 | 73.60 | 76.11 | 60.42 | 78.01 | 100.00 |
+
+| 实例 | SCORE | LINE | COND | TOGGLE | FSM | BRANCH |
+| --- | --- | --- | --- | --- | --- | --- |
+| `dut_mask`（zero_mask） | 99.23 | 100.00 | 100.00 | 96.92 | – | 100.00 |
+| `dut_quant`（pot_quantizer） | 96.12 | 96.15 | 98.28 | 92.43 | – | 97.62 |
+| `dut_compact`（addr_compact） | 92.63 | 100.00 | – | 85.27 | – | – |
+| `dut_bank`（prepare_bank） | 90.17 | 94.64 | 95.73 | 90.99 | 70.00 | 99.47 |
+| `dut_array`（dsp_mac_array） | 84.46 | 93.44 | 76.25 | 90.32 | – | 77.82 |
+| `dut_issue`（sparse_issue） | 72.55 | 90.00 | 65.91 | 46.85 | 80.00 | 80.00 |
+| `dut_join`（operand_join） | 70.12 | 82.50 | 72.73 | 53.26 | – | 72.00 |
+| `dut_reader`（result_reader） | 69.29 | 94.12 | 74.19 | 23.15 | – | 85.71 |
+| `dut_store`（operand_store） | 63.14 | 89.58 | 75.00 | 6.51 | – | 81.48 |
+| `dut_front`（bsc_frontend） | 54.96 | 91.86 | 43.22 | 18.45 | 60.00 | 61.24 |
+| `dut_ctl`（job_controller） | 48.89 | 77.24 | 59.83 | 1.88 | 46.15 | 59.38 |
+
+`dut_front` 的数值明显低于整机下的 87.66，原因是整机有 store 侧真实响应驱动 `act_rsp`，而单元里
+`v2_bsc_frontend_test` 用简化激励，`act_rsp_payload` 的大多数数据位不翻转。`dut_ctl`/`dut_store`/
+`dut_reader` 的 TOGGLE 极低同理：`status_payload`(280b)、`qtable`(16Kb)、`sum_tile`(64Kb) 这类宽总线
+要求每一位双向翻转，单元激励不可能覆盖。
+
+### 9.2 功能覆盖率（SV covergroup）
+
+| 层 | covergroup | SCORE |
+| --- | --- | --- |
+| 整机 | `jobs` / `completions` / `outputs` | 91.96 / 100.00 / 100.00（合计 97.32） |
+| 单元 | `v2_quant_scoreboard::quant_cov` | 100.00 |
+
+整机未覆盖 bin：`jobs.channels` 的 `n_count=15/16/255`、`jobs.depth` 的中间区间（2–14、18–766）。
+`jobs` 的 cross `numerical_modes` 40/40 全覆盖。
+
+### 9.3 产物位置
+
+| 路径 | 内容 |
+| --- | --- |
+| `sim_v2/out/regress_units_fixed/regression.json` | 逐模块回归汇总（33 passed） |
+| `sim_v2/out/regress_system_3seed/regression.json` | 整机回归汇总（22 passed） |
+| `sim_v2/out/cov_system/urgReport/` | 整机覆盖率报告 |
+| `sim_v2/out/cov_units/urgReport/` | 单元合并覆盖率报告（按 `-tests` 列表可取单模块） |
+| `sim_v2/out/VERIFY_REPORT_20261027.md` | 包含覆盖率与工具限制的完整记录 |

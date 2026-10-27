@@ -35,7 +35,7 @@ python3 sim_v2/scripts/lint_sv.py --target units --uvm-home /path/to/uvm --p 2 -
 
 量化器环境保持旧验证环境的 transaction→driver/monitor→scoreboard 组织方式，代码重新实现，不复制旧版本带专有声明的源码。其 scoreboard 只接受 monitor 观察到的 `valid && ready && !rst`；先核对输出再入队同周期输入，禁止零周期穿透被误认为正确。参考 RNE 使用绝对值除法、余数和偶数判定，与 RTL 的算术右移/guard/sticky 路径独立。
 
-其他模块通过 `v2_unit_base` 复用 UVM 配置、复位、超时、断言、最终非空验证门控；模块自身保留清晰的事务和参考模型，便于后续扩充序列。实现骨架尚不能运行数值功能；这些测试在骨架上应失败，不是预期跳过。
+其他模块通过 `v2_unit_base` 复用 UVM 配置、复位、超时、断言、最终非空验证门控；模块自身保留清晰的事务和参考模型，便于后续扩充序列。当前 11 个单元在 `10ae72a` 上全部通过（33 次运行，seed 1/7/42）；测试仍保留非空检查门控，骨架或空转不会产生 PASS。
 
 ## 已发现的 spec / RTL 接口差异
 
@@ -43,11 +43,11 @@ python3 sim_v2/scripts/lint_sv.py --target units --uvm-home /path/to/uvm --p 2 -
 
 | 差异 | 影响 | 框架处理 |
 | --- | --- | --- |
-| `job_controller` 有 27bit `tile_issued` payload，没有 event valid | 无法区分非最终 tile 的事件与空闲；skipped 计数和完成合同缺少观测/驱动信息 | 错误命令和 START/RUN/reset 可独立测试；success completion 单独显式失败门控 |
-| `bsc_frontend.lookup_bank` 曾被骨架正文反向驱动（端口本已声明 input） | issue 无法通过正式端口选择 ACTIVE bank；顶层方向合同不成立 | 已按 spec 消费该输入；测试在 bank ACTIVE 期间驱动 `lookup_bank/lookup_k` 并逐 K 对拍转发结果 |
-| `result_reader.reader_empty` 只是内部 wire，没有输出端口 | spec 中公开完成电平无法在黑盒接口检查 | 校验 qin 数量/数据/尾项/无多余 valid；不通过层次引用伪造接口覆盖 |
-| `dsp_mac_array` 的 `m_bg`/`m_sign` slice 高位各少 1bit | 写满实现后会漏最高 token 的 bit | 独立 packet/layout/sum oracle 按 spec 正确位序，不能迎合 DUT 错误 |
+| `job_controller` 曾只有 27bit `tile_issued` payload、无 event valid | 无法区分非最终 tile 的事件与空闲 | **已关闭**：RTL 现为 `tile_issued_valid` + `tile_issued_payload`；`v2_job_controller_completion_test` 仍是测试侧显式门控，可改写为真实用例 |
+| `bsc_frontend.lookup_bank` 曾被骨架正文反向驱动（端口本已声明 input） | issue 无法通过正式端口选择 ACTIVE bank | **已关闭**：已按 spec 消费该输入；测试在 bank ACTIVE 期间驱动 `lookup_bank/lookup_k` 并逐 K 对拍转发结果 |
+| `result_reader.reader_empty` 曾只是内部 wire | spec 中公开完成电平无法在黑盒接口检查 | **已关闭**：现为输出端口，测试可直接验收 |
+| `dsp_mac_array` 的 `m_bg`/`m_sign` slice 曾高位各少 1bit | 会漏最高 token 的 bit | **已关闭**：现为 `mac_payload[45 +: 2*P]` 等正确跨度，1,673,983 项检查通过 |
 | `bsc_prepare_bank.release` 与语言关键字冲突 | 不同 HDL 前端无法编译 | 端口已改名 `release_i`；RTL、tb 绑定与 spec M04 同步，named-port 直接绑定无需转义 |
-| 多处 RTL TODO 用 `{meta, data...}` 注释，与 spec LSB-first 表述相反 | 后续实现易反转复合 payload | 所有参考与激励统一依 spec 02 从 LSB 排字段，actual DUT 错误会比较失败 |
+| `context` 为 SV 保留字 | RTL 与 tb 端口名需一致 | RTL 用 `context_o`/`context_i`、`tile_issued_valid`+`tile_issued_payload`；`tb_units.sv` 已按实际端口名绑定（RTL_GAPS G07） |
 
-未在单元测试中擅自补齐上述功能接口。RTL 整体功能修复后，应运行单位回归和 system 回归，并扩充 coverage closure。当前静态 elaboration 通过只证明当前测试与实际端口可编译连接。
+上表全部差异已关闭。`regress.py --suite units --seeds 1 7 42` 现为 33/33 通过，整机 `--suite system --seeds 1 7 42` 为 22/22 通过；覆盖率与工具限制见 [VALIDATION §9](../docs/VALIDATION.md)。

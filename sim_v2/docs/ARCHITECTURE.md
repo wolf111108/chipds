@@ -50,7 +50,7 @@ M01 的完成事件缺口、M03 lookup 方向和 M10 reader_empty 缺口使当�
 
 ## 五、编译边界
 
-`tb/rtl_v2_compile.sv` 在 Verilog-2005 关键词域包含 `.v` 文件，避免 `context` 被 SystemVerilog 当关键字；外部 SV named-port 绑定使用 escaped identifier。`bsc_prepare_bank` 的释放事件端口已改名为 `release_i`，不再与 Verilog 关键字冲突，named-port 绑定无需转义。
+`tb/rtl_v2_compile.sv` 在 Verilog-2005 关键词域包含 `.v` 文件，使 `context` 等 SystemVerilog 关键字可作为 Verilog-2001 标识符使用。生产 RTL 现已避免与该关键字冲突：`job_controller` 输出 `context_o`，其余模块接收 `context_i`，`tile_issued` 事件展开为 `tile_issued_valid`/`tile_issued_payload`；`bsc_prepare_bank` 的释放事件端口为 `release_i`。因此单元 tb 的 named-port 绑定直接使用这些实际名称，不再需要 escaped identifier。映射关系见 `docs/spec_v2/03_MODULES.md` M03 表头与 `rtl_v2/IMPLEMENTATION_NOTES.md`。
 
 每份 filelist 明确列出四个 DSP 文件，旧 `rtl/filelist.f` 不参与，以免重复定义。P/C 测试 profile 在 include config 后局部覆写，默认 P8/C256；所有包布局继续从宏推导，禁止直接复制默认宽度到可变 P/C 的内部通道。
 
