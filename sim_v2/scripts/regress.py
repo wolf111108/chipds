@@ -33,6 +33,7 @@ def main():
     jobs = []
     if args.suite in ('portable', 'all'):
         jobs += [('models', ['models']), ('dsp', ['dsp'])]
+        jobs += [(f'bram_{seed}', ['bram', '--seed', str(seed), '--check-checker']) for seed in args.seeds]
         jobs += [(f'core_{seed}', ['core', '--seed', str(seed), '--check-checker']) for seed in args.seeds]
         jobs += [(f'quant_{seed}', ['quant', '--seed', str(seed), '--check-checker']) for seed in args.seeds]
     if args.suite in ('units', 'all'):
@@ -71,4 +72,5 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
+
 

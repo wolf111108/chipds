@@ -111,3 +111,8 @@ M01 完整成功结束链由 `v2_job_controller_completion_test` 验证，已加
 
 本目录不包含外部 UVM 库或商业工具安装包。静态验证固定使用 Accellera UVM 2020.3.1（`78c06547a2a0a29b3dc9dcafae62b75b2ff61544`）和 pyslang 12.1.0；下载源与边界见验证记录。
 
+
+
+## BRAM行为回归
+
+`python sim_v2/run.py bram --p 8 --c 256 --seed 42 --check-checker` 执行wrapper与operand_store公开接口测试，无需UVM或Vivado。支持 `--rtl-sim iverilog/verilator`；portable批量回归已纳入bram。真实BMG对照入口为 `scripts/vivado/sim_bram.tcl`。配置与边界见 [BRAM_BACKEND](../rtl_v2/BRAM_BACKEND.md)。

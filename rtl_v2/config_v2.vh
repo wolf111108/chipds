@@ -39,6 +39,11 @@
 `define V2_USE_DSP48E1   0   // 0=portable DSP RTL / 1=vendor primitive
 `endif
 
+// Independent memory backend: portable model/inference or generated BMG IP.
+`ifndef V2_USE_BRAM_IP
+`define V2_USE_BRAM_IP 0
+`endif
+
 // ---- 派生常量（由 profile 计算，勿手改） ----------------------------
 `define V2_G_MAX      (`V2_ACT_MAX_BITS / 2)                 // 6
 `define V2_PT         (`V2_P * `V2_T)                        // tile 内 lane 数
@@ -61,3 +66,4 @@
 `define V2_LOAD_RSP_W (2 + 16 + 8)                           // 26
 
 `endif // CONFIG_V2_VH
+

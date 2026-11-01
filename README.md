@@ -13,6 +13,7 @@
 
 ## 文档
 
+- [BRAM后端与IP替换](docs/rtl_v2/BRAM_BACKEND.md)；[BRAM验证记录](docs/verification/BRAM_VALIDATION.md)。
 - [文档导航](docs/INDEX.md)：规范、实现、验证和历史资料的唯一索引。
 - [功能与接口合同](docs/spec_v2/INDEX.md)；[RTL设计手册](docs/RTL_Design_Manual_v1.1.md)。
 - [96条规则逐项对照](docs/review/RTL_STYLE_AUDIT.md)；[本轮重构结果](docs/review/REFACTOR_SUMMARY.md)。
@@ -30,6 +31,7 @@ python sim_v2/run.py models
 python sim_v2/run.py core --p 2 --c 16 --seed 1 --check-checker
 python sim_v2/run.py quant --seed 1 --check-checker
 python sim_v2/run.py dsp
+python sim_v2/run.py bram --p 8 --c 256 --seed 42 --check-checker
 ```
 
 有UVM源和支持的模拟器时：
@@ -63,3 +65,4 @@ vivado -mode batch -source scripts/vivado/implement_rtl_v2.tcl
 | `syn/`、`PR/`、`PT_Power_sim/`、`Multiplier_area_analysis/` | 原ASIC流程与历史报告，非v2当前测量结果 |
 
 旧流程的依赖、许可证及复现限制见 [历史项目概览](docs/legacy/PROJECT_OVERVIEW.md)。
+

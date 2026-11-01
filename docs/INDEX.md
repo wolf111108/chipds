@@ -18,3 +18,9 @@
 | DSP packing数值与器件依赖 | [DSP说明](DSP_PACKING_CN.md) |
 
 文档移动保留正文与链接；源码目录只保存实现、测试、配置和构建文件。新结果写入当前验证记录，旧结果按原版本保留在history。
+
+
+## BRAM后端
+
+- [同步BRAM封装、bank映射与BMG切换](rtl_v2/BRAM_BACKEND.md)
+- [本轮行为级验证证据](verification/BRAM_VALIDATION.md)

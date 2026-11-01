@@ -1,4 +1,8 @@
-# v2 当前验证记录（2026-10-27）
+# v2 验证记录
+
+2026-11-01同步BRAM后端增量的最新证据见 [BRAM_VALIDATION](BRAM_VALIDATION.md)。以下保留2026-10-27基线结果，不作为修改后源码的重新验收。
+
+## 2026-10-27基线
 
 审查基线为 `6a2c3fdfd6d10cb9cafbb1f54096964df181d968`，合同修订为 spec v1.1，外部命令版本仍为1。本页对应同一提交中的源码，不复用历史VCS覆盖率作为当前结果。
 
@@ -70,3 +74,4 @@ python sim_v2/scripts/regress.py --suite system --sim verilator --uvm-home /path
 Vivado综合、UNISIM后端、RAM推断、器件资源、布局布线、latch/组合环目标报告、STA与时序例外验收均未运行，保持OPEN。`scripts/vivado/implement_rtl_v2.tcl`提供100MHz/10ns参考约束及报告入口，脚本存在不代表达到频率。对应16条OPEN和1条受控例外逐项见 [审查矩阵](../review/RTL_STYLE_AUDIT.md)。
 
 旧环境/旧提交的VCS与覆盖率记录已移到 [history](history/VALIDATION_20261027_BASELINE.md)。
+

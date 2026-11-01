@@ -82,11 +82,11 @@ def check_profile(name: str, show_diagnostics: bool, synthesis: bool = False) ->
         inherited = False
         if warning == "case-default" and filename == "rtl_v2/memory/operand_store.v":
             lines = (ROOT / filename).read_text().splitlines()
-            region_case = lines[line-1].strip() == "case (load_region)"
+            region_case = lines[line-1].strip() == "case (region)"
             block = "\n".join(lines[line-1:]).split("endcase", 1)[0]
             import re
             labels = re.findall(r"2'd([0-3]):", block)
-            declared_two_bits = "wire [1:0]   load_region" in "\n".join(lines)
+            declared_two_bits = "input [1:0] region;" in "\n".join(lines)
             inherited = region_case and declared_two_bits and sorted(labels) == ["0", "1", "2", "3"]
         if diagnostic.isError():
             errors += 1
@@ -125,3 +125,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

@@ -5,7 +5,7 @@
 | 目录 | 模块/责任 |
 | --- | --- |
 | rtl_v2/control | job_controller：校验、静态context、start、排空/状态统计 |
-| rtl_v2/memory | operand_store：128bit图像写入、ACT2/W4响应预留 |
+| rtl_v2/memory | operand_store：128bit同步BRAM分bank、可替换BMG后端、ACT2/W4响应预留 |
 | rtl_v2/bsc | frontend、两个prepare bank、zero_mask、addr_compact、sparse_issue |
 | rtl_v2/compute | operand_join四槽、dsp_mac_array及影子退休流水 |
 | rtl_v2/output | 单lane reader与3级弹性PoT量化 |
@@ -22,3 +22,6 @@ python sim_v2/run.py core --p 2 --c 16 --seed 1 --check-checker
 完整FPGA入口为`scripts/vivado/implement_rtl_v2.tcl`；行为RAM的资源映射和组合输出时序还须查看实际综合/实现报告。详见 [边界时序](../spec_v2/08_RTL_CONFORMANCE.md)。
 
 [实现取舍记录](IMPLEMENTATION_NOTES.md)保留历次修改的原理；[系统外壳计划](WRAPPERS.md)单列板级CDC/DDR/旧接口适配，不混入已实现核心范围。
+
+
+同步BRAM接口、bank映射、行为测试和BMG切换见 [BRAM_BACKEND](BRAM_BACKEND.md)。

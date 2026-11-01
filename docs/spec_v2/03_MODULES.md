@@ -56,7 +56,7 @@ context锁到status fire，CHECK非法时不发start。pending计数只在start�
 
 baseline读延迟2拍，但端口是弹性请求/响应，必须为不可停的RAM响应预留槽。请求tag保存在读流水中，不从当前地址总线反推。读端口独立仲裁，不允许ACT背压破坏WEIGHT数据。单job执行时无读写冲突。RAM内容不用rst清零，只清请求/响应控制。
 
-实现可分成`act_store`（bitplane/sign）、`weight_store`、`quant_param_store`和两个response FIFO。参考旧`sram_combo_*`的职责与初始化代码的数据组织；核心仿真采用行为RAM，FPGA后端单独封装BRAM，不依赖旧工艺宏。
+实现可分成`act_store`（bitplane/sign）、`weight_store`、`quant_param_store`和两个response FIFO。参考旧`sram_combo_*`的职责与初始化代码的数据组织；核心通过 `bram_sdp_128` 的同步读接口访问ACT/WEIGHT，默认行为模型、可切换BMG后端；QPARAM保留静态寄存器表。不依赖旧工艺宏。详见 [BRAM后端](../rtl_v2/BRAM_BACKEND.md)，读响应周期和外部存储布局不变。
 
 ## M03 `bsc_frontend`
 
@@ -182,3 +182,4 @@ normalized BG与masked_sign在token或K无效时都为0。skip_enable=0仅改变
 | `rtl_v2/` | bsc_accel_v2、只放新profile参数的include文件 |
 
 避免修改旧全局config1.v来间接改变新项目；新filelist显式列出复用DSP源文件和新模块，防止重复定义。命名约定：FSM采用`<fsm>_cs/<fsm>_ns`；其他`*_q`寄存器，`*_d`下一值，`*_fire`接受事件，`*_mask`有效为1，`*_count`可表示容量本身；输入端口若与语言关键字冲突（如`release`）加`_i`后缀（`release_i`），避免escaped identifier。
+

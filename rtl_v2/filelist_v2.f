@@ -12,6 +12,9 @@ rtl_v2/bsc_accel_v2.v
 rtl_v2/control/job_controller.v
 
 # ---- memory ---------------------------------------------------------
+rtl_v2/memory/bram_sdp_128_model.v
+rtl_v2/memory/bram_sdp_128_ip.v
+rtl_v2/memory/bram_sdp_128.v
 rtl_v2/memory/operand_store.v
 
 # ---- bsc 前端 -------------------------------------------------------
@@ -34,3 +37,4 @@ rtl/dsp/dsp48e1_mul_model.sv
 rtl/dsp/dsp48e1_mul.sv
 rtl/dsp/bg_dsp_pack_2x2.sv
 rtl/dsp/bg_dsp_mac_2x2.sv
+

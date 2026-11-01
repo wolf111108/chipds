@@ -140,10 +140,10 @@ def uvm_commands(args, out):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['list', 'models', 'quant', 'lint', 'uvm', 'dsp', 'core'])
+    parser.add_argument('action', choices=['list', 'models', 'quant', 'lint', 'uvm', 'dsp', 'core', 'bram'])
     parser.add_argument('--sim', choices=['vcs', 'xrun', 'questa', 'verilator'], default='vcs')
     parser.add_argument('--rtl-sim', choices=['iverilog', 'verilator'], default='iverilog',
-                        help='portable quant/core/DSP backend; UVM uses --sim')
+                        help='portable quant/core/DSP/BRAM backend; UVM uses --sim')
     parser.add_argument('--target', choices=['system', 'units', 'all'], default='units')
     parser.add_argument('--test')
     parser.add_argument('--seed', type=int, default=1)
@@ -156,7 +156,7 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--plusarg', action='append', default=[])
     parser.add_argument('--dry-run', action='store_true')
-    parser.add_argument('--check-checker', action='store_true', help='quant/core: inject a wrong oracle value; require detection')
+    parser.add_argument('--check-checker', action='store_true', help='quant/core/bram: inject a wrong oracle value; require detection')
     args = parser.parse_args()
     if args.p not in (2, 4, 8) or not (16 <= args.c <= 256 and args.c % 16 == 0):
         parser.error('profile requires P=2/4/8, C=16..256 multiple of 16')
@@ -174,7 +174,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     receipt = {'action': args.action, 'seed': args.seed, 'profile': {'P': args.p, 'C': args.c},
                'timestamp_utc': now, 'status': 'planned' if args.dry_run else 'running',
-               'commands': [], 'logs': [], 'test': args.test, 'simulation': args.action in ('quant', 'uvm', 'dsp', 'core')}
+               'commands': [], 'logs': [], 'test': args.test, 'simulation': args.action in ('quant', 'uvm', 'dsp', 'core', 'bram')}
     receipt['git_commit'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     receipt['source_dirty'] = bool(subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True).strip())
     status = 0
@@ -228,6 +228,37 @@ def main():
                         rf'^PASS backend={backend} cycles=[1-9]\d* packed_checks=[1-9]\d* commits=[1-9]\d* dense_jobs=32$',
                         output, re.MULTILINE) for backend in backends)
                     status = int(not (math_pass and rtl_pass))
+        elif args.action == 'bram':
+            receipt['bram_backend'] = 'behavioral'
+            receipt['subtests'] = []
+            cases = [(f'primitive_{depth}', 'tb_bram_sdp_128',
+                      [f'-DTB_BRAM_DEPTH={depth}'], 'SIM_V2_BRAM_PASS', 'BRAM_MISMATCH')
+                     for depth in (1, 17, 768)]
+            cases.append(('store', 'tb_operand_store_bram', [],
+                          'SIM_V2_STORE_BRAM_PASS', 'STORE_MISMATCH'))
+            for name, top, extra_defines, marker, mismatch in cases:
+                build_dir = out / name
+                build_dir.mkdir(exist_ok=True)
+                commands = portable_commands(args, build_dir, top,
+                    ['-f', 'rtl_v2/filelist_v2.f', f'sim_v2/tb/{top}.sv'],
+                    ['-Irtl_v2'], [f'-DV2_P={args.p}', f'-DV2_C={args.c}', *extra_defines], None)
+                for index, command in enumerate(commands):
+                    receipt['commands'].append(command)
+                    status, output = run_step(command, out / f'{name}_{index}.log', args.timeout, args.dry_run)
+                    if status: break
+                if not args.dry_run and not status:
+                    status = int(marker not in output)
+                result = {'name': name, 'status': 'planned' if args.dry_run else ('failed' if status else 'passed')}
+                if not args.dry_run and not status:
+                    result['pass_line'] = next(line for line in output.splitlines() if marker in line)
+                receipt['subtests'].append(result)
+                if args.check_checker and not args.dry_run and not status:
+                    command = commands[1] + ['+FAULT_EXPECTED=1']
+                    receipt['commands'].append(command)
+                    fault_code, fault_log = run_step(command, out / f'{name}_negative.log', args.timeout)
+                    result['checker_detected_corruption'] = bool(fault_code != 0 and mismatch in fault_log)
+                    status = int(not result['checker_detected_corruption'])
+                if status: break
         elif args.action == 'core':
             from sim_v2.scripts.gen_system_vectors import generate
             vectors = out / 'system_vectors.mem'
@@ -296,7 +327,7 @@ def main():
         receipt['logs'] = [str(p.relative_to(out)) for p in sorted(out.glob('*.log'))]
         receipt['command_plan_sha256'] = hashlib.sha256(json.dumps(receipt['commands'], sort_keys=True).encode()).hexdigest()
         source_hashes = {}
-        for directory in ('sim_v2', 'rtl_v2', 'rtl/dsp', 'tests/dsp', 'docs/spec_v2'):
+        for directory in ('sim_v2', 'rtl_v2', 'rtl/dsp', 'tests/dsp', 'docs/spec_v2', 'scripts'):
             for path in sorted((ROOT / directory).rglob('*')):
                 relative = path.relative_to(ROOT)
                 if path.is_file() and not any(part in ('out', '__pycache__', 'work') for part in relative.parts):
@@ -310,4 +341,5 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
+
 
