@@ -1,0 +1,95 @@
+name: Import verified VC709 delivery (one shot)
+on:
+  push:
+    branches: [docs/bsc-dsp-v2-spec]
+    paths: ['.github/workflows/vc709-import-delivery.yml']
+permissions:
+  contents: write
+concurrency:
+  group: vc709-import-verified-delivery
+  cancel-in-progress: false
+jobs:
+  import:
+    if: github.repository == 'wolf111108/chipds'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - name: Check exact parent and unchanged remote branch
+        env:
+          EXPECTED_PARENT: '2956a1683b52a9d189afbd53df4c6b78ff20393b'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$EXPECTED_PARENT"
+          test "$(git ls-remote origin refs/heads/docs/bsc-dsp-v2-spec | cut -f1)" = "$GITHUB_SHA"
+      - name: Retrieve and authenticate encrypted delivery
+        env:
+          DELIVERY_URL: 'https://sdmntprwestus2.oaiusercontent.com/files/00000000-ffec-81f8-b5d3-499cf2c391c2/raw?se=2026-11-02T12%3A11%3A19Z&sp=r&sv=2026-02-06&sr=b&scid=852323bd-3f77-5a5f-9323-70695d3f1afe&skoid=b9a47e8b-72a2-4ed3-8028-a2a98c1a6142&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-11-01T23%3A06%3A04Z&ske=2026-11-02T23%3A06%3A04Z&sks=b&skv=2026-02-06&sig=bwT%2B3%2BQC7xZ1/H5MfTIXM6%2BvnbaNmblZNvB8dPe9Bsk%3D'
+          DELIVERY_KEY: '6b3f9173e3dedd06d95afa84afbd6bd3a738528f7a04d01a6ed0dbf4371812b6'
+          DELIVERY_IV: 'dde6075862436d34c726898094d9b5e1'
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$DELIVERY_URL"
+          echo "::add-mask::$DELIVERY_KEY"
+          curl --fail --silent --show-error --location --max-time 90 --retry 2 "$DELIVERY_URL" -o "$RUNNER_TEMP/vc709.enc"
+          echo "b33e24dae3bdaa5b8316e5de3a9fbaba156c57b765345fb330ac6fbdc98289a1  $RUNNER_TEMP/vc709.enc" | sha256sum -c -
+          openssl enc -d -aes-256-cbc -K "$DELIVERY_KEY" -iv "$DELIVERY_IV" -in "$RUNNER_TEMP/vc709.enc" -out "$RUNNER_TEMP/vc709.json.xz"
+          echo "85e0caeb7e4efc221e87453975864df3e1958ade3ea9f486ece2ee8759d93177  $RUNNER_TEMP/vc709.json.xz" | sha256sum -c -
+      - name: Apply patch and validate all delivered files
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, lzma, os, pathlib, subprocess
+          temp = pathlib.Path(os.environ['RUNNER_TEMP'])
+          payload = json.loads(lzma.decompress((temp / 'vc709.json.xz').read_bytes()))
+          patch = payload['patch'].encode('utf-8')
+          assert hashlib.sha256(patch).hexdigest() == '386b6f0fec7b5b5bd8bac759ef01857bdfab85b01a0e469c40460890ccdfaaed'
+          paths = payload['paths']
+          assert len(paths) == len(set(paths)) == 117
+          for name in paths:
+              p = pathlib.PurePosixPath(name)
+              assert not p.is_absolute() and '..' not in p.parts and '.git' not in p.parts
+              assert not name.startswith('.github/'), name
+          patch_file = temp / 'vc709.patch'
+          patch_file.write_bytes(patch)
+          subprocess.run(['git', 'apply', '--check', str(patch_file)], check=True)
+          subprocess.run(['git', 'apply', str(patch_file)], check=True)
+          pathlib.Path('DELIVERY_MANIFEST.json').write_text(payload['manifest'], encoding='utf-8')
+          subprocess.run(['python3', 'verify_delivery.py'], check=True)
+          subprocess.run(['git', 'diff', '--check'], check=True)
+          paths.append('DELIVERY_MANIFEST.json')
+          subprocess.run(['git', 'add', '-f', '--', *paths], check=True)
+          staged = subprocess.check_output(['git','diff','--cached','--name-only','-z']).decode().strip('\0').split('\0')
+          assert sorted(staged) == sorted(paths), (len(staged), len(paths))
+          subprocess.run(['git', 'diff', '--cached', '--check'], check=True)
+          receipt = {'baseline': '2956a1683b52a9d189afbd53df4c6b78ff20393b', 'source_file_count': 118, 'verified_delivery_files': 368, 'patch_sha256': hashlib.sha256(patch).hexdigest(), 'functional_regression': 'preserved delivery evidence; not re-executed by importer', 'uvm_vivado_hardware': 'not executed by importer'}
+          (temp / 'vc709-publish-receipt.json').write_text(json.dumps(receipt, indent=2)+'\n')
+          PY
+      - name: Commit and fast-forward push original branch
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'feat(vc709): integrate instruction-driven NPU and reproducible UART DDR regressions'
+          git push origin HEAD:refs/heads/docs/bsc-dsp-v2-spec
+          test "$(git ls-remote origin refs/heads/docs/bsc-dsp-v2-spec | cut -f1)" = "$(git rev-parse HEAD)"
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          p = pathlib.Path(os.environ['RUNNER_TEMP']) / 'vc709-publish-receipt.json'
+          r = json.loads(p.read_text())
+          r['remote_commit'] = subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip()
+          r['remote_verified'] = True
+          p.write_text(json.dumps(r, indent=2)+'\n')
+          print(json.dumps(r, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vc709-publish-receipt
+          path: ${{ runner.temp }}/vc709-publish-receipt.json
+          retention-days: 7
+      - name: Remove temporary runner transport files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/vc709.enc" "$RUNNER_TEMP/vc709.json.xz" "$RUNNER_TEMP/vc709.patch"
