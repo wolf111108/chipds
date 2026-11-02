@@ -1,0 +1,45 @@
+name: VC709 bring-up
+on:
+  push:
+    branches: [docs/bsc-dsp-v2-spec]
+    paths:
+      - 'rtl_npu/**'
+      - 'boards/vc709/**'
+      - 'host/vc709/**'
+      - 'sim_npu/**'
+      - 'scripts/vivado/*vc709*'
+      - '.github/workflows/vc709-bringup.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install simulator
+        run: sudo apt-get update -qq && sudo apt-get install -y iverilog
+      - name: Run portable regression
+        run: |
+          if test -f sim_npu/run.py; then
+            python3 sim_npu/run.py
+          else
+            echo 'Bootstrap only: NPU regression not yet installed'
+          fi
+      - name: Assemble reproducible source snapshot
+        if: always()
+        run: |
+          mkdir -p build/vc709-artifact/toolchain
+          git archive HEAD rtl_v2 rtl/dsp sim_v2 scripts docs README.md > build/vc709-artifact/base.tar
+          for path in rtl_npu boards/vc709 host/vc709 sim_npu; do
+            if test -d "$path"; then cp -r --parents "$path" build/vc709-artifact/; fi
+          done
+          (cd build/vc709-artifact/toolchain && apt-get download iverilog)
+          git rev-parse HEAD > build/vc709-artifact/COMMIT
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vc709-source-and-results
+          path: build/vc709-artifact/
+          retention-days: 7
