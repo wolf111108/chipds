@@ -1,5 +1,18 @@
 # chipds — BSC + DSP packing + PoT
 
+## VC709 重建交付：UART + 指令 BRAM + GEMM / Softmax
+
+新增真实 RTL、独立 Python 参考模型、UART/AXI 行为仿真、板级 UVM 和上位机串口客户端。源码与使用入口见 [第一版上板验证平台](docs/board_v1/README.md)；实际结果与未验收边界见 [验证记录](docs/board_v1/VERIFICATION.md)。
+
+```sh
+python sim_board/run.py --suite smoke --check-checker
+python sim_board/run.py --suite full --physical --check-checker
+```
+
+Python 3.10+、Icarus 12+；默认 P2/C16。这里的功能仿真通过不等同于 UVM/Vivado/实际板卡验收。真实 IP 与板级工程步骤独立记录。
+
+---
+
 当前开发分支：`docs/bsc-dsp-v2-spec`。v2 使用双 BSC bank、共享 K 精确稀疏跳过、2×2 DSP packing、ACC32 累加和三级 PoT/RNE 量化流水线。一个 job 完成一个输出 tile 的完整 K 归约；较大 M/N 由主机分块。
 
 | 合同 | 当前范围 |

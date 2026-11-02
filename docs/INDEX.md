@@ -24,3 +24,11 @@
 
 - [同步BRAM封装、bank映射与BMG切换](rtl_v2/BRAM_BACKEND.md)
 - [本轮行为级验证证据](verification/BRAM_VALIDATION.md)
+
+## VC709 第一版测试平台
+
+- [运行入口与交付范围](board_v1/README.md)
+- [NPU架构与数值合同](board_v1/ARCHITECTURE.md)
+- [UART、指令集与地址协议](board_v1/PROTOCOL.md)
+- [功能验证证据与未完成验收](board_v1/VERIFICATION.md)
+- [本地IP/板级工程生成](board_v1/BOARD_BUILD.md)
