@@ -20,11 +20,12 @@ jobs:
           fetch-depth: 2
       - name: Check exact parent and unchanged remote branch
         env:
-          EXPECTED_PARENT: '2956a1683b52a9d189afbd53df4c6b78ff20393b'
+          EXPECTED_PARENT: '98f4e336f51b3edadab89dde4c15f3159b65aaa9'
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD^)" = "$EXPECTED_PARENT"
           test "$(git ls-remote origin refs/heads/docs/bsc-dsp-v2-spec | cut -f1)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:.gitignore)" = '31b0140dd2a1e8aabfb76bfb5abd0e7e3260e766'
       - name: Retrieve and authenticate encrypted delivery
         env:
           DELIVERY_URL: 'https://sdmntprwestus2.oaiusercontent.com/files/00000000-ffec-81f8-b5d3-499cf2c391c2/raw?se=2026-11-02T12%3A11%3A19Z&sp=r&sv=2026-02-06&sr=b&scid=852323bd-3f77-5a5f-9323-70695d3f1afe&skoid=b9a47e8b-72a2-4ed3-8028-a2a98c1a6142&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-11-01T23%3A06%3A04Z&ske=2026-11-02T23%3A06%3A04Z&sks=b&skv=2026-02-06&sig=bwT%2B3%2BQC7xZ1/H5MfTIXM6%2BvnbaNmblZNvB8dPe9Bsk%3D'
@@ -38,7 +39,7 @@ jobs:
           echo "b33e24dae3bdaa5b8316e5de3a9fbaba156c57b765345fb330ac6fbdc98289a1  $RUNNER_TEMP/vc709.enc" | sha256sum -c -
           openssl enc -d -aes-256-cbc -K "$DELIVERY_KEY" -iv "$DELIVERY_IV" -in "$RUNNER_TEMP/vc709.enc" -out "$RUNNER_TEMP/vc709.json.xz"
           echo "85e0caeb7e4efc221e87453975864df3e1958ade3ea9f486ece2ee8759d93177  $RUNNER_TEMP/vc709.json.xz" | sha256sum -c -
-      - name: Apply patch and validate all delivered files
+      - name: Apply patch preserving original repository ignore rules
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -53,11 +54,23 @@ jobs:
               p = pathlib.PurePosixPath(name)
               assert not p.is_absolute() and '..' not in p.parts and '.git' not in p.parts
               assert not name.startswith('.github/'), name
+          original_ignore = pathlib.Path('.gitignore').read_bytes()
+          manifest = json.loads(payload['manifest'])
+          delivered_ignore = b'__pycache__/\n*.pyc\n*.vvp\n*.vcd\n*.fsdb\nbuild/\nboard_result.json\n'
+          assert hashlib.sha256(delivered_ignore).hexdigest() == manifest['files']['.gitignore']
           patch_file = temp / 'vc709.patch'
           patch_file.write_bytes(patch)
-          subprocess.run(['git', 'apply', '--check', str(patch_file)], check=True)
-          subprocess.run(['git', 'apply', str(patch_file)], check=True)
-          pathlib.Path('DELIVERY_MANIFEST.json').write_text(payload['manifest'], encoding='utf-8')
+          subprocess.run(['git', 'apply', '--check', '--exclude=.gitignore', str(patch_file)], check=True)
+          subprocess.run(['git', 'apply', '--exclude=.gitignore', str(patch_file)], check=True)
+          for name, expected in manifest['files'].items():
+              if name != '.gitignore':
+                  p = pathlib.Path(name)
+                  assert p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == expected, name
+          merged_ignore = original_ignore.rstrip(b'\n') + b'\n\n# VC709 reconstructed board test artifacts\n' + delivered_ignore
+          pathlib.Path('.gitignore').write_bytes(merged_ignore)
+          manifest['publication_adjustments'] = {'.gitignore': {'reason': 'Preserve existing repository ignore rules omitted from the original source snapshot; append board test patterns. No RTL or test bytes changed.', 'delivery_sha256': manifest['files']['.gitignore'], 'preserved_original_sha256': hashlib.sha256(original_ignore).hexdigest()}}
+          manifest['files']['.gitignore'] = hashlib.sha256(merged_ignore).hexdigest()
+          pathlib.Path('DELIVERY_MANIFEST.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')
           subprocess.run(['python3', 'verify_delivery.py'], check=True)
           subprocess.run(['git', 'diff', '--check'], check=True)
           paths.append('DELIVERY_MANIFEST.json')
@@ -65,7 +78,7 @@ jobs:
           staged = subprocess.check_output(['git','diff','--cached','--name-only','-z']).decode().strip('\0').split('\0')
           assert sorted(staged) == sorted(paths), (len(staged), len(paths))
           subprocess.run(['git', 'diff', '--cached', '--check'], check=True)
-          receipt = {'baseline': '2956a1683b52a9d189afbd53df4c6b78ff20393b', 'source_file_count': 118, 'verified_delivery_files': 368, 'patch_sha256': hashlib.sha256(patch).hexdigest(), 'functional_regression': 'preserved delivery evidence; not re-executed by importer', 'uvm_vivado_hardware': 'not executed by importer'}
+          receipt = {'baseline': '2956a1683b52a9d189afbd53df4c6b78ff20393b', 'source_file_count': 118, 'verified_delivery_files': 368, 'patch_sha256': hashlib.sha256(patch).hexdigest(), 'publication_adjustments': manifest['publication_adjustments'], 'functional_regression': 'preserved delivery evidence; not re-executed by importer', 'uvm_vivado_hardware': 'not executed by importer'}
           (temp / 'vc709-publish-receipt.json').write_text(json.dumps(receipt, indent=2)+'\n')
           PY
       - name: Commit and fast-forward push original branch
