@@ -14,18 +14,18 @@ if {![string is double -strict $period] || $period <= 1.0 || $stage ni {synth ro
     error "Use a clock period >1 ns and stage synth or route"
 }
 
-# case                  ROWS COLS MODE LAYOUT expected_DSP
+# Fixed top module       products_per_cycle expected_DSP
 set cases {
-    {soft_1x1                1 1 0 0 0}
-    {soft_2x2                2 2 0 0 0}
-    {pack_2x2                2 2 1 0 1}
-    {soft_3x2                3 2 0 0 0}
-    {hybrid_3x2              3 2 2 0 1}
-    {overpack_a_fabric       3 2 3 0 1}
-    {overpack_a_dsp_add      3 2 4 0 1}
-    {overpack_a_dsp_sub      3 2 5 0 1}
-    {overpack_b_fabric       3 2 3 1 1}
-    {overpack_b_dsp_add      3 2 4 1 1}
+    {soft_1x1                1 0}
+    {soft_2x2                4 0}
+    {pack_2x2                4 1}
+    {soft_3x2                6 0}
+    {hybrid_3x2              6 1}
+    {overpack_a_fabric       6 1}
+    {overpack_a_dsp_add      6 1}
+    {overpack_a_dsp_sub      6 1}
+    {overpack_b_fabric       6 1}
+    {overpack_b_dsp_add      6 1}
 }
 set names {}
 foreach row $cases { lappend names [lindex $row 0] }
@@ -63,7 +63,7 @@ proc measure {csv name stage part period count expected dir} {
 }
 
 foreach spec $cases {
-    lassign $spec name rows cols mode layout expected
+    lassign $spec name count expected
     if {$select ne "all" && $select ne $name} { continue }
     set dir [file join $output $name]
     file mkdir $dir
@@ -78,11 +78,10 @@ foreach spec $cases {
     close $fh
 
     create_project -in_memory -part $part
-    read_verilog -sv [file join $here packing.sv]
+    read_verilog -sv [glob [file join $here dsp *.sv]]
+    read_verilog -sv [file join $here ${name}.sv]
     read_xdc $xdc
-    set params [list ROWS=$rows COLS=$cols MODE=$mode LAYOUT=$layout HARD=1]
-    synth_design -top dsp_packing_dse -part $part -mode out_of_context -generic $params
-    set count [expr {$rows*$cols}]
+    synth_design -top $name -part $part -mode out_of_context
     measure $csv $name synth $part $period $count $expected $dir
     if {$stage eq "route"} {
         opt_design

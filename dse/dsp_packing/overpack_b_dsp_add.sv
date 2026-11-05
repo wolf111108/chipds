@@ -1,0 +1,197 @@
+`timescale 1ns/1ps
+`default_nettype none
+
+// ============================================================================
+// File: overpack_b_dsp_add.sv
+// Six exact products using layout B; DSP operation M+C.
+// ============================================================================
+module overpack_b_dsp_add (
+    input  wire          clk,
+    input  wire          rst,
+    input  wire          ce,
+    input  wire          in_valid,
+    input  wire [8:0]    d,
+    input  wire [15:0]   w,
+    input  wire [2:0]    token_sign,
+    output reg           out_valid,
+    output reg  [65:0]   products
+);
+    // E1 captures the shared operands. Legal BG magnitudes are 0 through 4.
+    // Token signs and valid advance alongside E2 and E3; E4 registers outputs.
+    reg [8:0] d_q;
+    reg [15:0] w_q;
+    reg [2:0] sign_q;
+    reg [2:0] sign_m;
+    reg [2:0] sign_p;
+    reg [2:0] valid_q;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            d_q       <= 9'd0;
+            w_q       <= 16'd0;
+            sign_q    <= 3'd0;
+            sign_m    <= 3'd0;
+            sign_p    <= 3'd0;
+            valid_q   <= 3'd0;
+            out_valid <= 1'b0;
+        end else if (ce) begin
+            d_q       <= d;
+            w_q       <= w;
+            sign_q    <= token_sign;
+            sign_m    <= sign_q;
+            sign_p    <= sign_m;
+            valid_q   <= {valid_q[1:0], in_valid};
+            out_valid <= valid_q[2];
+        end
+    end
+
+    wire [2:0] d0 = d_q[2:0];
+    wire [2:0] d1 = d_q[5:3];
+    wire [2:0] d2 = d_q[8:6];
+    wire signed [7:0] w0 = w_q[7:0];
+    wire signed [7:0] w1 = w_q[15:8];
+
+    // Recompute only the low seven bits. Each lane keeps its stated subset.
+    // Two's-complement signed weights have the same low-bit residues.
+    function automatic [6:0] low_product(
+        input [2:0] magnitude,
+        input [6:0] weight
+    );
+        begin
+            if (magnitude[2]) begin
+                low_product = weight << 2;
+            end else begin
+                low_product = (magnitude[0] ? weight : 7'd0) +
+                              (magnitude[1] ? (weight << 1) : 7'd0);
+            end
+        end
+    endfunction
+
+    wire [7:0] weight0_biased = {~w0[7], w0[6:0]};
+    // A = (w0 + 128) + (w1 << 17).
+    // B = d0 + (d1 << 4) + (d2 << 14).
+    wire signed [24:0] packed_a = {w1, 9'd0, weight0_biased};
+    wire signed [17:0] packed_b = {1'b0, d2, 7'd0, d1, 1'b0, d0};
+    // Row-major field starts: 00=0, 01=17, 10=4, 11=21, 20=14, 21=31.
+    // Keep 7 low bits for 01, and 6 low bits for 10/11.
+
+    wire [6:0] low_01 = low_product(d0, w1[6:0]);
+    wire [6:0] residue_01 = low_01[6:0];
+    wire [6:0] low_10 = low_product(d1, weight0_biased[6:0]);
+    wire [5:0] residue_10 = low_10[5:0];
+    wire [6:0] low_11 = low_product(d1, w1[6:0]);
+    wire [5:0] residue_11 = low_11[5:0];
+
+    // Residues 01 and 11 overlap at bits 21..23; their carries need addition.
+    wire [47:0] overlapping_residues = ({41'd0, residue_01} << 17) +
+                                       ({42'd0, residue_11} << 21);
+    wire [47:0] residue_mask = overlapping_residues | ({42'd0, residue_10} << 4);
+
+    wire negative_01 = w1[7] && (d0 != 3'd0);
+    wire negative_11 = w1[7] && (d1 != 3'd0);
+    wire negative_21 = w1[7] && (d2 != 3'd0);
+    // S cancels signed-field borrowing. C = S - R is built in fabric.
+    wire [47:0] sign_mask =
+        ({47'd0, negative_01} << 27) |
+        ({47'd0, negative_11} << 31) |
+        ({47'd0, negative_21} << 41);
+    wire [47:0] correction = sign_mask - residue_mask;
+
+    wire [47:0] dsp_result;
+
+    // E2 registers M and C inside the DSP; E3 computes P = M + C.
+    dse_dsp_multiply_add u_dse_dsp_multiply_add (
+        .clk(clk),
+        .rst(rst),
+        .ce(ce),
+        .a(packed_a),
+        .b(packed_b),
+        .c(correction),
+        .p(dsp_result)
+    );
+
+    wire [47:0] clean_product = dsp_result;
+
+    // E2/E3 retain magnitudes for removal of the 128*d weight bias.
+    reg [2:0] d0_m;
+    reg [2:0] d0_p;
+    reg [2:0] d1_m;
+    reg [2:0] d1_p;
+    reg [2:0] d2_m;
+    reg [2:0] d2_p;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            d0_m <= 3'd0;
+            d0_p <= 3'd0;
+            d1_m <= 3'd0;
+            d1_p <= 3'd0;
+            d2_m <= 3'd0;
+            d2_p <= 3'd0;
+        end else if (ce) begin
+            d0_m <= d0;
+            d0_p <= d0_m;
+            d1_m <= d1;
+            d1_p <= d1_m;
+            d2_m <= d2;
+            d2_p <= d2_m;
+        end
+    end
+
+    // Keep each low residue until E3, then restore it below the retained high bits.
+    reg [6:0] residue_01_m;
+    reg [6:0] residue_01_p;
+    reg [5:0] residue_10_m;
+    reg [5:0] residue_10_p;
+    reg [5:0] residue_11_m;
+    reg [5:0] residue_11_p;
+
+    always @(posedge clk) begin
+        if (rst) begin
+            residue_01_m <= 7'd0;
+            residue_01_p <= 7'd0;
+            residue_10_m <= 6'd0;
+            residue_10_p <= 6'd0;
+            residue_11_m <= 6'd0;
+            residue_11_p <= 6'd0;
+        end else if (ce) begin
+            residue_01_m <= residue_01;
+            residue_01_p <= residue_01_m;
+            residue_10_m <= residue_10;
+            residue_10_p <= residue_10_m;
+            residue_11_m <= residue_11;
+            residue_11_p <= residue_11_m;
+        end
+    end
+
+    wire [9:0] lane_00 = clean_product[9:0];
+    wire [9:0] lane_01 = {clean_product[26:24], residue_01_p};
+    wire [9:0] lane_10 = {clean_product[13:10], residue_10_p};
+    wire [9:0] lane_11 = {clean_product[30:27], residue_11_p};
+    wire [9:0] lane_20 = clean_product[23:14];
+    wire [9:0] lane_21 = clean_product[40:31];
+
+    // Remove the w0 bias, and sign-extend each w1 product.
+    wire signed [10:0] product_00_p = {1'b0, lane_00} - {1'b0, d0_p, 7'd0};
+    wire signed [10:0] product_01_p = {lane_01[9], lane_01};
+    wire signed [10:0] product_10_p = {1'b0, lane_10} - {1'b0, d1_p, 7'd0};
+    wire signed [10:0] product_11_p = {lane_11[9], lane_11};
+    wire signed [10:0] product_20_p = {1'b0, lane_20} - {1'b0, d2_p, 7'd0};
+    wire signed [10:0] product_21_p = {lane_21[9], lane_21};
+
+    // E4 restores each token sign and registers row-major 11-bit products.
+    always @(posedge clk) begin
+        if (rst) begin
+            products <= 66'd0;
+        end else if (ce) begin
+            products[10:0] <= sign_p[0] ? -product_00_p : product_00_p;
+            products[21:11] <= sign_p[0] ? -product_01_p : product_01_p;
+            products[32:22] <= sign_p[1] ? -product_10_p : product_10_p;
+            products[43:33] <= sign_p[1] ? -product_11_p : product_11_p;
+            products[54:44] <= sign_p[2] ? -product_20_p : product_20_p;
+            products[65:55] <= sign_p[2] ? -product_21_p : product_21_p;
+        end
+    end
+endmodule
+
+`default_nettype wire
