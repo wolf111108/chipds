@@ -19,6 +19,55 @@
 | [overpack_b_fabric](overpack_b_fabric.sv) | 6 | 1 | 布局 B，修正加法放在 fabric |
 | [overpack_b_dsp_add](overpack_b_dsp_add.sv) | 6 | 1 | 布局 B，DSP 实现 M+C |
 
+## 4×2、6×2、8×2 扩展比较
+
+本目录的 `ROWS×COLS` 固定指 **BG 幅值数 × INT8 权重数**。本次“两个 2×3”的对照按六个 BG 共享两路权重的目标，使用两个已有 `3x2` 模块；字面意义的“两路 BG × 三路权重”有不同的输入共享关系，不能直接替换为这个对照。
+
+新增 15 个固定顶层，每个文件只定义一个模块，无模式或行列参数：
+
+| 目标规模 | 单 DSP overpacking | 完整 soft PE | 多 DSP 对照 |
+|---|---|---|---|
+| 4×2，8 乘积/拍 | `overpack_4x2_dsp_add` / `overpack_4x2_fabric` | `soft_4x2` | `multi_pack_4x2`：2 个 `pack_2x2`，2 DSP |
+| 6×2，12 乘积/拍 | `overpack_6x2_dsp_add` / `overpack_6x2_fabric` | `soft_6x2` | `dual_3x2_add/sub`：2 个已有 overpack A，2 DSP；`dual_3x2_hybrid`：2 个 hybrid，2 DSP；`multi_pack_6x2`：3 个 `pack_2x2`，3 DSP |
+| 8×2，16 乘积/拍 | `overpack_8x2_dsp_add` / `overpack_8x2_fabric` | `soft_8x2` | `multi_pack_8x2`：4 个 `pack_2x2`，4 DSP |
+
+所有方案使用相同的四级流水线、合法数值范围、复位/暂停语义和 row-major 输出格式。多 DSP 对照是真实并行实例，共享两路输入权重；资源由整个顶层综合得到，不能用单模块统计直接乘倍数替代。
+
+| 规模 | A 中各 BG 的起始位 | B 中权重起始位 | 各乘积重算低位总数 / 最大单项宽度 |
+|---|---|---|---|
+| 4×2 | 0, 4, 17, 21 | 0, 10 | 39 / 7 |
+| 6×2 | 0, 3, 6, 14, 18, 21 | 0, 10 | 79 / 9 |
+| 8×2 | 0, 3, 6, 9, 12, 15, 18, 21 | 0, 10 | 119 / 9 |
+
+这些是可恢复、输入字段不重叠的候选布局，尚未证明资源最优。保留字段的区间以及各残差位宽在对应 RTL 中逐项列明。所有布局均采用 `B=(w0+128)+(w1<<10)`，A 的 bit24 保持为 0。密集布局的 R 必须用算术加法树求和；9 位残差必须先把 signed w1 符号扩展为 9 位。`dsp_add` 把 `M+(S-R)` 的最后加法放在 DSP ALU，`fabric` 把这一步放在外部逻辑。其余流水边界一致。
+
+从仓库根目录运行本次全部比较：
+
+```sh
+# 功能仿真；out/sim_* 中保存编译日志和 PASS/FAIL。
+bash dse/dsp_packing/run_sim.sh behavioral tb_expanded
+
+# Vivado 自带官方原语模型的功能仿真。
+vivado -mode batch -source dse/dsp_packing/sim_unisim.tcl -tclargs tb_expanded
+
+# 只综合新增 15 个方案。
+vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs expanded 5.0 synth
+
+# 综合、布局、物理优化、布线；自动检查每个顶层的 DSP 数量。
+vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs expanded 5.0 route
+
+python3 dse/dsp_packing/compare_results.py \
+  dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/expanded/summary.csv
+```
+
+`all` 现在运行全部 25 个方案；旧的单方案命令保持可用。CSV 在原有列之后追加 `slice_sites`，统计布线后实际占用的唯一 Slice site；综合阶段为 `NA`。同一个 Slice 内的 LUT、FF、CARRY4 不重复计数，DSP 仍单独统计。详细资源报告仍是核对依据。
+
+`tb_expanded` 使用独立的标量乘法参考，每周期核对全部 15 个顶层的 valid 与完整输出，包含无效周期和暂停保持。覆盖全部 65,536 种权重对、全部 390,625 种合法八路 BG 向量（权重交错取边界值，并非二者的笛卡尔积）、20,000 个固定种子随机周期、`+512`、暂停期间复位以及流水中复位。初始复位保持超过 UNISIM 的 100ns 全局复位。
+
+2026-11-05 验证：新增 15 个方案的行为模型与固定版本官方 UNISIM 模型各通过 **467,940 组有效事务**，并检查全部周期的 valid 与数据。原 10 个方案的行为回归通过 75,763 组事务。15 个新增顶层的原语展开 DSP 数均符合上表。结构展开不等同于 Vivado 综合，当前没有新增方案的 LUT/FF/Slice 实测结果。
+
+没有实际 Vivado 结果时，不用仿真或 DSP 实例数推算 LUT、FF、Slice。当前沿用原 OOC 的 I/O 与时钟约束，之前发现的边界 hold 问题仍需在真实顶层或完善的时钟模型下复查；CSV 同时保留 setup/hold，存在负值不能宣称时序已收敛。
+
 `dsp/` 下的三个固定后端各自只完成一种运算。
 
 | 源文件 | 固定功能 |
@@ -39,7 +88,7 @@ vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs hybrid_3x2 5.0 r
 vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs overpack_a_dsp_sub 5.0 route
 ```
 
-参数顺序为 `case|all period_ns synth|route [part]`。默认全跑、5ns、仅综合。用相同 part、周期和 I/O 延迟预算分别做 OOC 综合。每个用例检查 DSP48E1 实例数量，若不符则报错。产物位于 `out/<part>_<period>ns_<stage>/<case-or-all>/`。
+参数顺序为 `case|all|expanded period_ns synth|route [part]`。默认全跑、5ns、仅综合。用相同 part、周期和 I/O 延迟预算分别做 OOC 综合。每个用例检查 DSP48E1 实例数量，若不符则报错。产物位于 `out/<part>_<period>ns_<stage>/<selection>/`。
 
 - `summary.csv` 含产品数、DSP48E1、LUT、FF、CARRY4、SRL 和最差 setup/hold slack。LUT 与 FF 列为匹配 primitive 的实例数。正式的 Slice LUT/寄存器利用率见各自的利用率报告。
 - 各用例目录有 utilization、timing、XDC、DCP。选择 `route` 时还包含布线结果和 DRC。

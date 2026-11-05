@@ -5,7 +5,7 @@ set period 5.0
 set stage synth
 set part xc7vx690tffg1761-2
 if {[llength $argv] > 4} {
-    error "Usage: run_dse.tcl ?case|all? ?period_ns? ?synth|route? ?part?"
+    error "Usage: run_dse.tcl ?case|all|expanded? ?period_ns? ?synth|route? ?part?"
 }
 foreach key {select period stage part} value $argv {
     if {$value ne ""} { set $key $value }
@@ -26,16 +26,48 @@ set cases {
     {overpack_a_dsp_sub      6 1}
     {overpack_b_fabric       6 1}
     {overpack_b_dsp_add      6 1}
+    {soft_4x2                   8 0}
+    {overpack_4x2_fabric        8 1}
+    {overpack_4x2_dsp_add       8 1}
+    {multi_pack_4x2             8 2}
+    {soft_6x2                  12 0}
+    {overpack_6x2_fabric       12 1}
+    {overpack_6x2_dsp_add      12 1}
+    {multi_pack_6x2            12 3}
+    {soft_8x2                  16 0}
+    {overpack_8x2_fabric       16 1}
+    {overpack_8x2_dsp_add      16 1}
+    {multi_pack_8x2            16 4}
+    {dual_3x2_add              12 2}
+    {dual_3x2_sub              12 2}
+    {dual_3x2_hybrid           12 2}
+}
+set expanded_names {
+    soft_4x2
+    overpack_4x2_fabric
+    overpack_4x2_dsp_add
+    multi_pack_4x2
+    soft_6x2
+    overpack_6x2_fabric
+    overpack_6x2_dsp_add
+    multi_pack_6x2
+    soft_8x2
+    overpack_8x2_fabric
+    overpack_8x2_dsp_add
+    multi_pack_8x2
+    dual_3x2_add
+    dual_3x2_sub
+    dual_3x2_hybrid
 }
 set names {}
 foreach row $cases { lappend names [lindex $row 0] }
-if {$select ne "all" && $select ni $names} {
-    error "Unknown case $select. Choose all or one of: $names"
+if {$select ni {all expanded} && $select ni $names} {
+    error "Unknown case $select. Choose all, expanded or one of: $names"
 }
 set output [file join $here out ${part}_${period}ns_${stage} $select]
 file mkdir $output
 set csv [open [file join $output summary.csv] w]
-puts $csv "case,stage,part,period_ns,products_per_cycle,dsp48e1,lut_cells,ff_cells,carry4,srl_cells,setup_slack_ns,hold_slack_ns"
+puts $csv "case,stage,part,period_ns,products_per_cycle,dsp48e1,lut_cells,ff_cells,carry4,srl_cells,setup_slack_ns,hold_slack_ns,slice_sites"
 set metadata [open [file join $output run.txt] w]
 puts $metadata "Vivado [version -short]\nPart $part\nClock $period ns\nInput and output delay max 0.5 ns, min 0 ns\nClock uncertainty 0.1 ns"
 close $metadata
@@ -54,7 +86,14 @@ proc measure {csv name stage part period count expected dir} {
         set paths [get_timing_paths -quiet -max_paths 1 -delay_type $delay]
         lappend slacks [expr {[llength $paths] ? [get_property SLACK [lindex $paths 0]] : "NA"}]
     }
-    puts $csv [join [concat [list $name $stage $part $period $count $dsp $lut $ff $carry $srl] $slacks] ,]
+    set slices NA
+    if {$stage eq "route"} {
+        # Sites are unique: LUT, FF and CARRY4 sharing a Slice count once.
+        set slices [llength [get_sites -quiet -of_objects \
+            [get_cells -quiet -hier -filter {IS_PRIMITIVE}] \
+            -filter {SITE_TYPE =~ SLICE*}]]
+    }
+    puts $csv [join [concat [list $name $stage $part $period $count $dsp $lut $ff $carry $srl] $slacks [list $slices]] ,]
     flush $csv
     report_utilization -file [file join $dir utilization_${stage}.rpt]
     report_timing_summary -delay_type min_max -report_unconstrained \
@@ -64,7 +103,9 @@ proc measure {csv name stage part period count expected dir} {
 
 foreach spec $cases {
     lassign $spec name count expected
-    if {$select ne "all" && $select ne $name} { continue }
+    if {$select eq "expanded"} {
+        if {$name ni $expanded_names} { continue }
+    } elseif {$select ne "all" && $select ne $name} { continue }
     set dir [file join $output $name]
     file mkdir $dir
     set xdc [file join $dir core.xdc]
@@ -79,7 +120,13 @@ foreach spec $cases {
 
     create_project -in_memory -part $part
     read_verilog -sv [glob [file join $here dsp *.sv]]
-    read_verilog -sv [file join $here ${name}.sv]
+    # Composition tops instantiate existing fixed modules. Read all design sources;
+    # synth_design still elaborates only the selected top and its dependencies.
+    foreach source [lsort [glob [file join $here *.sv]]] {
+        if {![string match "tb_*" [file tail $source]]} {
+            read_verilog -sv $source
+        }
+    }
     read_xdc $xdc
     synth_design -top $name -part $part -mode out_of_context
     measure $csv $name synth $part $period $count $expected $dir
