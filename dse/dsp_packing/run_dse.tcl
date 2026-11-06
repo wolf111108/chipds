@@ -5,7 +5,7 @@ set period 5.0
 set stage synth
 set part xc7vx690tffg1761-2
 if {[llength $argv] > 4} {
-    error "Usage: run_dse.tcl ?case|all|expanded? ?period_ns? ?synth|route? ?part?"
+    error "Usage: run_dse.tcl ?case|all|expanded|table? ?period_ns? ?synth|route? ?part?"
 }
 foreach key {select period stage part} value $argv {
     if {$value ne ""} { set $key $value }
@@ -41,6 +41,8 @@ set cases {
     {dual_3x2_add              12 2}
     {dual_3x2_sub              12 2}
     {dual_3x2_hybrid           12 2}
+    {dual_4x2_add              16 2}
+    {dual_4x2_fabric           16 2}
 }
 set expanded_names {
     soft_4x2
@@ -58,11 +60,22 @@ set expanded_names {
     dual_3x2_add
     dual_3x2_sub
     dual_3x2_hybrid
+    dual_4x2_add
+    dual_4x2_fabric
+}
+# Pure packing compositions used in the 4/6/8/12/16 products/cycle matrix.
+# Hybrid soft+DSP rows do not belong to a single packing-size column.
+set table_names {}
+foreach row $cases {
+    set candidate [lindex $row 0]
+    if {$candidate ni {soft_1x1 hybrid_3x2 dual_3x2_hybrid}} {
+        lappend table_names $candidate
+    }
 }
 set names {}
 foreach row $cases { lappend names [lindex $row 0] }
-if {$select ni {all expanded} && $select ni $names} {
-    error "Unknown case $select. Choose all, expanded or one of: $names"
+if {$select ni {all expanded table} && $select ni $names} {
+    error "Unknown case $select. Choose all, expanded, table or one of: $names"
 }
 set output [file join $here out ${part}_${period}ns_${stage} $select]
 file mkdir $output
@@ -105,6 +118,8 @@ foreach spec $cases {
     lassign $spec name count expected
     if {$select eq "expanded"} {
         if {$name ni $expanded_names} { continue }
+    } elseif {$select eq "table"} {
+        if {$name ni $table_names} { continue }
     } elseif {$select ne "all" && $select ne $name} { continue }
     set dir [file join $output $name]
     file mkdir $dir

@@ -4,8 +4,8 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 mode=${1:-behavioral}
 bench=${2:-tb_expanded}
 if [[ "$mode" != behavioral && "$mode" != unisim ]] ||
-   [[ "$bench" != tb_packing && "$bench" != tb_expanded ]]; then
-    echo 'Usage: bash run_sim.sh [behavioral|unisim] [tb_expanded|tb_packing]' >&2
+   [[ "$bench" != tb_packing && "$bench" != tb_expanded && "$bench" != tb_dual_4x2 ]]; then
+    echo 'Usage: bash run_sim.sh [behavioral|unisim] [tb_expanded|tb_packing|tb_dual_4x2]' >&2
     exit 2
 fi
 out="$here/out/sim_${mode}_${bench}"

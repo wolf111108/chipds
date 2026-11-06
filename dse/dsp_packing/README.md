@@ -50,7 +50,7 @@ bash dse/dsp_packing/run_sim.sh behavioral tb_expanded
 # Vivado 自带官方原语模型的功能仿真。
 vivado -mode batch -source dse/dsp_packing/sim_unisim.tcl -tclargs tb_expanded
 
-# 只综合新增 15 个方案。
+# 综合扩展组：原 15 个方案加两个 dual_4x2，共 17 个。
 vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs expanded 5.0 synth
 
 # 综合、布局、物理优化、布线；自动检查每个顶层的 DSP 数量。
@@ -60,13 +60,69 @@ python3 dse/dsp_packing/compare_results.py \
   dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/expanded/summary.csv
 ```
 
-`all` 现在运行全部 25 个方案；旧的单方案命令保持可用。CSV 在原有列之后追加 `slice_sites`，统计布线后实际占用的唯一 Slice site；综合阶段为 `NA`。同一个 Slice 内的 LUT、FF、CARRY4 不重复计数，DSP 仍单独统计。详细资源报告仍是核对依据。
+`all` 现在运行全部 27 个方案；旧的单方案命令保持可用。CSV 在原有列之后追加 `slice_sites`，统计布线后实际占用的唯一 Slice site；综合阶段为 `NA`。同一个 Slice 内的 LUT、FF、CARRY4 不重复计数，DSP 仍单独统计。详细资源报告仍是核对依据。
 
 `tb_expanded` 使用独立的标量乘法参考，每周期核对全部 15 个顶层的 valid 与完整输出，包含无效周期和暂停保持。覆盖全部 65,536 种权重对、全部 390,625 种合法八路 BG 向量（权重交错取边界值，并非二者的笛卡尔积）、20,000 个固定种子随机周期、`+512`、暂停期间复位以及流水中复位。初始复位保持超过 UNISIM 的 100ns 全局复位。
 
 2026-11-05 验证：新增 15 个方案的行为模型与固定版本官方 UNISIM 模型各通过 **467,940 组有效事务**，并检查全部周期的 valid 与数据。原 10 个方案的行为回归通过 75,763 组事务。15 个新增顶层的原语展开 DSP 数均符合上表。结构展开不等同于 Vivado 综合，当前没有新增方案的 LUT/FF/Slice 实测结果。
 
 没有实际 Vivado 结果时，不用仿真或 DSP 实例数推算 LUT、FF、Slice。当前沿用原 OOC 的 I/O 与时钟约束，之前发现的边界 hold 问题仍需在真实顶层或完善的时钟模型下复查；CSV 同时保留 setup/hold，存在负值不能宣称时序已收敛。
+
+## 补齐 4/6/8/12/16 乘积表
+
+新增 [dual_4x2_add.sv](dual_4x2_add.sv) 和 [dual_4x2_fabric.sv](dual_4x2_fabric.sv)，分别并行实例化两个对应的 4×2 单元，使用 2 DSP、每拍输出 16 个完整乘积。两路权重共享，八路 BG 和符号独立，不额外增加流水级。这一格的 Slice 必须测量整个组合顶层，不能用单个 4×2 的 Slice 乘二。
+
+已有 `soft_2x2`、`pack_2x2`、`soft_3x2` 可提供前两行缺失的资源数据。`table` 组共 24 个顶层，包含五种同吞吐 soft 基线和所有表内已实现的纯 packing 候选；不包含单 PE 或混合 soft+DSP 的 hybrid 方案。沿用表头 2×N 的表示，对应 RTL 中 N×2（N 个 BG、两个权重）。
+
+在服务器仓库根目录、已安装 Icarus Verilog 并加载 Vivado 环境后，一条命令完成表格测试和测量：
+
+```sh
+source "$HOME/tools/Xilinx/Vivado/2018.3/settings64.sh"
+bash dse/dsp_packing/run_table.sh 5.0
+```
+
+该入口依次运行表格脚本测试、原 10 个用例、原扩展 15 个用例和新增两个组合模块的行为仿真，再调用 Vivado 综合与布局布线，生成：
+
+```text
+dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/table/summary.csv
+dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/table/comparison_table.md
+```
+
+也可以分开执行：
+
+```sh
+bash dse/dsp_packing/run_sim.sh behavioral tb_dual_4x2
+vivado -mode batch -source dse/dsp_packing/sim_unisim.tcl -tclargs tb_dual_4x2
+vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs table 5.0 route
+python3 dse/dsp_packing/compare_results.py \
+  dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/table/summary.csv \
+  --format matrix --require-complete
+```
+
+表格每格选择输入数据中 Slice 最少的候选，并附上实际模块名、DSP 数、setup/hold 的明细。Reduce=(soft Slice−packing Slice)/soft Slice，负数原样保留，百分比按四舍五入保留一位。未通过 setup 的候选标记 †；hold 违例另行提示。资源最小候选的选择不代表时序已经通过。
+
+`--require-complete` 要求 24 个候选的实际 Slice 都齐全，避免把缺少候选的结果误当完整比较。省略该参数可输出部分结果，缺测格标为“待测”。无法用整组 packing 匹配的吞吐标为“—”，混合配置不放入纯 packing 列。
+
+已有 CSV 可重复传入以合并互不冲突的结果。旧 CSV 没有 `slice_sites` 时，脚本从同目录 `<case>/utilization_route.rpt` 的精确 `Slice` 行读取；不把 `Slice LUTs` 当成 Slice，也不估算组合资源。不同 part/周期或同一模块的冲突结果会报错。原 `compare_results.py summary.csv` 分组输出保持可用。
+
+如果前一轮的原始组和 expanded 组结果已经齐全，可只实现新增两个顶层，再合并已有 CSV，节省重复运行时间（文件路径按实际保留位置调整）：
+
+```sh
+vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs dual_4x2_add 5.0 route
+vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs dual_4x2_fabric 5.0 route
+python3 dse/dsp_packing/compare_results.py \
+  dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/all/summary.csv \
+  dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/expanded/summary.csv \
+  dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/dual_4x2_add/summary.csv \
+  dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/dual_4x2_fabric/summary.csv \
+  --format matrix --require-complete
+```
+
+复用时保留同一 part/周期且算术实现未变的结果；每个模块只选一轮测量，避免向脚本传入互相冲突的重复行。如果旧组只剩截图，无法自动恢复缺失的 Slice，需重新测量对应基线。
+
+`tb_dual_4x2` 对新增两种组合分别使用独立标量参考，覆盖全部 65,536 种权重对、全部 5^8 种合法 BG 向量、随机符号/背压/气泡、暂停时复位及 +512。检查每个周期的完整 176 位结果与 valid，包括无效和暂停周期。
+
+本次新增两种组合的行为与固定版本官方 UNISIM 仿真均通过，每种模型各核对每个顶层 467,940 组有效事务、476,200 个周期。表格脚本 6 项回归通过，24 个 table 顶层与表格候选映射一致；Tcl 控制流使用桩验证，不计作 Vivado 综合。记录见 [packing_table_validation.json](../../tests/dsp/packing_table_validation.json)。新增组合的资源值仍待服务器实际实现。
 
 `dsp/` 下的三个固定后端各自只完成一种运算。
 
@@ -88,7 +144,7 @@ vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs hybrid_3x2 5.0 r
 vivado -mode batch -source dse/dsp_packing/run_dse.tcl -tclargs overpack_a_dsp_sub 5.0 route
 ```
 
-参数顺序为 `case|all|expanded period_ns synth|route [part]`。默认全跑、5ns、仅综合。用相同 part、周期和 I/O 延迟预算分别做 OOC 综合。每个用例检查 DSP48E1 实例数量，若不符则报错。产物位于 `out/<part>_<period>ns_<stage>/<selection>/`。
+参数顺序为 `case|all|expanded|table period_ns synth|route [part]`。默认全跑、5ns、仅综合。用相同 part、周期和 I/O 延迟预算分别做 OOC 综合。每个用例检查 DSP48E1 实例数量，若不符则报错。产物位于 `out/<part>_<period>ns_<stage>/<selection>/`。
 
 - `summary.csv` 含产品数、DSP48E1、LUT、FF、CARRY4、SRL 和最差 setup/hold slack。LUT 与 FF 列为匹配 primitive 的实例数。正式的 Slice LUT/寄存器利用率见各自的利用率报告。
 - 各用例目录有 utilization、timing、XDC、DCP。选择 `route` 时还包含布线结果和 DRC。
