@@ -156,6 +156,19 @@ GUI 使用时，将目标方案的 `.sv` 和 `dsp/` 下三个 `.sv` 加为 Desig
 
 此次拆分替换了原来的 `packing.sv` 和参数化顶层 `dsp_packing_dse`。批处理命令、端口名和每路乘积的位序保持一致。重构后的 LUT、FF、Slice 和时序数据应重新综合实现后测量，已有报告属于旧版实现。
 
+## 布线后功耗估算
+
+`run_table.sh` 在生成资源表后调用 Vivado `report_power`。已有 `summary.csv` 和对应的 `<case>/route.dcp` 时，可直接补跑功耗，无需重新实现或运行功能仿真。目录参数也接受单用例、`expanded` 或 `all` 的布线结果。
+
+```sh
+out=dse/dsp_packing/out/xc7vx690tffg1761-2_5.0ns_route/table
+vivado -mode batch -source dse/dsp_packing/run_power.tcl -tclargs "$out"
+```
+
+`<case>/power_route.rpt` 保存完整报告及各类资源的功耗分解。`power_summary.csv` 汇总每个候选的动态、静态和总片上功耗（W），并保留原始 setup/hold slack。`dynamic_pj_per_product` 按 `动态功耗(W) × 周期(ns) × 1000 / 每拍乘积数` 折算，假设每拍都接收一组有效输入；存在时序违例的行不能代表该频率下的可实现能效。
+
+默认使用布线后 vectorless 估算，时钟来自 DCP，`rst=0`、`ce=1`、`in_valid=1`，其余输入使用默认 12.5% 翻转率和 0.5 静态概率。该设定用于统一活动假设下的 PE 初筛。OOC 结果只覆盖当前实验边界，能量精度受 Vivado 文本报告精度限制。BSC 工作负载的功耗比较需要用同一 BG/权重轨迹生成的 SAIF；板级实测需要测量供电轨。
+
 ## 数值和流水线合同
 
 - 每行输入 `d` 为补偿后的 3bit BG 幅值，合法范围 0～4，`token_sign` 独立指示最终取反。每列 `w` 为 signed INT8，低位为第 0 列。输出按 `(row * COLS + col) * 11` 的低位优先次序，每项 signed 11bit。

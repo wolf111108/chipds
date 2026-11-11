@@ -16,4 +16,6 @@ vivado -mode batch -source "$here/run_dse.tcl" \
     -tclargs table "$period" route "$part" 2>&1 | tee "$out/vivado.log"
 python3 "$here/compare_results.py" "$out/summary.csv" \
     --format matrix --require-complete --output "$out/comparison_table.md"
+vivado -mode batch -source "$here/run_power.tcl" \
+    -tclargs "$out" 2>&1 | tee "$out/vivado_power.log"
 cat "$out/comparison_table.md"
