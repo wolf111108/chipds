@@ -1,5 +1,7 @@
 # VC709 DSP packing DSE
 
+新增的 **A2×W4/W2 BG、2048 路阵列和完整 PE 比较** 位于 [BG PE DSE 说明](../../docs/experiments/BG_PE_DSE.md)，入口为 `bash dse/bg_pe/run.sh a8 5.0 route`。本目录保留原 signed INT8 权重实验；两套数值域和资源边界不同，结果不可直接混为同一组基线。
+
 独立的乘法实验。目标器件为 VC709 的 Virtex-7 XC7VX690T，Vivado part 为 `xc7vx690tffg1761-2`。本目录可以单独复制运行。
 
 每个方案都是一个固定顶层，一个 `.sv` 文件只定义一个模块。顶层名与文件名相同，打开对应文件即可读到该方案的完整输入寄存、乘法、修正和输出逻辑。选择方案由综合脚本选择顶层完成。位宽、行列数、packing 布局和运算方式直接写在各模块里。
