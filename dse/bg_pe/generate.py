@@ -116,7 +116,56 @@ def catalog(all_compositions=False):
                         cases.append(case(wb, r, c, f'r2c{tc}', plan(wb, r, c, (2,)*(r//2), tc), scope))
         # Gated control for matched soft and packing comparisons; other cases
         # can be generated using --gate-all, without changing the data schedule.
-    return cases
+    return cases + w8_catalog(all_compositions)
+
+
+# Reuse the signed INT8 kernels from the original measured W8 experiment.
+W8_MODULES = {2: 'pack_2x2', 3: 'overpack_a_dsp_add',
+              4: 'overpack_4x2_dsp_add', 6: 'overpack_6x2_dsp_add',
+              8: 'overpack_8x2_dsp_add'}
+W8_VARIANTS = {
+    'sub': {3: 'overpack_a_dsp_sub'},
+    'b_add': {3: 'overpack_b_dsp_add'},
+    'fabric': {3: 'overpack_a_fabric', 4: 'overpack_4x2_fabric',
+               6: 'overpack_6x2_fabric', 8: 'overpack_8x2_fabric'},
+    'b_fabric': {3: 'overpack_b_fabric'},
+}
+
+
+def legacy_sources():
+    directory = ROOT/'dse/dsp_packing'
+    return [p for p in sorted(directory.glob('*.sv')) if not p.name.startswith('tb_')] + sorted((directory/'dsp').glob('*.sv'))
+
+
+def w8_catalog(all_compositions=False):
+    result = []
+    for scope, dims in (('micro', [(r, 2) for r in (2, 3, 4, 6, 8)]),
+                        ('array', [(r, 2048//r) for r in (2, 4, 8, 16)])):
+        for r, c in dims:
+            # Soft blocks share inputs within each strip; synthesis can merge
+            # equal input registers across strips just as for packed blocks.
+            soft_parts = (8,)*(r//8) + ((r%8,) if r%8 else ())
+            candidates = [('soft', soft_parts, {})]
+            parts_list = list(partitions(r)) if all_compositions else preferred_partitions(r)
+            for parts in parts_list:
+                if 1 in parts:
+                    continue
+                strategy = 'p'+'_'.join(map(str, parts))
+                candidates.append((strategy, parts, W8_MODULES))
+                for suffix, overrides in W8_VARIANTS.items():
+                    if any(height in overrides for height in parts):
+                        candidates.append((strategy+'_'+suffix, parts, W8_MODULES | overrides))
+            for strategy, parts, modules in candidates:
+                tiles = []
+                y = 0
+                for height in parts:
+                    for x in range(0, c, 2):
+                        module = modules.get(height, f'soft_{height}x2')
+                        tiles.append(dict(row=y, col=x, r=height, c=2,
+                                          layout='soft' if strategy=='soft' else 'legacy', module=module))
+                    y += height
+                result.append(case(8, r, c, strategy, tiles, scope))
+    return result
 
 
 def ports(wb, r, c):
@@ -157,14 +206,19 @@ def emit_case(spec, directory):
         tr, tc, y, x = (t[k] for k in ('r', 'c', 'row', 'col'))
         lid = t['layout']
         params = f'.WB({wb}), .R({tr}), .C({tc}), .SOFT({int(lid == "soft")}), .GATE_ZERO({spec["gate"]})'
-        if lid != 'soft':
+        if wb != 8 and lid != 'soft':
             l = known[lid]
             params += f', .ACT_ON_A({l["act_on_a"]}), .ACT_OFFSETS(64\'h{packed_offsets(l["act_offsets"]):016x}), .W_OFFSETS(64\'h{packed_offsets(l["w_offsets"]):016x})'
+        instance = f'bg_pe_tile #({params}) u_bg_pe_tile_{index}'
+        weight_ports = f'.w(w[{wb*x} +: {wb*tc}]), .w_signed(w_signed[{x} +: {tc}]),'
+        if wb == 8:
+            instance = f"{t['module']} u_w8_{index}"
+            weight_ports = f'.w(w[{8*x} +: {8*tc}]),'
         lines += [f'    wire [{tr*tc*pw-1}:0] result_{index};', f'    wire valid_{index};',
-                  f'    bg_pe_tile #({params}) u_bg_pe_tile_{index} (',
+                  f'    {instance} (',
                   '        .clk(clk), .rst(rst), .ce(ce), .in_valid(in_valid),',
                   f'        .d(d[{3*y} +: {3*tr}]), .token_sign(token_sign[{y} +: {tr}]),',
-                  f'        .w(w[{wb*x} +: {wb*tc}]), .w_signed(w_signed[{x} +: {tc}]),',
+                  f'        {weight_ports}',
                   f'        .out_valid(valid_{index}), .products(result_{index})', '    );']
         for i in range(tr):
             for j in range(tc):
@@ -173,6 +227,11 @@ def emit_case(spec, directory):
             lines += ['`ifndef SYNTHESIS', '    always @(posedge clk) begin',
                       f'        if (!rst && (valid_{index} !== valid_0)) begin',
                       '            $fatal(1, "array tile valid mismatch");', '        end', '    end', '`endif']
+    if wb == 8:
+        lines += ['`ifndef SYNTHESIS', '    always @(posedge clk) begin',
+                  f"        if (!rst && ce && in_valid && w_signed !== {{{c}{{1'b1}}}})",
+                  '            $fatal(1, "W8 input requires signed weights in every column");',
+                  '    end', '`endif']
     lines += ['    assign out_valid = valid_0;', 'endmodule', '`default_nettype wire', '']
     (directory/f'{name}.sv').write_text('\n'.join(lines))
 
@@ -216,7 +275,7 @@ def emit_mixed(spec, directory, full=False):
     input wire [{r-1}:0] token_sign, // Original activation signs.
     input wire [{r-1}:0] is_lsb, // Lowest activation BG flag per row.
     input wire weight_int4, // W4=1/W8=0; can change per packet in this test core.
-    input wire [{8*(c//(4//wb))-1}:0] weights, // Independent weights, one per byte.
+    input wire [{8*(c//max(1, 4//wb))-1}:0] weights, // Independent weights, one per byte.
     output wire out_valid, // E4 valid; products and mode hold with ce=0.
     output wire out_weight_int4, // E4 precision tag for downstream BG merge.
     output wire [{r*c*(wb+3)-1}:0] products // Signed BG partial products, no weight merge.
@@ -285,10 +344,10 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     specs = catalog(args.all_compositions)
     if args.gate_all:
-        specs += [dict(s, name=s['name']+'_g', gate=1) for s in specs]
+        specs += [dict(s, name=s['name']+'_g', gate=1) for s in specs if s['wb'] != 8]
     else:
         specs += [dict(s, name=s['name']+'_g', gate=1) for s in specs
-                  if s['r'] == 8 and s['c'] == 256 and s['strategy'] in ('soft', 'p4_4', 'p2_2_2_2', 'r2c5')]
+                  if s['wb'] != 8 and s['r'] == 8 and s['c'] == 256 and s['strategy'] in ('soft', 'p4_4', 'p2_2_2_2', 'r2c5')]
     for s in specs:
         emit_case(s, args.out)
         s['top'] = s['name']
@@ -302,7 +361,7 @@ def main():
             complete.append(dict(s, name=s['name']+'_mix', top=s['name']+'_mix', boundary='mixed', core=s['name']))
             emit_mixed(s, args.out, full=True)
             complete.append(dict(s, name=s['name']+'_full', top=s['name']+'_full', boundary='full', core=s['name']))
-    sources = [Path(__file__), *sorted((ROOT/'rtl/bg_pe').glob('*.sv'))]
+    sources = [Path(__file__), *sorted((ROOT/'rtl/bg_pe').glob('*.sv')), *legacy_sources()]
     hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
     manifest = dict(schema=1, capacity_unit='BG partial products per cycle', source_sha256=hashes,
                     all_compositions=args.all_compositions, layouts=layouts(), cases=complete)

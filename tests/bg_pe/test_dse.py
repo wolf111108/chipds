@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'dse/bg_pe'))
 from generate import catalog, layouts, plan
-from report import load_csvs, number, reduction
+from report import load_csvs, number, reduction, normalized_work
 from activity import make_tb
 
 
@@ -38,6 +38,36 @@ class BgPeDse(unittest.TestCase):
         self.assertEqual(candidates['bg4_a8c256_p3_3_2']['expected_dsp'], 384)
         self.assertEqual(candidates['bg2_a8c256_r2c5']['expected_dsp'], 204)
         self.assertEqual(candidates['bg2_a8c256_r2c5']['soft_products'], 8)
+
+    def test_w8_capacity_and_all_legacy_kernels(self):
+        cases = [s for s in catalog() if s['wb']==8 and s['r']==8 and s['c']==256]
+        self.assertEqual(len(cases), 13)
+        counts = {s['strategy']:s['expected_dsp'] for s in cases}
+        self.assertEqual([counts[k] for k in ('soft','p2_2_2_2','p3_3_2','p4_4','p6_2','p8')],
+                         [0,512,384,256,256,128])
+        for s in cases:
+            self.assertEqual(s['products_per_cycle'],2048)
+            for t in s['tiles']:
+                self.assertTrue((ROOT/'dse/dsp_packing'/(t['module']+'.sv')).is_file())
+
+    def test_full_weight_normalization(self):
+        for wb, w4, w8 in ((8,512,512),(4,512,256),(2,256,128)):
+            row=dict(wb=wb, products_per_cycle=2048, dynamic_pj_per_product='2')
+            normalized_work(row)
+            self.assertEqual(row['a8w4_dense_mac_per_cycle'],w4)
+            self.assertEqual(row['a8w8_dense_mac_per_cycle'],w8)
+            self.assertEqual(float(row['a8w8_dynamic_pj_per_mac_equivalent']),4096/w8)
+        row=dict(wb=8,products_per_cycle=2048,dynamic_pj_per_product='NA')
+        normalized_work(row)
+        self.assertEqual(row['a8w8_dynamic_pj_per_mac_equivalent'],'NA')
+
+    def test_w8_activity_accepts_both_weight_modes(self):
+        spec=next(s for s in catalog() if s['name']=='bg8_a8c256_soft')
+        for mode in ('w4','w8'):
+            tb=make_tb(dict(spec,boundary='products'),5,32,0,0,mode)
+            self.assertIn('w_signed[j]=(j%1==0)',tb)
+            self.assertNotIn('j%0',tb)
+        self.assertIn("8'hf0",make_tb(dict(spec,boundary='products'),5,32,0,0,'w4'))
 
     def test_reduction_retains_regressions_and_missing(self):
         self.assertEqual(reduction('100', '125'), '-25.00')

@@ -11,7 +11,7 @@ import shlex
 import subprocess
 import time
 
-from generate import HERE, ROOT, case, emit_case, layouts
+from generate import HERE, ROOT, case, emit_case, layouts, legacy_sources
 
 
 def unpack_model(l, ds, ws):
@@ -69,16 +69,23 @@ def bench(s, cycles, dump=None):
     input_decl = ''
     portlist = '.clk(clk), .rst(rst), .ce(ce), .in_valid(in_valid), .token_sign(token_sign), '
     if is_mix:
-        nweights = c//(4//wb)
+        nweights = c//max(1, 4//wb)
         input_decl += f'reg [{2*r-1}:0] bg; reg [{r-1}:0] is_lsb; reg weight_int4; reg [{8*nweights-1}:0] weights; wire out_weight_int4;'
         portlist += '.bg(bg), .is_lsb(is_lsb), .weight_int4(weight_int4), .weights(weights), '
         if not is_mac:
             portlist += '.out_weight_int4(out_weight_int4), '
         weight_drive = f'for (j=0; j<{nweights}; j=j+1) weights[j*8 +: 8] = (n<512) ? ((n+j*37)&255) : random32();'
         operand_decode = f'''magnitude = bg[i*2 +: 2]+(token_sign[i] && is_lsb[i]);
-                groups = weight_int4 ? {4//wb} : {8//wb};
+                groups = weight_int4 ? {max(1, 4//wb)} : {8//wb};
                 weight_value = (weights[(j/groups)*8 +: 8] >> ((j%groups)*{wb})) & {(1<<wb)-1};
                 if (j%groups == groups-1 && weight_value >= {1<<(wb-1)}) weight_value=weight_value-{1<<wb};'''
+        if wb == 8:
+            operand_decode = '''magnitude = bg[i*2 +: 2]+(token_sign[i] && is_lsb[i]);
+                weight_value = weights[j*8 +: 8];
+                if (weight_int4) begin
+                    weight_value = weight_value & 15;
+                    if (weight_value >= 8) weight_value = weight_value-16;
+                end else if (weight_value >= 128) weight_value = weight_value-256;'''
         extra_drive = 'weight_int4=n[0]; for (i=0; i<R; i=i+1) begin bg[i*2 +: 2]=random32(); is_lsb[i]=random32(); end'
     else:
         input_decl += f'reg [{3*r-1}:0] d; reg [{wb*c-1}:0] w; reg [{c-1}:0] w_signed;'
@@ -88,6 +95,8 @@ def bench(s, cycles, dump=None):
                 w_signed[j] = (n<512) ? ((n/({5*(1<<wb)}))&1) : random32();
                 if (n%19==0) w[j*{wb} +: {wb}]=0;
             end'''
+        if wb == 8:
+            weight_drive += " w_signed='1;"
         operand_decode = f'''magnitude=d[i*3 +: 3]; weight_value=w[j*{wb} +: {wb}];
                 if (w_signed[j] && weight_value >= {1<<(wb-1)}) weight_value=weight_value-{1<<wb};'''
         extra_drive = 'for (i=0; i<R; i=i+1) begin d[i*3 +: 3]=(n<512) ? (n+i)%5 : random32()%5; if (n%17==0) d[i*3 +: 3]=0; end'
@@ -188,11 +197,13 @@ def simulate(s, generated, output, model, cycles, dump=False):
     exe = directory/'sim.vvp'
     command = [os.environ.get('IVERILOG', 'iverilog'), *shlex.split(os.environ.get('IVERILOG_FLAGS', '')), '-g2012', '-s', 'tb', '-o', str(exe)]
     if model == 'behavioral':
-        command += ['-DBG_PE_BEHAVIORAL']
+        command += ['-DBG_PE_BEHAVIORAL', '-DDSE_BEHAVIORAL']
     else:
         vendor = Path(os.environ['UNISIM_DIR'])
         command += ['-s', 'glbl', str(vendor/'glbl.v'), str(vendor/'DSP48E1.v')]
     command += [str(x) for x in sorted((ROOT/'rtl/bg_pe').glob('*.sv'))]
+    if s['wb'] == 8:
+        command += [str(x) for x in legacy_sources()]
     command += [str(generated/(s['name']+'.sv'))]
     if 'core' in s:
         command += [str(generated/(s['core']+'.sv'))]
@@ -213,7 +224,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--generated', type=Path, default=HERE/'out/generated')
     p.add_argument('--model', choices=['behavioral', 'unisim'], default='behavioral')
-    p.add_argument('--select', default='all', help='all, ci, tiles, arrays, or exact top name')
+    p.add_argument('--select', default='all', help='all, ci, tiles, arrays, w8, compare, or exact top name')
     p.add_argument('--jobs', type=int, default=2)
     p.add_argument('--cycles', type=int, default=None)
     p.add_argument('--skip-math', action='store_true')
@@ -231,6 +242,11 @@ def main():
                 specs.append(s)
     if args.select in ('all', 'arrays'):
         specs += manifest['cases']
+    elif args.select == 'w8':
+        specs += [s for s in manifest['cases'] if s['wb'] == 8 and
+                  (s['scope'] == 'micro' or s['r'] == 8 and s['c'] == 256)]
+    elif args.select == 'compare':
+        specs += [s for s in manifest['cases'] if s['r'] == 8 and s['c'] == 256 and not s['gate']]
     elif args.select == 'ci':
         specs += [s for s in manifest['cases'] if s['scope']=='micro' or
                   (s['r']==8 and s['c']==256 and (s['boundary']=='products' or s['strategy']=='p4_4' and not s['gate']))]

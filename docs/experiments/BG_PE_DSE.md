@@ -1,8 +1,8 @@
-# A2 × W4/W2 BG PE：精确 packing 与 2048 路阵列比较
+# A2 × W8/W4/W2 PE：精确 packing 与 2048 路阵列比较
 
 本次交付是可综合、可独立验证的新 PE 和 DSE。复用旧实验的 DSP48E1 配置、功耗报告解析及四级乘积流水线；新增代码在 `rtl/bg_pe/`，实验入口在 `dse/bg_pe/`。目标器件仍为 `xc7vx690tffg1761-2`。
 
-**当前没有本次实现的 Vivado LUT/FF/Slice/功耗实测值。** DSP 数来自明确的实例计划；资源和能量表的其余字段必须由服务器上的综合/布线/功耗报告填入。仿真通过不能替代这些测量。
+**W8 同规模补测已接入。当前仓库未包含本轮三位宽统一批次的 Vivado 实测报告。** W4/W2 已有外部运行截图，新的横向表从实际 CSV/DCP 汇总，缺测保持 NA。DSP 数来自明确实例计划。
 
 ## 1. 数值和比较口径
 
@@ -122,7 +122,7 @@ Q 中切出剩余高位，再与延迟对齐的低位残差拼接。各残差对
 
 生成器为每个候选输出独立顶层文件，实例化实际 tile、共享输入总线并连接所有输出。缺少整块的尾部采用明确的 soft 区块，不重复计算，不填充伪 2048 吞吐。
 
-默认生成 **139 个乘积阵列，含 61 个完整规模阵列；每个完整规模阵列另生成三种包装，共 322 个顶层**。小单元比较全部支持的行分拆；大阵列默认采用代表性均匀/混合分拆和转置布局，控制物理实现成本。`--all-compositions` 扩展大阵列的分拆集合。
+默认生成 **202 个乘积阵列，含 88 个完整规模阵列；每个完整规模阵列另生成三种包装，共 466 个顶层**。小单元比较全部支持的行分拆；大阵列默认采用代表性均匀/混合分拆和转置布局，控制物理实现成本。`--all-compositions` 扩展大阵列的分拆集合。W8 使用已有固定行数的单元，分拆项为 2/3/4/6/8。
 
 | 后缀 / boundary | 测量内容 | 输出时刻 |
 |---|---|---|
@@ -166,7 +166,7 @@ R=8、C=256 的实例计划如下，尚非综合后的 DSP 使用率结论：
 
 ## 4. 运行
 
-在仓库根目录操作。默认脚本先测 R=8 的乘积阵列，避免一开始布线全部 322 个顶层。
+在仓库根目录操作。默认脚本运行 `compare`，测量 R=8、C=256 的 W8/W4/W2 未门控乘积阵列，共 30 个顶层。
 
 ```bash
 source "$HOME/tools/Xilinx/Vivado/2018.3/settings64.sh"
@@ -181,12 +181,12 @@ bash dse/bg_pe/run.sh a8 5.0 route
 
 # 完整 PE：先挑匹配的 soft / packing 候选，均包含 ACC32 与模式拆分。
 bash dse/bg_pe/run.sh bg4_a8c256_soft_full 5.0 route
-bash dse/bg_pe/run.sh bg4_a8c256_p4_4_full 5.0 route
+bash dse/bg_pe/run.sh bg4_a8c256_r2c3_full 5.0 route
 bash dse/bg_pe/run.sh bg2_a8c256_soft_full 5.0 route
 bash dse/bg_pe/run.sh bg2_a8c256_r2c5_full 5.0 route
 ```
 
-`run.sh` 的选择器：`micro`、`array`、`a8`、`mac`、`mixed`、`full`、`all` 或精确顶层名。`array` 指所有 R 的 products 边界。`full` 批量运行所有完整 PE。时钟周期和器件均可指定。每个候选独立保留失败原因；一个候选资源溢出或实现失败不会删除已完成结果，脚本最后返回失败状态。
+`run.sh` 新增 `compare`、`compare_full`、`w8`、`w8_full`，详见下一节。原选择器：`micro`、`array`、`a8`、`mac`、`mixed`、`full`、`all` 或精确顶层名。`array` 指所有 R 的 products 边界。`full` 批量运行所有完整 PE。时钟周期和器件均可指定。每个候选独立保留失败原因；一个候选资源溢出或实现失败不会删除已完成结果，脚本最后返回失败状态。
 
 生成扩展组合后，直接调用 Tcl；`run.sh` 会重新生成默认集合：
 
@@ -238,6 +238,62 @@ vivado -mode batch -source dse/bg_pe/run_activity.tcl \
 
 每个 activity 目录包含 `activity.json`、`activity.saif`、`saif_annotation.rpt`、`power_saif.rpt`、`power_summary.csv`。它们可以传给表格脚本，不能与 vectorless 或不同稀疏率的结果合成一张同比表。需要检查 SAIF 匹配/未匹配网络和报告 confidence；RTL SAIF 不包含实际布线毛刺，也不能替代板上测量或 SmolVLA 实际轨迹。
 
+## 4.3 W8/W4/W2 同规模补测
+
+W8 顶层复用 `dse/dsp_packing/` 已验证的 signed INT8 内核。每个生成顶层连接真实的 2048 个输出，Vivado 对整个阵列综合、布局布线并统计资源。原来的 8A×2W 结果不进入横向表，不做线性资源外推。
+
+三种位宽统一使用 `d=0..4`、独立 activation 符号、E4 乘积输出，以及 E5 ACC32 退休。W8 的 `w_signed` 必须全 1，`_mix/_full` 在 W4 模式下将每个输入字节的低四位符号扩展为 INT8，W8 模式使用完整字节。W4/W2 延续低 BG 无符号、最高 BG 有符号的分解。
+
+`compare` 包含 W8 13 个、W4 7 个、W2 10 个方案，均为 R=8、C=256、gate=0。`compare_full` 使用相同 30 个方案，加上 BG 补偿、W4/W8 模式拆分、activation 位权和 ACC32。按本实验约定继续排除 weight BG 移位合并。
+
+| W8 策略 | 复用模块 | DSP | soft 乘积 |
+|---|---|---:|---:|
+| soft | 128 个 soft_8x2 | 0 | 2048 |
+| p2_2_2_2 | pack_2x2 | 512 | 0 |
+| p3_3_2 | overpack_a_dsp_add + pack_2x2 | 384 | 0 |
+| p3_3_2_sub | overpack_a_dsp_sub + pack_2x2 | 384 | 0 |
+| p3_3_2_b_add | overpack_b_dsp_add + pack_2x2 | 384 | 0 |
+| p3_3_2_fabric | overpack_a_fabric + pack_2x2 | 384 | 0 |
+| p3_3_2_b_fabric | overpack_b_fabric + pack_2x2 | 384 | 0 |
+| p4_4 / p4_4_fabric | 两种 overpack_4x2 | 256 | 0 |
+| p6_2 / p6_2_fabric | 两种 overpack_6x2 + pack_2x2 | 256 | 0 |
+| p8 / p8_fabric | 两种 overpack_8x2 | 128 | 0 |
+
+W8 沿用旧内核的寄存和修正实现。W4/W2 使用新的幅值归一化内核。对照检验的是这三种已实现架构，不能将全部差异仅归因于位宽。W8 此次没有零门控版本，`--gate-all` 仅扩展 W4/W2，三位宽横向表使用共同的 gate=0 边界。
+
+服务器运行入口如下。每个候选独立记录失败，成功结果保留。`compare` 和 `compare_full` 输出目录各自独立。
+
+```bash
+git pull --ff-only origin docs/bsc-dsp-v2-spec
+source "$HOME/tools/Xilinx/Vivado/2018.3/settings64.sh"
+python3 dse/bg_pe/generate.py
+python3 -m unittest discover -s tests/bg_pe -v
+python3 dse/bg_pe/verify.py --select compare --jobs 4
+bash dse/bg_pe/run.sh compare 5.0 route
+bash dse/bg_pe/run.sh compare_full 5.0 route
+```
+
+只补 W8 可运行 `bash dse/bg_pe/run.sh w8 5.0 route` 和 `bash dse/bg_pe/run.sh w8_full 5.0 route`。`a8` 仍包含三个精度及已有 W4/W2 门控版本，`array` 还覆盖 2×1024、4×512、16×128。更改周期可重复频率实验，跨周期结果各自保存。
+
+每个运行目录的 `selected_cases.txt` 记录本轮候选。`tables/comparison.md/.csv` 保留各位宽相对 soft 的降幅，`tables/horizontal.md/.csv` 汇总三位宽的 LUT、FF、Slice、DSP、功耗、时序和计算工作量。选择器的候选集合约束完整性检查，避免把本轮未选择的顶层算作缺测。
+
+```bash
+out=dse/bg_pe/out/xc7vx690tffg1761-2_5.0ns_route/compare
+python3 dse/bg_pe/report.py "$out/manifest.json" \
+  --summary "$out/summary.csv" --power "$out/power_summary.csv" \
+  --cases-file "$out/selected_cases.txt" --require-complete --out "$out/tables"
+```
+
+`--require-complete` 检查资源及功耗是否齐全。Timing FAIL 与完整性独立，负 setup/hold 会在表内保留。原 W4/W2 旧 manifest 与本轮版本不同，直接合并会被拒绝；统一 `compare` 批次提供相同来源的对照。新版本同一 manifest 下的多个运行目录可通过多组 `--summary/--power` 合并。
+
+| 硬件 weight 位宽 | A8×W4 稠密等效 MAC/拍 | A8×W8 稠密等效 MAC/拍 |
+|---:|---:|---:|
+| 8 | 512 | 512 |
+| 4 | 512 | 256 |
+| 2 | 256 | 128 |
+
+能量折算使用 `E_BG * 4 * max(1, weight_bits/WB)`。该数值只覆盖所选测量边界。默认 vectorless 使用通用活动假设，完整 W4/W8 模式的真实能量需要匹配工作负载轨迹。SAIF 合成 BG 入口已支持 W8 的 W4/W8 两种数值范围，跨位宽 BG 零率相同仍不代表完整权重轨迹相同。
+
 ## 5. 验证与已有系统集成
 
 数学参考在 Python 中独立执行精确乘法与拆分，覆盖 396,800 个幅值组合；其中 W4 4A×2W 穷举 160,000 个，W2 2A×5W 穷举 25,600 个。较大布局使用固定种子随机检查，并明确记录是否 exhaustive。
@@ -254,6 +310,16 @@ python3 dse/bg_pe/verify.py --model unisim --select ci --jobs 3
 `tests/bg_pe/test_tcl.py` 使用明确的 mock 验证 Tcl 控制流、失败保留和报告接入，**不属于 Vivado 综合或功耗结果**。Verilator 对 2048 路大总线的 WIDTHCONCAT 阈值告警需按真实宽度限定豁免；其他位宽告警不应忽略。
 
 新 PE 尚未替换 `rtl_v2/compute/dsp_mac_array.v`。旧系统的 M09 payload、固定输出通道数、退休时刻和权重 buffer 仍按原 spec 工作。接入新 PE 时必须同时调整 BG 列到逻辑通道的映射、权重分组调度、E5 retire、psum 管理及最终 weight BG 合并；本轮最后一项按要求排除。不能只换 multiplier 就宣称完整 VLA accelerator 已切换。
+
+### 5.1 W8 同规模补测验证
+
+本轮新增 W8 行为仿真 88 个配置通过，共 68,656 周期。官方 UNISIM 对三位宽全部 30 个同规模方案的四种边界验证，共 **120 个配置、21,360 周期，全通过**。每个大阵列有 2048 个标量参考比较通道。W8 小单元验证包含随机输入和流水中复位，大阵列验证包含 signed INT8、W4 符号扩展、模式切换、暂停及 ACC32。
+
+13 项 BG PE 单元/Tcl mock 检查及 6 项旧资源表回归通过。W8 2×2 packing 的完整阵列通过 Verilator lint，沿用针对 65,536-bit ACC32 reset 的 WIDTHCONCAT 阈值豁免。已有 322 个 W4/W2 生成顶层与上版逐字节相同。
+
+证据位于 `tests/bg_pe/w8_comparison_validation.json`、`w8_comparison_unisim_verification.json` 和 `w8_behavioral_verification.json`。行为仿真后进行过生成器可读性整理及 splitter 缩进整理，记录中保留原始源码哈希，并验证整理前后 466 个生成顶层字节相同、splitter 仅缩进变化。官方原语回归绑定最终源码哈希。
+
+上述检查覆盖功能与工具控制流。当前环境没有 Vivado，本轮 2048 路 W8 的 LUT/FF/Slice、时序和功耗仍待服务器运行。未声称全部 466 个生成顶层均已仿真。
 
 ## 6. 规范与来源
 

@@ -117,6 +117,36 @@ puts SCRIPT_PASS
         self.assertEqual(row['slice_reduction_pct'],'NA')
         self.assertEqual(row['status'],'MEASURED')
 
+    def test_three_width_selections_and_complete_report(self):
+        for selection in ('compare', 'compare_full', 'w8', 'w8_full'):
+            run_dir=HERE/'out/mock-compare_5.0ns_route'/selection
+            tcl(f"""
+set argv [list {{{HERE/'out/generated'}}} {selection} 5.0 route mock-compare]
+source {{{HERE/'run_dse.tcl'}}}
+set argv [list {{{run_dir}}}]
+source {{{ROOT/'dse/dsp_packing/run_power.tcl'}}}
+puts SCRIPT_PASS
+""")
+            command=[sys.executable,str(HERE/'report.py'),str(run_dir/'manifest.json'),
+                     '--summary',str(run_dir/'summary.csv'),'--power',str(run_dir/'power_summary.csv'),
+                     '--cases-file',str(run_dir/'selected_cases.txt'), '--require-complete',
+                     '--out',str(run_dir/'tables')]
+            report=subprocess.run(command,capture_output=True,text=True)
+            self.assertEqual(report.returncode,0,report.stderr)
+            with (run_dir/'tables/horizontal.csv').open() as f:
+                rows=list(csv.DictReader(f))
+            expected=30 if selection.startswith('compare') else 13
+            self.assertEqual(len(rows),expected)
+            self.assertTrue(all(row['status']=='MEASURED' for row in rows))
+            if selection.startswith('compare'):
+                self.assertEqual({row['wb'] for row in rows},{'2','4','8'})
+            # A missing power row must not be accepted as a complete campaign.
+            power=run_dir/'power_summary.csv'
+            lines=power.read_text().splitlines()
+            power.write_text('\n'.join(lines[:-1])+'\n')
+            report=subprocess.run(command,capture_output=True,text=True)
+            self.assertNotEqual(report.returncode,0)
+
     def test_per_case_failure_is_recorded(self):
         name='bg2_a2c2_p2'
         run_dir=HERE/'out/mock-fail_5.0ns_route'/name

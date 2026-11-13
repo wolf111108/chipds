@@ -26,6 +26,10 @@ foreach line $all_cases {
         mac { set keep [expr {$boundary eq "accumulate"}] }
         mixed { set keep [expr {$boundary eq "mixed"}] }
         full { set keep [expr {$boundary eq "full"}] }
+        compare { set keep [expr {$scope eq "array" && $r == 8 && !$gate && $boundary eq "products"}] }
+        compare_full { set keep [expr {$scope eq "array" && $r == 8 && !$gate && $boundary eq "full"}] }
+        w8 { set keep [expr {$wb == 8 && $scope eq "array" && $r == 8 && $boundary eq "products"}] }
+        w8_full { set keep [expr {$wb == 8 && $scope eq "array" && $r == 8 && $boundary eq "full"}] }
         a8 { set keep [expr {$scope eq "array" && $r == 8 && $boundary eq "products"}] }
     }
     if {$keep} { lappend cases $values }
@@ -34,6 +38,9 @@ if {![llength $cases]} { error "No matching generated case: $selection" }
 set out [file join $here out ${part}_${period}ns_${stage} $selection]
 file mkdir $out
 file copy -force [file join $generated manifest.json] [file join $out manifest.json]
+set selected [open [file join $out selected_cases.txt] w]
+foreach values $cases { puts $selected [lindex $values 0] }
+close $selected
 set csv [open [file join $out summary.csv] w]
 puts $csv "case,stage,part,period_ns,products_per_cycle,dsp48e1,lut_cells,ff_cells,carry4,srl_cells,setup_slack_ns,hold_slack_ns,slice_sites,reg_setup_ns,reg_hold_ns"
 flush $csv
@@ -91,6 +98,12 @@ foreach values $cases {
     if {[catch {
         create_project -in_memory -part $part
         read_verilog -sv [glob [file join $root rtl bg_pe *.sv]]
+        if {$wb == 8} {
+            read_verilog -sv [glob [file join $root dse dsp_packing dsp *.sv]]
+            foreach source [glob [file join $root dse dsp_packing *.sv]] {
+                if {![string match tb_* [file tail $source]]} { read_verilog -sv $source }
+            }
+        }
         read_verilog -sv [file join $generated ${name}.sv]
         if {$core ne "-"} { read_verilog -sv [file join $generated ${core}.sv] }
         read_xdc $xdc

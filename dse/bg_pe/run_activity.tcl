@@ -17,6 +17,12 @@ lassign [read $f] period sample_count core
 close $f
 create_project -force activity_sim [file join $activity project] -part xc7vx690tffg1761-2
 add_files [glob [file join $root rtl bg_pe *.sv]]
+if {[string match bg8_* $name]} {
+    add_files [glob [file join $root dse dsp_packing dsp *.sv]]
+    foreach source [glob [file join $root dse dsp_packing *.sv]] {
+        if {![string match tb_* [file tail $source]]} { add_files $source }
+    }
+}
 add_files [file join $generated ${name}.sv]
 if {$core ne "-"} { add_files [file join $generated ${core}.sv] }
 add_files -fileset sim_1 [file join $activity tb_activity.sv]

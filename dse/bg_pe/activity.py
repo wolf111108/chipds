@@ -16,7 +16,9 @@ def make_tb(s, period, samples, az, wz, mode):
     if s['boundary'] not in ('products', 'accumulate'):
         raise ValueError('synthetic BG activity uses products/accumulate tops; mixed has a different input domain')
     ow = 32 if mac else wb+3
-    groups = int(mode[1:])//wb
+    groups = max(1, int(mode[1:])//wb)
+    weight_adjust = "if (w[j*WB+3]) w[j*WB +: WB] = w[j*WB +: WB] | 8'hf0;" if wb == 8 and mode == 'w4' else ''
+    value_mask = 15 if wb == 8 and mode == 'w4' else (1<<wb)-1
     result_port = '.sums(result), .act_shift(act_shift)' if mac else '.products(result)'
     return f'''`timescale 1ns/1ps
 module tb_activity;
@@ -54,7 +56,8 @@ module tb_activity;
                 if (value!=0) nnz_a=nnz_a+1;
             end
             for (j=0; j<C; j=j+1) begin
-                w[j*WB +: WB]=(random32()%100 < {wz}) ? 0 : 1+random32()%{(1<<wb)-1};
+                w[j*WB +: WB]=(random32()%100 < {wz}) ? 0 : 1+random32()%{value_mask};
+                {weight_adjust}
                 w_signed[j]=(j%{groups}=={groups-1});
                 if (w[j*WB +: WB]!=0) nnz_w=nnz_w+1;
             end
