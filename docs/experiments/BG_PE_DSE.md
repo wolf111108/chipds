@@ -176,17 +176,15 @@ python3 -m unittest discover -s tests/bg_pe -v
 # Icarus；大规模全套，也可先用 --select ci / tiles。
 python3 dse/bg_pe/verify.py --select all --jobs 4
 
-# R=8,C=256 的同规模乘积阵列：资源、布线、vectorless 功耗、表格。
-bash dse/bg_pe/run.sh a8 5.0 route
+# R=8,C=256 的同规模三段乘积阵列：资源、布线、vectorless 功耗、表格。
+bash dse/bg_pe/run.sh compare 5.0 route
 
-# 完整 PE：先挑匹配的 soft / packing 候选，均包含 ACC32 与模式拆分。
-bash dse/bg_pe/run.sh bg4_a8c256_soft_full 5.0 route
-bash dse/bg_pe/run.sh bg4_a8c256_r2c3_full 5.0 route
-bash dse/bg_pe/run.sh bg2_a8c256_soft_full 5.0 route
-bash dse/bg_pe/run.sh bg2_a8c256_r2c5_full 5.0 route
+# 完整 PE：先比较各精度 soft 与代表性 packing，再扩展其余候选。
+bash dse/bg_pe/run.sh compare_full_core 5.0 route
+bash dse/bg_pe/run.sh compare_full 5.0 route
 ```
 
-`run.sh` 新增 `compare`、`compare_full`、`w8`、`w8_full`，详见下一节。原选择器：`micro`、`array`、`a8`、`mac`、`mixed`、`full`、`all` 或精确顶层名。`array` 指所有 R 的 products 边界。`full` 批量运行所有完整 PE。时钟周期和器件均可指定。每个候选独立保留失败原因；一个候选资源溢出或实现失败不会删除已完成结果，脚本最后返回失败状态。
+`run.sh` 新增 `compare`、`compare_full`、`compare_full_core`、`w8`、`w8_full`，详见下一节。原选择器：`micro`、`array`、`a8`、`mac`、`mixed`、`full`、`all` 或精确顶层名。`array` 指所有 R 的 products 边界；`a8` 是 `compare` 的超集，另含 W4/W2 门控版本。`full` 批量运行所有完整 PE。时钟周期和器件均可指定。每个候选独立保留失败原因；一个候选资源溢出或实现失败不会删除已完成结果，脚本最后返回失败状态。
 
 生成扩展组合后，直接调用 Tcl；`run.sh` 会重新生成默认集合：
 
@@ -274,6 +272,22 @@ bash dse/bg_pe/run.sh compare_full 5.0 route
 ```
 
 只补 W8 可运行 `bash dse/bg_pe/run.sh w8 5.0 route` 和 `bash dse/bg_pe/run.sh w8_full 5.0 route`。`a8` 仍包含三个精度及已有 W4/W2 门控版本，`array` 还覆盖 2×1024、4×512、16×128。更改周期可重复频率实验，跨周期结果各自保存。
+
+### 4.4 续跑、版本核验与阶段耗时
+
+单次布线候选约需 30～50 分钟，一个选择集动辄十小时以上。`run_dse.tcl` 为此提供三项能力，均默认启用：
+
+| 能力 | 行为 |
+|---|---|
+| 已完成跳过 | 读入既有 `summary.csv`，`route` 阶段要求 synth+route 两行且 `<case>/route.dcp` 存在才跳过，跳过用例的旧行原样写回，不重复追加。中断后直接重跑同一命令即可续跑。 |
+| 版本兼容核验 | 读取 `<out>/manifest.json` 与 `out/generated/manifest.json` 的 `source_sha256` 块并逐字比较；不一致时在写入任何结果前报错退出，避免把不同 RTL/生成器版本的行混进同一 CSV。处理方式是换一个选择集名或把旧目录移走。 |
+| 阶段耗时统计 | `timing.csv` 逐用例记录 `synth_design`、`measure_synth`、`opt_design`、`place_design`、`phys_opt_design`、`route_design`、`measure_route`、`report_drc` 的实际墙钟秒数与状态；`timing_summary.txt` 给出各步骤合计/均值、完成数、本次实测数与剩余候选的预计小时数。 |
+
+日志同时在 stdout 打 `SKIP`、`DONE`、`FAILED` 和 `Selection ...: N case(s), M resumed, K to run`，便于在 `nohup` 日志中跟踪进度。
+
+调度顺序建议：先 `compare`（乘积边界的 W8/W4/W2 横向表），再 `compare_full_core`（完整 PE 的各精度 soft + 代表性 packing），最后才扩展 `compare_full` 的其余候选。四种阵列形状（2×1024、4×512、8×256、16×128）的扫描不属于当前优先项。
+
+2026-11-13 前的 `full` 批次基于提交 `9d98138`，只含 WB=2/4。它已停止，17 个已完成用例的 `route.dcp`、报告和 `summary.csv` 保留在原目录，用于阵列形状分析；其 manifest、日志与当时源码快照归档在 `dse/bg_pe/out/archive/full_9d98138/`。该批次的哈希与当前版本不同，`report.py` 与 `run_dse.tcl` 都会拒绝与新一轮结果合并。
 
 每个运行目录的 `selected_cases.txt` 记录本轮候选。`tables/comparison.md/.csv` 保留各位宽相对 soft 的降幅，`tables/horizontal.md/.csv` 汇总三位宽的 LUT、FF、Slice、DSP、功耗、时序和计算工作量。选择器的候选集合约束完整性检查，避免把本轮未选择的顶层算作缺测。
 
