@@ -71,7 +71,7 @@ module npu_core #(
         case(instruction_q[23:16])
             0: region_words=6*48*`V2_P/4;
             1: region_words=48*`V2_P/8;
-            2: region_words=768*`V2_C/16;
+            2: region_words=`V2_K_MAX*((`V2_C+31)/32);
             3: region_words=`V2_C/2;
             default: region_words=0;
         endcase
@@ -82,7 +82,8 @@ module npu_core #(
     wire [32:0] gemm_end={1'b0,ins_dst}+{20'd0,ins_outputs};
     wire [32:0] sm_in_end={1'b0,ins_src}+{1'b0,ins_count};
     wire [33:0] sm_out_end={2'd0,ins_dst}+{1'b0,ins_count,1'b0};
-    wire common_bad=(instruction_q[15:8]!=8'd1) ||
+    wire packed_w4_op=(opcode==2) || ((opcode==1) && (instruction_q[23:16]==2));
+    wire common_bad=(instruction_q[15:8]!=(packed_w4_op ? 8'd2 : 8'd1)) ||
                     (instruction_q[31:24]!=0) || (instruction_q[511:256]!=0);
     wire child_rst=rst || (run_valid && run_ready) || (npu_cs==S_FAIL);
     wire g_load_valid=!child_rst && (npu_cs==S_LOAD_SEND);
@@ -96,7 +97,7 @@ module npu_core #(
     wire [90:0] g_out;
     wire [279:0] g_status;
     wire g_status_ready=!child_rst && ((npu_cs==S_G_STATUS)||(npu_cs==S_G_STREAM));
-    bsc_accel_v2 u_bsc_accel_v2 (
+    bsc_accel_v2 #(.WEIGHT_W(4)) u_bsc_accel_v2 (
         .clk(clk),.rst(child_rst),.load_valid(g_load_valid),.load_ready(g_load_ready),
         .load_payload(g_load_payload),.load_rsp_valid(g_load_rsp_valid),
         .load_rsp_ready(g_load_rsp_ready),.load_rsp_payload(g_load_rsp),
@@ -206,7 +207,7 @@ module npu_core #(
                             soft_q<=0;
                             expected_q<={19'd0,ins_outputs};
                             if(instruction_q[23:16]!=0 || ins_src!=0 || ins_count!=0 ||
-                               ins_m==0 || ins_m>`V2_P || ins_n==0 || ins_n>`V2_C ||
+                               ins_cmd[118:115]!=4'd4 || ins_m==0 || ins_m>`V2_P || ins_n==0 || ins_n>`V2_C ||
                                ins_dst[3:0]!=0 || gemm_end>MEM_BYTES) begin
                                 error_code<=3;npu_cs<=S_FAIL;
                             end else npu_cs<=S_G_CMD;

@@ -27,6 +27,10 @@ rtl_v2/bsc/sparse_issue.v
 # ---- compute ---------------------------------------------------------
 rtl_v2/compute/operand_join.v
 rtl_v2/compute/dsp_mac_array.v
+rtl/bg_pe/bg_pe_dsp.sv
+rtl/bg_pe/bg_pe_tile.sv
+rtl/bg_pe/bg_pe_accumulate.sv
+rtl_v2/compute/dsp_mac_array_w4.sv
 
 # ---- output ----------------------------------------------------------
 rtl_v2/output/result_reader.v

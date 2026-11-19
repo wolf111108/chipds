@@ -37,7 +37,7 @@ def main()->int:
     generate(out/'vectors',a.p,a.c,a.seed,a.suite=='full')
     sources=[str(ROOT/s) for s in source_files()+SIM_SOURCES+['sim_board/uvm/board_host_if.sv','sim_board/uvm/board_uvm_pkg.sv','sim_board/uvm/tb_board_uvm.sv']]
     inc=[f'+incdir+{ROOT}/rtl_v2']
-    defines=[f'+define+V2_P={a.p}',f'+define+V2_C={a.c}',f'+define+TB_AXI={int(a.backend=="axi")}']
+    defines=['+define+BG_PE_BEHAVIORAL',f'+define+V2_P={a.p}',f'+define+V2_C={a.c}',f'+define+TB_AXI={int(a.backend=="axi")}']
     plusargs=[f'+TRAFFIC={out}/vectors/traffic.txt',f'+SEED={a.seed}','+UVM_MAX_QUIT_COUNT=1']
     if a.sim=='vcs':
         commands=[['vcs','-full64','-sverilog','-timescale=1ns/1ps','-ntb_opts','uvm-1.2',*inc,*defines,*sources,'-top','tb_board_uvm','-o',str(out/'simv')],

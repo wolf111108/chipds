@@ -41,7 +41,7 @@ class BoardClient:
 
     def capabilities(self) -> dict:
         magic, version, profile, maximum=struct.unpack("<4I",self.transact(PING).data)
-        if magic!=0x3155504e or version!=1:
+        if magic!=0x3155504e or version!=2:
             raise BoardError("board/protocol version mismatch")
         return {"p":profile&65535,"c":profile>>16,"softmax_max":maximum}
 
@@ -89,7 +89,7 @@ def run_demo(client:BoardClient) -> dict:
     if status["busy"] or not status["calibrated"]:
         raise BoardError(f"board not ready: {status}")
     a=[[0,-1,5,-8],[0,3,-2,4]]
-    w=[[9,-2],[2,-3],[-4,1],[1,-2]]
+    w=[[7,-2],[2,-3],[-4,1],[1,-2]]
     bias=[2,-1]; exp=[-2,-1]
     program=[]; cursor=0x1000
     images=pack_operands(a,w,bias,exp,p=capabilities["p"],c=capabilities["c"],act_bits=4)

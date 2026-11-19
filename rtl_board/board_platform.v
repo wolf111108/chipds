@@ -109,7 +109,7 @@ module board_platform #(
                     host_cs<=S_REPLY;
                     if(req_body[7:0]!=1 || req_body[47:32]!=0) rsp_code<=1;
                     else case(op)
-                        1: rsp_data<={32'd512,16'(`V2_C),16'(`V2_P),32'd1,32'h3155504e};
+                        1: rsp_data<={32'd512,16'(`V2_C),16'(`V2_P),32'd2,32'h3155504e};
                         6: rsp_data<={npu_retired,npu_pc,npu_error,29'd0,calibrated,npu_done,npu_busy};
                         2,3: begin
                             if(npu_busy) rsp_code<=4;

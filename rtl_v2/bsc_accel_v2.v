@@ -18,7 +18,7 @@
 `default_nettype none
 `include "config_v2.vh"
 
-module bsc_accel_v2 (
+module bsc_accel_v2 #(parameter integer WEIGHT_W = 8) (
     // Core rising-edge clock; spec 08 timing budget.
     input  wire                       clk,
     // Synchronous active-high reset; cancels valid/ownership.
@@ -87,9 +87,9 @@ module bsc_accel_v2 (
     wire                          w_req_valid, w_req_ready;
     wire [`V2_W_REQ_W-1:0]         w_req_payload;
     wire                          w_rsp_valid, w_rsp_ready;
-    wire [`V2_W_RSP_W-1:0]         w_rsp_payload;
+    wire [`V2_W_RSP_BITS(WEIGHT_W)-1:0]         w_rsp_payload;
     wire                          mac_valid, mac_ready;
-    wire [`V2_MAC_W-1:0]           mac_payload;
+    wire [`V2_MAC_BITS(WEIGHT_W)-1:0]           mac_payload;
     wire                          join_empty;
 
     // Closure and retirement are event channels, with no ready signal.
@@ -143,7 +143,7 @@ module bsc_accel_v2 (
         .out_stall           (out_stall)
     );
 
-    operand_store u_operand_store (
+    operand_store #(.WEIGHT_W(WEIGHT_W)) u_operand_store (
         .clk             (clk),
         .rst             (rst),
         .load_valid      (load_valid),
@@ -214,7 +214,7 @@ module bsc_accel_v2 (
         .tile_issued_payload (tile_issued_payload)
     );
 
-    operand_join u_operand_join (
+    operand_join #(.WEIGHT_W(WEIGHT_W)) u_operand_join (
         .clk             (clk),
         .rst             (rst),
         .context_i       (job_context),
@@ -235,20 +235,39 @@ module bsc_accel_v2 (
         .join_empty      (join_empty)
     );
 
-    dsp_mac_array u_dsp_mac_array (
-        .clk                (clk),
-        .rst                (rst),
-        .context_i          (job_context),
-        .start              (start),
-        .mac_enable         (mac_enable),
-        .mac_valid          (mac_valid),
-        .mac_ready          (mac_ready),
-        .mac_payload        (mac_payload),
-        .mac_retire_valid   (mac_retire_valid),
-        .mac_retire_payload (mac_retire_payload),
-        .pipe_empty         (pipe_empty),
-        .sum_tile           (sum_tile)
-    );
+    generate
+        if (WEIGHT_W == 4) begin : g_w4
+            dsp_mac_array_w4 u_dsp_mac_array (
+                .clk                (clk),
+                .rst                (rst),
+                .context_i          (job_context),
+                .start              (start),
+                .mac_enable         (mac_enable),
+                .mac_valid          (mac_valid),
+                .mac_ready          (mac_ready),
+                .mac_payload        (mac_payload),
+                .mac_retire_valid   (mac_retire_valid),
+                .mac_retire_payload (mac_retire_payload),
+                .pipe_empty         (pipe_empty),
+                .sum_tile           (sum_tile)
+            );
+        end else begin : g_legacy
+            dsp_mac_array u_dsp_mac_array (
+                .clk                (clk),
+                .rst                (rst),
+                .context_i          (job_context),
+                .start              (start),
+                .mac_enable         (mac_enable),
+                .mac_valid          (mac_valid),
+                .mac_ready          (mac_ready),
+                .mac_payload        (mac_payload),
+                .mac_retire_valid   (mac_retire_valid),
+                .mac_retire_payload (mac_retire_payload),
+                .pipe_empty         (pipe_empty),
+                .sum_tile           (sum_tile)
+            );
+        end
+    endgenerate
 
     result_reader u_result_reader (
         .clk          (clk),

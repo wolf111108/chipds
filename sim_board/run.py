@@ -32,7 +32,7 @@ def source_files() -> list[str]:
 
 
 def hashes() -> dict[str,str]:
-    folders=['rtl_npu','rtl_board','sim_board','host/board_v1','rtl_v2','rtl/dsp']
+    folders=['rtl_npu','rtl_board','sim_board','host/board_v1','rtl_v2','rtl/dsp','rtl/bg_pe']
     files=[]
     for folder in folders:
         files.extend(p for p in (ROOT/folder).rglob('*') if p.is_file() and p.suffix in {'.py','.v','.sv','.svh','.vh','.f'} and '__pycache__' not in p.parts and 'out' not in p.parts)
@@ -94,7 +94,7 @@ def main() -> int:
         result['vectors_sha256']=hashlib.sha256((out/'vectors/traffic.txt').read_bytes()).hexdigest()
         def compile_tb(name,top,defines=(),extra_sources=()):
             executable=out/(name+'.vvp')
-            command=iv+['-g2012','-Wall',f'-DV2_P={args.p}',f'-DV2_C={args.c}',*defines,'-s',top,'-c','rtl_board/filelist.f',*SIM_SOURCES,*extra_sources,f'sim_board/{top}.sv','-o',str(executable)]
+            command=iv+['-g2012','-Wall','-DBG_PE_BEHAVIORAL',f'-DV2_P={args.p}',f'-DV2_C={args.c}',*defines,'-s',top,'-c','rtl_board/filelist.f',*SIM_SOURCES,*extra_sources,f'sim_board/{top}.sv','-o',str(executable)]
             execute(name+'_compile',command)
             return executable
         divider=compile_tb('divider','tb_divider')

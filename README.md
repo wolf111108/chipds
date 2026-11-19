@@ -2,6 +2,8 @@
 
 ## VC709 重建交付：UART + 指令 BRAM + GEMM / Softmax
 
+板级 NPU 采用固定 signed INT4 权重、紧凑权重镜像和 DSE 2×3 PE。实验配置、50% BG 跳过、分段延迟与 SAIF 功耗复现见 [W4 NPU 验证记录](docs/experiments/NPU_W4.md)。
+
 新增真实 RTL、独立 Python 参考模型、UART/AXI 行为仿真、板级 UVM 和上位机串口客户端。源码与使用入口见 [第一版上板验证平台](docs/board_v1/README.md)；实际结果与未验收边界见 [验证记录](docs/board_v1/VERIFICATION.md)。
 
 ```sh
@@ -13,7 +15,7 @@ Python 3.10+、Icarus 12+；默认 P2/C16。这里的功能仿真通过不等同
 
 ---
 
-当前开发分支：`docs/bsc-dsp-v2-spec`。v2 使用双 BSC bank、共享 K 精确稀疏跳过、2×2 DSP packing、ACC32 累加和三级 PoT/RNE 量化流水线。一个 job 完成一个输出 tile 的完整 K 归约；较大 M/N 由主机分块。
+当前开发分支：`docs/bsc-dsp-v2-spec`。独立 v2 core 的默认配置使用双 BSC bank、共享 K 精确稀疏跳过、2×2 DSP packing、ACC32 累加和三级 PoT/RNE 量化流水线。一个 job 完成一个输出 tile 的完整 K 归约；较大 M/N 由主机分块。
 
 | 合同 | 当前范围 |
 | --- | --- |

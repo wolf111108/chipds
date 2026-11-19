@@ -22,7 +22,7 @@ CRC错误帧不产生存储或启动副作用，返回 BAD_FRAME。版本/保留
 
 | op | 名称 | 参数 / 行为 |
 |---|---|---|
-| 1 | PING | 返回4个uint32：magic=0x3155504E、版本1、P低16/C高16、Softmax上限512 |
+| 1 | PING | 返回4个uint32：magic=0x3155504E、版本2、P低16/C高16、Softmax上限512 |
 | 2 | WRITE | 地址16字节对齐；data16；auxiliary 为16个字节写使能；完成后ACK |
 | 3 | READ | 地址16字节对齐；返回完整16字节 |
 | 4 | IMEM_WRITE | 指令 BRAM 字节地址16对齐、范围[0,4096)；auxiliary必须FFFF |
@@ -39,7 +39,7 @@ STATUS flags：bit0 busy，bit1 done，bit2 calibrated。done/error 保持到下
 
 | uint32 word | 内容 |
 |---|---|
-| 0 | bits7:0 opcode；bits15:8 version=1；bits23:16 region；bits31:24 保留0 |
+| 0 | bits7:0 opcode；bits15:8 version（WEIGHT LOAD 和 GEMM 为 2，其他为 1）；bits23:16 region；bits31:24 保留0 |
 | 1 | source，DDR字节地址 |
 | 2 | destination，DDR或片上区域内字节偏移 |
 | 3 | count，语义由opcode决定 |
@@ -55,11 +55,11 @@ STATUS flags：bit0 busy，bit1 done，bit2 calibrated。done/error 保持到下
 
 所有DDR有效字节范围必须落在1 MiB窗口内，LOAD的完整16字节读范围也受检查；目的片上区域不能越界。长度和地址加法用加宽位宽判断，不接受32位回绕。最后不足16字节的GEMM/Softmax结果只打开对应WSTRB，保留目的区域尾部字节。
 
-LOAD region沿用原设计：0 ACT_BG，1 ACT_SIGN，2 WEIGHT，3 QPARAM；destination 是本region内**字节**偏移，转换到原load接口时除16。`host/board_v1/reference.py::pack_operands` 提供布局实现，完整原字节公式见 `docs/spec_v2/02_PROTOCOLS.md`。
+LOAD region沿用原设计：0 ACT_BG，1 ACT_SIGN，2 WEIGHT，3 QPARAM；destination 是本region内**字节**偏移，转换到原load接口时除16。`host/board_v1/reference.py::pack_operands` 提供布局实现，WEIGHT 每个 K 行从 128 位字边界起始，每字容纳 32 个 signed INT4，低通道在低 nibble。行占 ceil(C/32) 个字，尾部补零。旧版 WEIGHT LOAD/GEMM 指令会触发版本错误。其他区域公式见 `docs/spec_v2/02_PROTOCOLS.md`。
 
 GEMM cmd128位域：version[7:0]=1；job_id[23:8]；m_base[55:24]；n_base[87:56]；M[91:88]；N[100:92]；K[110:101]；act_bits[114:111]；weight_bits[118:115]；out_bits[122:119]；skip_enable[123]；reserved[127:124]=0。
 
-支持ACT4/6/8/10/12、W4/W8、Q4/Q8，bias32、PoT exponent -31..31。NPU并不返回旧core完整统计payload；当前板级返回PC、retired和错误码，旧core在sim_v2环境仍可验证全部统计。
+支持ACT4/6/8/10/12、固定 W4、Q4/Q8，bias32、PoT exponent -31..31。NPU并不返回旧core完整统计payload；当前板级返回PC、retired和错误码，旧core在sim_v2环境仍可验证全部统计。
 
 NPU错误码：1非法指令/版本/保留字段；2非法PC/未初始化指令；3维度/布局/地址范围错误；4内存响应错误；5core LOAD错误；6结果数量/last不匹配；7非法FSM；0x100+core code 表示原GEMM命令错误，例如0x101版本错误。错误停止后先检查原因，重新装载再RUN；部分结果与之前成功的指令写入不会自动回滚。
 

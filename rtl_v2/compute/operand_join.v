@@ -21,7 +21,7 @@
 `include "config_v2.vh"
 `default_nettype none
 
-module operand_join (
+module operand_join #(parameter integer WEIGHT_W = 8) (
     // Core rising-edge clock; spec 08 timing budget.
     input  wire                       clk,
     // Synchronous active-high reset; cancels valid/ownership.
@@ -49,14 +49,14 @@ module operand_join (
     // Consumer acceptance; transfer occurs on valid && ready.
     output wire                       w_rsp_ready,
     // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M08 in 03_MODULES.md.
-    input  wire [`V2_W_RSP_W-1:0]      w_rsp_payload,
+    input  wire [`V2_W_RSP_BITS(WEIGHT_W)-1:0]      w_rsp_payload,
 
     // Producer valid; holds with payload until ready or reset.
     output wire                       mac_valid,
     // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       mac_ready,
     // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M08 in 03_MODULES.md.
-    output wire [`V2_MAC_W-1:0]        mac_payload,
+    output wire [`V2_MAC_BITS(WEIGHT_W)-1:0]        mac_payload,
 
     // Event: issue and weight request accepted atomically.
     output wire                       issue_fire,
@@ -70,7 +70,7 @@ module operand_join (
     reg [`V2_W_REQ_W-1:0] slot_tag_q    [0:SLOT_COUNT-1];
     reg [2*`V2_P-1:0]    slot_bg_q     [0:SLOT_COUNT-1];
     reg [`V2_P-1:0]      slot_sign_q   [0:SLOT_COUNT-1];
-    reg [8*`V2_C-1:0]    slot_weight_q [0:SLOT_COUNT-1];
+    reg [WEIGHT_W*`V2_C-1:0]    slot_weight_q [0:SLOT_COUNT-1];
     reg [SLOT_COUNT-1:0] occupied_q;
     reg [SLOT_COUNT-1:0] weight_valid_q;
     reg [1:0]           head_q;
@@ -110,8 +110,8 @@ module operand_join (
     wire response_matches =
         occupied_q[response_slot] && !weight_valid_q[response_slot] &&
         (slot_tag_q[response_slot] == response_tag);
-    wire [8*`V2_C-1:0] response_weight =
-        w_rsp_payload[`V2_W_REQ_W +: 8*`V2_C];
+    wire [WEIGHT_W*`V2_C-1:0] response_weight =
+        w_rsp_payload[`V2_W_REQ_W +: WEIGHT_W*`V2_C];
 
     assign w_rsp_ready = !rst && !start && w_rsp_valid && response_matches;
     wire w_rsp_fire = w_rsp_valid && w_rsp_ready;
@@ -149,9 +149,9 @@ module operand_join (
 
             if (w_rsp_fire) begin
                 for (channel = 0; channel < `V2_C; channel = channel + 1) begin
-                    slot_weight_q[response_slot][8*channel +: 8] <=
+                    slot_weight_q[response_slot][WEIGHT_W*channel +: WEIGHT_W] <=
                         ($unsigned(channel) < {23'd0, channel_count})
-                        ? response_weight[8*channel +: 8] : 8'd0;
+                        ? response_weight[WEIGHT_W*channel +: WEIGHT_W] : {WEIGHT_W{1'b0}};
                 end
                 weight_valid_q[response_slot] <= 1'b1;
             end

@@ -55,7 +55,7 @@ def pad16(data: bytes) -> bytes:
 
 def pack_operands(a: list[list[int]], w: list[list[int]], bias: list[int],
                   exponents: list[int], *, p: int, c: int, act_bits: int = 8,
-                  weight_bits: int = 8) -> list[LoadImage]:
+                  weight_bits: int = 4) -> list[LoadImage]:
     """Prepare RAW two's-complement BG/sign images; complement/+1 remain in RTL.
 
     Emit just the active K segments of each BG, at the fixed 48-segment stride.
@@ -64,7 +64,7 @@ def pack_operands(a: list[list[int]], w: list[list[int]], bias: list[int],
     m, k, n = len(a), len(w), len(w[0])
     if p not in (2, 4, 8) or c < 16 or c > 256 or c % 16 or not (1 <= m <= p and 1 <= n <= c and 1 <= k <= 768):
         raise ValueError("invalid hardware profile or dimensions")
-    if act_bits not in (4,6,8,10,12) or weight_bits not in (4,8):
+    if act_bits not in (4,6,8,10,12) or weight_bits != 4:
         raise ValueError("unsupported operand width")
     if any(len(row)!=k for row in a) or any(len(row)!=n for row in w):
         raise ValueError("ragged matrix")
@@ -97,7 +97,12 @@ def pack_operands(a: list[list[int]], w: list[list[int]], bias: list[int],
                     value |= 1 << (16*t+kk)
         data.extend(value.to_bytes(p*2,"little"))
     images.append(LoadImage(1,0,pad16(bytes(data))))
-    weights=bytes((w[kk][cc]&255) if cc<n else 0 for kk in range(k) for cc in range(c))
+    # K-major rows start at a fresh BRAM word, including C=16 or C=48.
+    stride = ((c + 31) // 32) * 16
+    weights = bytearray(k * stride)
+    for kk, row in enumerate(w):
+        for cc, value in enumerate(row):
+            weights[kk * stride + cc // 2] |= (value & 15) << (4 * (cc % 2))
     images.append(LoadImage(2,0,pad16(weights)))
     q=bytearray(c*8)
     for cc in range(n):

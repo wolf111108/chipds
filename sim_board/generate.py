@@ -23,7 +23,7 @@ class Suite:
         if bad_crc: raw[-1]^=1
         self.emit(0,request=bytes(raw),expected=frame.reply(code,result).encode())
     def ping(self):
-        self.frame(PING,result=struct.pack('<4I',0x3155504e,1,self.p|(self.c<<16),512))
+        self.frame(PING,result=struct.pack('<4I',0x3155504e,2,self.p|(self.c<<16),512))
     def write(self,address:int,data:bytes):
         for off in range(0,len(data),16):
             chunk=data[off:off+16]
@@ -44,7 +44,7 @@ class Suite:
         self.emit(1,10000,frame.encode(),frame.reply(data=struct.pack('<4I',6,error,pc,retired)).encode())
     def result(self,address:int,data:bytes,sentinel:int=0x6d):
         self.check(address,data+bytes([sentinel])*((-len(data))%16))
-    def gemm(self,name:str,a:list[list[int]],w:list[list[int]],bias:list[int],exp:list[int],ab:int=8,wb:int=8,ob:int=8,chain:bool=False):
+    def gemm(self,name:str,a:list[list[int]],w:list[list[int]],bias:list[int],exp:list[int],ab:int=8,wb:int=4,ob:int=8,chain:bool=False):
         prog=[];cursor=0x1000
         images=pack_operands(a,w,bias,exp,p=self.p,c=self.c,act_bits=ab,weight_bits=wb)
         for image in images:
@@ -113,23 +113,23 @@ def build_suite(p:int,c:int,seed:int,full:bool=False,physical:bool=False) -> Sui
         partial=Frame(PING,20).encode()
         s.emit(6,13,request=partial);s.emit(3,600);s.ping()
         s.emit(6,9,request=partial);s.emit(7);s.ping()
-    s.gemm('walkthrough',[[0,-1,5,-8],[0,3,-2,4]],[[9,-2],[2,-3],[-4,1],[1,-2]],[2,-1],[-2,-1],ab=4,chain=True)
+    s.gemm('walkthrough',[[0,-1,5,-8],[0,3,-2,4]],[[7,-2],[2,-3],[-4,1],[1,-2]],[2,-1],[-2,-1],ab=4,chain=True)
     s.softmax('all_equal_512',[127]*512,busy_checks=True)
     if not physical:
         s.softmax('negative_maximum',[-128,-127,-126,-125,-128])
         s.softmax('signed_extremes',[-128,127,-1,0,32,-32,127,126,95,94,93,63,62,61,0,1,2],in_place=True)
     if full:
         for ab in (4,6,8,10,12):
-            for wb in (4,8):
-                m=max(1,p-1);n=min(c,17);k=17
-                rng=s.rng
-                a=[[rng.randrange(-(1<<(ab-1)),1<<(ab-1)) if rng.randrange(4) else 0 for _ in range(k)] for _ in range(m)]
-                w=[[rng.randrange(-(1<<(wb-1)),1<<(wb-1)) for _ in range(n)] for _ in range(k)]
-                s.gemm(f'random_A{ab}_W{wb}',a,w,[rng.randrange(-100,100) for _ in range(n)],[-(ab+wb-5)]*n,ab,wb,4 if wb==4 else 8)
+            wb=4
+            m=max(1,p-1);n=min(c,17);k=17
+            rng=s.rng
+            a=[[rng.randrange(-(1<<(ab-1)),1<<(ab-1)) if rng.randrange(4) else 0 for _ in range(k)] for _ in range(m)]
+            w=[[rng.randrange(-(1<<(wb-1)),1<<(wb-1)) for _ in range(n)] for _ in range(k)]
+            s.gemm(f'random_A{ab}_W{wb}',a,w,[rng.randrange(-100,100) for _ in range(n)],[-(ab+wb-5)]*n,ab,wb,4 if wb==4 else 8)
         s.gemm('zero_skip_all',[[0]*17 for _ in range(p)],[[1]*c for _ in range(17)],list(range(c)),[-1]*c)
         s.gemm('negative_lsb_compensation',[[-1]*17 for _ in range(p)],[[(-1)**cc for cc in range(c)] for _ in range(17)],[0]*c,[-1]*c)
         s.gemm('K768',[[((kk+t)%7)-3 for kk in range(768)] for t in range(p)],[[((kk+cc)%5)-2 for cc in range(min(c,5))] for kk in range(768)],[0]*min(c,5),[-2]*min(c,5))
-        s.gemm('exponent_extremes',[[1]],[[-128,127,1,1]],[0,0,2147483647,-2147483648],[31,31,-31,-31])
+        s.gemm('exponent_extremes',[[1]],[[-8,7,1,1]],[0,0,2147483647,-2147483648],[31,31,-31,-31])
         for length in (1,2,12,16,255,256,511):
             row=[s.rng.randrange(-128,128) for _ in range(length)]
             s.softmax(f'random_N{length}',row)
@@ -140,6 +140,12 @@ def build_suite(p:int,c:int,seed:int,full:bool=False,physical:bool=False) -> Sui
         s.program([bytes(invalid)]);s.run();s.poll(1,0,0)
         s.program([Instruction.softmax(0x88000,0x89000,0)]);s.run();s.poll(3,0,0)
         s.program([Instruction.load(2,0xfffffff0,0,0xffffffff)]);s.run();s.poll(3,0,0)
+        legacy = bytearray(Instruction.load(2,0,0,1).encode())
+        legacy[1]=1
+        s.program([bytes(legacy)]);s.run();s.poll(1,0,0)
+        # Reject a byte-weight command on the fixed-W4 NPU.
+        w8 = (gemm_command(1,1,1) & ~(15 << 115)) | (8 << 115)
+        s.program([Instruction.gemm(w8,0x80000)]);s.run();s.poll(3,0,0)
         # Core invalid version is reported without output, after valid LOADs.
         s.program([Instruction.gemm(gemm_command(1,1,1)|2,0x80000)])
         s.run();s.poll(0x101,0,0)

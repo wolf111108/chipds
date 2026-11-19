@@ -56,8 +56,10 @@
 `define V2_DESC_W     (`V2_TILE_META_W + 16 + 5 + 64)        // + keep/edn/addr_list
 `define V2_ISSUE_W    (`V2_TILE_META_W + 4 + 2*`V2_P + `V2_P)
 `define V2_W_REQ_W    (16 + 2 + 16 + 3 + 10)                 // 47
-`define V2_W_RSP_W    (`V2_W_REQ_W + 8*`V2_C)
-`define V2_MAC_W      (16 + 16 + 3 + 10 + 2*`V2_P + `V2_P + 8*`V2_C)
+`define V2_W_RSP_BITS(w) (`V2_W_REQ_W + (w)*`V2_C)
+`define V2_W_RSP_W    `V2_W_RSP_BITS(8)
+`define V2_MAC_BITS(w) (45 + 3*`V2_P + (w)*`V2_C)
+`define V2_MAC_W      `V2_MAC_BITS(8)
 `define V2_QIN_W      (82 + 32 + 32 + 7 + 1)                 // meta+acc+bias+exp+fmt
 `define V2_OUT_W      (16 + 32 + 32 + 1 + 1 + 8 + 1)         // 91
 `define V2_STATUS_W   280

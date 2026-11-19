@@ -22,7 +22,7 @@
 `include "config_v2.vh"
 `default_nettype none
 
-module operand_store (
+module operand_store #(parameter integer WEIGHT_W = 8) (
     // Core rising-edge clock; spec 08 timing budget.
     input  wire                       clk,
     // Synchronous active-high reset; cancels valid/ownership.
@@ -69,7 +69,7 @@ module operand_store (
     // Consumer acceptance; transfer occurs on valid && ready.
     input  wire                       w_rsp_ready,
     // Packed LSB-first fields; docs/spec_v2/02_PROTOCOLS.md, M02 in 03_MODULES.md.
-    output wire [`V2_W_RSP_W-1:0]      w_rsp_payload,
+    output wire [`V2_W_RSP_BITS(WEIGHT_W)-1:0]      w_rsp_payload,
 
     // Static QPARAM64 per channel, lane0 at LSB; spec 02 section 2.
     output wire [64*`V2_C-1:0]         qtable
@@ -78,12 +78,12 @@ module operand_store (
         (`V2_G_MAX * `V2_SEG_MAX * `V2_BG_BITS + 127) / 128;
     localparam [31:0] ACT_SIGN_WORDS =
         (`V2_SEG_MAX * `V2_SIGN_BITS + 127) / 128;
-    localparam [31:0] WEIGHT_WORDS = (`V2_K_MAX * `V2_C + 15) / 16;
+    localparam integer WEIGHT_WORDS_PER_ROW = (`V2_C * WEIGHT_W + 127) / 128;
+    localparam [31:0] WEIGHT_WORDS = `V2_K_MAX * WEIGHT_WORDS_PER_ROW;
     localparam [31:0] QPARAM_WORDS = (8 * `V2_C + 15) / 16;
     localparam [31:0] SEGMENT_STRIDE = `V2_SEG_MAX;
     localparam [31:0] ACT_TILE_BITS = `V2_BG_BITS;
     localparam [31:0] SIGN_TILE_BITS = `V2_SIGN_BITS;
-    localparam [31:0] WEIGHT_WORDS_PER_ROW = `V2_C / 16;
     localparam integer ACT_RESPONSE_W =
         `V2_TILE_META_W + `V2_BG_BITS + `V2_SIGN_BITS;
     localparam integer ACT_DEPTH = `V2_ACT_RSP_DEPTH;
@@ -281,18 +281,17 @@ module operand_store (
         end
     end
 
-    // Each complete weight occupies a byte in both W4 and W8 modes.
-    // C is a multiple of 16, so rows and their load words are aligned.
+    // Rows are 128-bit aligned. Each word carries 32 W4 lanes or 16 byte lanes.
     wire [9:0] weight_k_abs = w_req_payload[46:37];
     wire weight_addr_valid = (weight_k_abs < `V2_K_MAX);
     wire weight_write = load_fire && load_addr_valid && (load_region == 2'd2);
     wire [31:0] weight_write_bank = {16'd0, load_word_addr} % WEIGHT_WORDS_PER_ROW;
     wire [31:0] weight_write_row = {16'd0, load_word_addr} / WEIGHT_WORDS_PER_ROW;
-    wire [8*`V2_C-1:0] weight_read;
+    wire [128*WEIGHT_WORDS_PER_ROW-1:0] weight_read;
     wire weight_read_enable;
     genvar weight_bank;
     generate
-        for (weight_bank = 0; weight_bank < `V2_C/16;
+        for (weight_bank = 0; weight_bank < WEIGHT_WORDS_PER_ROW;
              weight_bank = weight_bank + 1) begin : g_weight_bank
             localparam [31:0] BANK_INDEX = weight_bank;
             wire bank_write = weight_write && (weight_write_bank == BANK_INDEX);
@@ -316,7 +315,7 @@ module operand_store (
     reg [`V2_W_REQ_W-1:0] weight_read_meta_q;
     reg                    weight_read_valid_q;
     reg [1:0]              weight_read_slot_q;
-    reg [`V2_W_RSP_W-1:0] weight_response_q [0:WEIGHT_DEPTH-1];
+    reg [`V2_W_RSP_BITS(WEIGHT_W)-1:0] weight_response_q [0:WEIGHT_DEPTH-1];
     reg [WEIGHT_DEPTH-1:0] weight_response_valid_q;
     reg [1:0]              weight_head_q;
     reg [1:0]              weight_tail_q;
@@ -344,7 +343,7 @@ module operand_store (
                 weight_tail_q         <= weight_tail_q + 2'd1;
             end
             if (weight_read_valid_q) begin
-                weight_response_q[weight_read_slot_q]       <= {weight_read, weight_read_meta_q};
+                weight_response_q[weight_read_slot_q]       <= {weight_read[WEIGHT_W*`V2_C-1:0], weight_read_meta_q};
                 weight_response_valid_q[weight_read_slot_q] <= 1'b1;
             end
             if (w_rsp_fire) begin
