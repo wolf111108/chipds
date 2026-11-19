@@ -1,17 +1,26 @@
 # Legal synthetic activity -> RTL SAIF -> annotate existing route checkpoint.
 # Usage: run_activity.tcl routed_run_dir case a_zero_pct w_zero_pct w4|w8 ?samples?
 # This is activity-annotated estimation, not post-route timing simulation.
-if {[llength $argv] < 5 || [llength $argv] > 6} {
+set prepared [expr {[lindex $argv 0] eq "prepared_w4"}]
+if {$prepared && [llength $argv] == 4} {
+    lassign $argv unused out name campaign
+} elseif {!$prepared && [llength $argv] >= 5 && [llength $argv] <= 6} {
+    lassign $argv out name az wz mode samples
+    if {$samples eq ""} { set samples 4096 }
+} else {
     error "Usage: run_activity.tcl routed_run_dir case a_zero_pct w_zero_pct w4|w8 ?samples?"
 }
-lassign $argv out name az wz mode samples
-if {$samples eq ""} { set samples 4096 }
 set out [file normalize $out]
 set here [file dirname [file normalize [info script]]]
 set root [file normalize [file join $here ../..]]
 set generated [file join $here out generated]
 set helper [file join $here activity.py]
-set activity [string trim [exec python3 $helper $out $name $az $wz $mode --samples $samples]]
+if {$prepared} {
+    set activity [file join $campaign $name]
+    set generated $activity
+} else {
+    set activity [string trim [exec python3 $helper $out $name $az $wz $mode --samples $samples]]
+}
 set f [open [file join $activity run.args] r]
 lassign [read $f] period sample_count core
 close $f
@@ -31,7 +40,13 @@ set_property xsim.simulate.runtime 0ns [get_filesets sim_1]
 set_property xsim.elaborate.debug_level all [get_filesets sim_1]
 update_compile_order -fileset sim_1
 launch_simulation -mode behavioral
-run [expr {64*$period}] ns
+# Open the campaign window between the last warmup rising edge and the
+# falling edge which drives the first measured input.
+if {$prepared} {
+    run [expr {63.75*$period}] ns
+} else {
+    run [expr {64*$period}] ns
+}
 set saif [file join $activity activity.saif]
 open_saif $saif
 log_saif [get_objects -r /tb_activity/dut/*]
@@ -42,6 +57,19 @@ close_project
 open_checkpoint [file join $out $name route.dcp]
 read_saif -strip_path tb_activity/dut -out_file [file join $activity saif_annotation.rpt] $saif
 report_power -file [file join $activity power_saif.rpt]
+if {$prepared} {
+    foreach bus {d w} {
+        set port [get_ports [format {%s[0]} $bus]]
+        set activity_report [report_switching_activity -return_string $port]
+        puts $activity_report
+        if {![regexp -nocase {\((S|SAIF)\)} $activity_report]} {
+            error "No SAIF toggle-rate annotation for $port; inspect read_saif output"
+        }
+    }
+    report_switching_activity -file [file join $activity input_activity.rpt] [get_ports -filter {DIRECTION == IN}]
+}
 close_design
-puts [exec python3 $helper $out $name $az $wz $mode --samples $samples --finish]
+if {!$prepared} {
+    puts [exec python3 $helper $out $name $az $wz $mode --samples $samples --finish]
+}
 puts "Inspect saif_annotation.rpt and power confidence before interpreting savings."

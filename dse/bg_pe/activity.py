@@ -106,9 +106,18 @@ def main():
         (directory/'run.args').write_text(f"{m['period_ns']} {a.samples} {s.get('core','-')}\n")
         print(directory.resolve())
         return
-    report = (directory/'power_saif.rpt').read_text()
+    model = f'saif_synthetic_a{a.a_zero}_w{a.w_zero}_{a.mode}_n{a.samples}_seed20261112'
+    q = power_row(m, directory/'power_saif.rpt', model)
+    with (directory/'power_summary.csv').open('w') as f:
+        writer=csv.DictWriter(f, fieldnames=list(q))
+        writer.writeheader(); writer.writerow(q)
+    print(directory/'power_summary.csv')
+
+
+def power_row(m, report_path, model):
+    report = report_path.read_text()
     q = {key: m[key] for key in ('case', 'part', 'period_ns', 'products_per_cycle', 'dsp48e1', 'setup_slack_ns', 'hold_slack_ns')}
-    q['activity_model'] = f'saif_synthetic_a{a.a_zero}_w{a.w_zero}_{a.mode}_n{a.samples}_seed20261112'
+    q['activity_model'] = model
     for label, key in (('Total On-Chip Power', 'total_on_chip_w'), ('Dynamic', 'dynamic_w'), ('Device Static', 'device_static_w')):
         found = re.search(r'^\s*\|\s*'+re.escape(label)+r'\s*\(W\)\s*\|\s*(<?)\s*([0-9]+(?:\.[0-9]+)?)\s*\|', report, re.M)
         if not found:
@@ -117,10 +126,7 @@ def main():
     dynamic = q['dynamic_w']
     energy = float(dynamic.lstrip('<'))*float(m['period_ns'])*1000/int(m['products_per_cycle'])
     q['dynamic_pj_per_product'] = ('<' if dynamic.startswith('<') else '')+f'{energy:.6g}'
-    with (directory/'power_summary.csv').open('w') as f:
-        writer=csv.DictWriter(f, fieldnames=list(q))
-        writer.writeheader(); writer.writerow(q)
-    print(directory/'power_summary.csv')
+    return q
 
 
 if __name__ == '__main__':
