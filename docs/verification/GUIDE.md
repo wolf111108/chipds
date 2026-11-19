@@ -19,7 +19,7 @@ python sim_v2/run.py core --p 2 --c 16 --seed 1 --check-checker
 
 **验收口径：模型单测、UVM静态编译、portable RTL仿真和UVM动态回归分别记录。** 当前RTL已实现；旧骨架和接口缺口结论仅保留在历史记录中。当前环境与执行结果统一见 [VALIDATION](VALIDATION.md)。
 
-`quant`/`core`/`dsp`默认使用Icarus；可用 `--rtl-sim verilator` 切换。`VERILATOR`可指定可执行文件，`VERILATOR_FLAGS`可追加工具安装所需的编译参数。Verilator使用两态执行，不能替代四态X传播验证。Verilator的DSP入口只验证backend=0；厂商库回归由Icarus/Vivado单列。
+`quant`/`core`/`dsp`/`bram`默认使用Icarus；可用 `--rtl-sim verilator` 切换。`VERILATOR`可指定可执行文件，`VERILATOR_FLAGS`可追加工具安装所需的编译参数。二者都不可用时，`--rtl-sim vcs` 用同一份便携TB在VCS上编译运行（`VCS`可指定可执行文件）。VCS只接受 `+incdir+`/`+define+`，`-I`/`-D` 会被静默当作VPI属性，脚本已代换。VCS在 `$fatal` 后仍返回0，负向检查以日志中的 `Fatal:` 行识别失败。Verilator使用两态执行，不能替代四态X传播验证。Verilator的DSP入口只验证backend=0；厂商库回归由Icarus/Vivado单列。
 
 典型 UVM 回归流程（仓库根目录）：
 
@@ -115,4 +115,4 @@ M01 完整成功结束链由 `v2_job_controller_completion_test` 验证，已加
 
 ## BRAM行为回归
 
-`python sim_v2/run.py bram --p 8 --c 256 --seed 42 --check-checker` 执行wrapper与operand_store公开接口测试，无需UVM或Vivado。支持 `--rtl-sim iverilog/verilator`；portable批量回归已纳入bram。真实BMG对照入口为 `scripts/vivado/sim_bram.tcl`。配置与边界见 [BRAM_BACKEND](../rtl_v2/BRAM_BACKEND.md)。
+`python sim_v2/run.py bram --p 8 --c 256 --seed 42 --check-checker` 执行wrapper与operand_store公开接口测试，无需UVM或Vivado。支持 `--rtl-sim iverilog/verilator/vcs`；portable批量回归已纳入bram。真实BMG对照入口为 `scripts/vivado/sim_bram.tcl`。配置与边界见 [BRAM_BACKEND](../rtl_v2/BRAM_BACKEND.md)。

@@ -34,7 +34,7 @@ Python 3.10+、Icarus 12+；默认 P2/C16。这里的功能仿真通过不等同
 
 ## 构建与检查
 
-从仓库根目录运行。Python模型只用标准库；静态检查需要锁定的pyslang；可移植RTL回归使用Icarus Verilog；core/quant也支持 `--rtl-sim verilator`。
+从仓库根目录运行。Python模型只用标准库；静态检查需要锁定的pyslang；可移植RTL回归使用Icarus Verilog；core/quant/dsp/bram也支持 `--rtl-sim verilator`，两者都不可用时可用 `--rtl-sim vcs`。
 
 ```sh
 python -m pip install -r sim_v2/requirements-lint.txt

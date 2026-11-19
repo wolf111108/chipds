@@ -69,6 +69,15 @@ def require_uvm_pass(output, model_only=False):
     return marker in output and seen == {'ERROR', 'FATAL'} and all(int(value) == 0 for _, value in counts)
 
 
+def checker_detected(fault_code, log, marker):
+    """A negative vector counts as detected when its marker appears in a run
+    that reported failure. VCS prints a Fatal banner but still exits 0, so the
+    exit code alone is not a portable signal."""
+    if marker not in log:
+        return False
+    return fault_code != 0 or re.search(r'^Fatal:', log, re.MULTILINE) is not None
+
+
 def portable_commands(args, out, top, sources, includes, defines, vectors):
     """Compile the same real RTL testbench with either portable simulator."""
     plus = ([] if vectors is None else ['+VECTORS=' + str(vectors)]) + [f'+SEED={args.seed}']
@@ -81,6 +90,18 @@ def portable_commands(args, out, top, sources, includes, defines, vectors):
                  '-CFLAGS', '-std=c++20', *flags, *includes, *defines,
                  '--top-module', top, '--Mdir', str(obj), *sources],
                 [str(obj / ('V' + top)), *plus]]
+    if args.rtl_sim == 'vcs':
+        # VCS reads include and define options as +incdir+/+define+; the -I/-D
+        # aliases are silently reclassified as unused VPI attributes, so a
+        # profile passed that way would fall back to the header defaults.
+        compiler = find('vcs', 'VCS')
+        binary = out / 'simv'
+        options = ['+incdir+' + value[2:] if value.startswith('-I') else
+                   '+define+' + value[2:] if value.startswith('-D') else value
+                   for value in (*includes, *defines)]
+        return [[compiler, '-full64', '-sverilog', '-timescale=1ns/1ps', *options,
+                 *sources, '-top', top, '-Mdir=' + str(out / 'csrc'), '-o', str(binary)],
+                [str(binary), *plus]]
     compiler = find('iverilog', 'IVERILOG')
     runtime = find('vvp', 'VVP')
     binary = out / (top + '.vvp')
@@ -142,7 +163,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['list', 'models', 'quant', 'lint', 'uvm', 'dsp', 'core', 'bram'])
     parser.add_argument('--sim', choices=['vcs', 'xrun', 'questa', 'verilator'], default='vcs')
-    parser.add_argument('--rtl-sim', choices=['iverilog', 'verilator'], default='iverilog',
+    parser.add_argument('--rtl-sim', choices=['iverilog', 'verilator', 'vcs'], default='iverilog',
                         help='portable quant/core/DSP/BRAM backend; UVM uses --sim')
     parser.add_argument('--target', choices=['system', 'units', 'all'], default='units')
     parser.add_argument('--test')
@@ -196,7 +217,7 @@ def main():
             receipt['commands'].append(command)
             status, output = run_step(command, out / 'lint.log', args.timeout, args.dry_run)
         elif args.action == 'dsp':
-            if args.rtl_sim == 'verilator':
+            if args.rtl_sim in ('verilator', 'vcs'):
                 sources = ['rtl/dsp/' + name + '.sv' for name in
                            ('dsp48e1_mul_model', 'dsp48e1_mul', 'bg_dsp_pack_2x2', 'bg_dsp_mac_2x2')]
                 sources.append('tests/dsp/tb_dsp_packing.sv')
@@ -256,7 +277,7 @@ def main():
                     command = commands[1] + ['+FAULT_EXPECTED=1']
                     receipt['commands'].append(command)
                     fault_code, fault_log = run_step(command, out / f'{name}_negative.log', args.timeout)
-                    result['checker_detected_corruption'] = bool(fault_code != 0 and mismatch in fault_log)
+                    result['checker_detected_corruption'] = checker_detected(fault_code, fault_log, mismatch)
                     status = int(not result['checker_detected_corruption'])
                 if status: break
         elif args.action == 'core':
@@ -282,7 +303,7 @@ def main():
                 command = commands[1] + ['+FAULT_EXPECTED=1']
                 receipt['commands'].append(command)
                 fault_code, fault_log = run_step(command, out / 'checker_negative.log', args.timeout)
-                receipt['checker_detected_corruption'] = bool(fault_code != 0 and 'SYSTEM_MISMATCH' in fault_log)
+                receipt['checker_detected_corruption'] = checker_detected(fault_code, fault_log, 'SYSTEM_MISMATCH')
                 status = int(not receipt['checker_detected_corruption'])
         elif args.action == 'quant':
             from sim_v2.scripts.gen_quant_vectors import generate
@@ -304,7 +325,7 @@ def main():
                 command = commands[1] + ['+FAULT_EXPECTED=1']
                 receipt['commands'].append(command)
                 fault_code, fault_log = run_step(command, out / 'checker_negative.log', args.timeout)
-                receipt['checker_detected_corruption'] = bool(fault_code != 0 and 'Mismatch vector=0' in fault_log)
+                receipt['checker_detected_corruption'] = checker_detected(fault_code, fault_log, 'Mismatch vector=0')
                 status = int(not receipt['checker_detected_corruption'])
         else:
             test, commands = uvm_commands(args, out)
