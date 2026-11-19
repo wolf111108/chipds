@@ -57,7 +57,14 @@ if {!$check_only} {
     # children produce one empty-pattern warning each, so cap that message.
     catch {set_msg_config -id {Simtcl 6-168} -limit 1}
     set pending {}
-    foreach child [get_objects -n /tb_activity/dut/*] {
+    set scope /tb_activity/dut
+    if {$name eq "bg4_a8c256_r2c3_g_hold"} {
+        # The isolation wrapper adds a level above the large generated array.
+        # Record wrapper nets, then enumerate the array one tile at a time.
+        log_saif [get_objects -n $scope/*]
+        append scope /array
+    }
+    foreach child [get_objects -n $scope/*] {
         lappend pending $child
         if {[catch {get_objects -r $child/*} subtree]} { continue }
         foreach object $subtree { lappend pending $object }

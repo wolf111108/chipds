@@ -1,10 +1,10 @@
 # BG PE full-top synthesis/place/route; Vivado 2018.3 / XC7VX690T.
-# Usage: run_dse.tcl generated_dir selection period_ns synth|route ?part?
+# Usage: run_dse.tcl generated_dir selection period_ns synth|route ?part? ?output_dir?
 # selection: micro | array | mac | mixed | full | a8 | all | exact_top
-if {[llength $argv] < 4 || [llength $argv] > 5} {
-    error "Usage: run_dse.tcl generated_dir selection period_ns synth|route ?part?"
+if {[llength $argv] < 4 || [llength $argv] > 6} {
+    error "Usage: run_dse.tcl generated_dir selection period_ns synth|route ?part? ?output_dir?"
 }
-lassign $argv generated selection period stage part
+lassign $argv generated selection period stage part output_dir
 set here [file dirname [file normalize [info script]]]
 set root [file normalize [file join $here ../..]]
 set generated [file normalize $generated]
@@ -36,6 +36,7 @@ foreach line $all_cases {
 }
 if {![llength $cases]} { error "No matching generated case: $selection" }
 set out [file join $here out ${part}_${period}ns_${stage} $selection]
+if {$output_dir ne ""} { set out [file normalize $output_dir] }
 file mkdir $out
 file copy -force [file join $generated manifest.json] [file join $out manifest.json]
 set selected [open [file join $out selected_cases.txt] w]
