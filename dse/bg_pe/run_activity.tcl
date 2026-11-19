@@ -1,7 +1,8 @@
 # Legal synthetic activity -> RTL SAIF -> annotate existing route checkpoint.
 # Usage: run_activity.tcl routed_run_dir case a_zero_pct w_zero_pct w4|w8 ?samples?
 # This is activity-annotated estimation, not post-route timing simulation.
-set prepared [expr {[lindex $argv 0] eq "prepared_w4"}]
+set check_only [expr {[lindex $argv 0] eq "check_w4_saif"}]
+set prepared [expr {$check_only || [lindex $argv 0] eq "prepared_w4"}]
 if {$prepared && [llength $argv] == 4} {
     lassign $argv unused out name campaign
 } elseif {!$prepared && [llength $argv] >= 5 && [llength $argv] <= 6} {
@@ -24,49 +25,56 @@ if {$prepared} {
 set f [open [file join $activity run.args] r]
 lassign [read $f] period sample_count core
 close $f
-create_project -force activity_sim [file join $activity project] -part xc7vx690tffg1761-2
-add_files [glob [file join $root rtl bg_pe *.sv]]
-if {[string match bg8_* $name]} {
-    add_files [glob [file join $root dse dsp_packing dsp *.sv]]
-    foreach source [glob [file join $root dse dsp_packing *.sv]] {
-        if {![string match tb_* [file tail $source]]} { add_files $source }
-    }
-}
-add_files [file join $generated ${name}.sv]
-if {$core ne "-"} { add_files [file join $generated ${core}.sv] }
-add_files -fileset sim_1 [file join $activity tb_activity.sv]
-set_property top tb_activity [get_filesets sim_1]
-set_property xsim.simulate.runtime 0ns [get_filesets sim_1]
-set_property xsim.elaborate.debug_level all [get_filesets sim_1]
-update_compile_order -fileset sim_1
-launch_simulation -mode behavioral
-# Open the campaign window between the last warmup rising edge and the
-# falling edge which drives the first measured input.
-if {$prepared} {
-    run [expr {63.75*$period}] ns
-} else {
-    run [expr {64*$period}] ns
-}
 set saif [file join $activity activity.saif]
-open_saif $saif
-log_saif [get_objects -r /tb_activity/dut/*]
-run [expr {$sample_count*$period}] ns
-close_saif
-close_sim
-close_project
+if {!$check_only} {
+    create_project -force activity_sim [file join $activity project] -part xc7vx690tffg1761-2
+    add_files [glob [file join $root rtl bg_pe *.sv]]
+    if {[string match bg8_* $name]} {
+        add_files [glob [file join $root dse dsp_packing dsp *.sv]]
+        foreach source [glob [file join $root dse dsp_packing *.sv]] {
+            if {![string match tb_* [file tail $source]]} { add_files $source }
+        }
+    }
+    add_files [file join $generated ${name}.sv]
+    if {$core ne "-"} { add_files [file join $generated ${core}.sv] }
+    add_files -fileset sim_1 [file join $activity tb_activity.sv]
+    set_property top tb_activity [get_filesets sim_1]
+    set_property xsim.simulate.runtime 0ns [get_filesets sim_1]
+    set_property xsim.elaborate.debug_level all [get_filesets sim_1]
+    update_compile_order -fileset sim_1
+    launch_simulation -mode behavioral
+    # Open the campaign window between the last warmup rising edge and the
+    # falling edge which drives the first measured input.
+    if {$prepared} {
+        run [expr {63.75*$period}] ns
+    } else {
+        run [expr {64*$period}] ns
+    }
+    open_saif $saif
+    log_saif [get_objects -r /tb_activity/dut/*]
+    run [expr {$sample_count*$period}] ns
+    close_saif
+    close_sim
+    close_project
+}
 open_checkpoint [file join $out $name route.dcp]
-read_saif -strip_path tb_activity/dut -out_file [file join $activity saif_annotation.rpt] $saif
-report_power -file [file join $activity power_saif.rpt]
+set unmatched [expr {$check_only ? "saif_annotation_resume.rpt" : "saif_annotation.rpt"}]
+read_saif -strip_path tb_activity/dut -out_file [file join $activity $unmatched] $saif
+if {!$check_only} { report_power -file [file join $activity power_saif.rpt] }
 if {$prepared} {
+    set inputs [get_nets -of_objects [get_ports -filter {DIRECTION == IN}]]
+    if {![llength $inputs]} { error "No connected input nets in $name" }
+    report_switching_activity -file [file join $activity input_activity.rpt] $inputs
     foreach bus {d w} {
         set port [get_ports [format {%s[0]} $bus]]
-        set activity_report [report_switching_activity -return_string $port]
+        set nets [get_nets -of_objects $port]
+        if {![llength $nets]} { error "No connected net for ${bus}\[0\] in $name" }
+        set activity_report [report_switching_activity -return_string $nets]
         puts $activity_report
         if {![regexp -nocase {\((S|SAIF)\)} $activity_report]} {
             error "No SAIF toggle-rate annotation for $port; inspect read_saif output"
         }
     }
-    report_switching_activity -file [file join $activity input_activity.rpt] [get_ports -filter {DIRECTION == IN}]
 }
 close_design
 if {!$prepared} {

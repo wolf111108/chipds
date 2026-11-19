@@ -116,36 +116,70 @@ endmodule
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("run_dir", type=Path, nargs="?", default=DEFAULT_RUN)
-    p.add_argument("--samples", type=int, default=4096)
-    p.add_argument("--seed", type=int, default=20261112)
+    p.add_argument("run_dir", type=Path, nargs="?")
+    p.add_argument("--resume", type=Path, metavar="CAMPAIGN",
+                   help="continue an existing campaign using its saved inputs and power reports")
+    p.add_argument("--samples", type=int)
+    p.add_argument("--seed", type=int)
     p.add_argument("--prepare-only", action="store_true")
     args = p.parse_args()
-    if args.samples < 16 or args.samples % 2:
+    campaign = args.resume.resolve() if args.resume else None
+    run = (args.run_dir or (campaign.parent if campaign else DEFAULT_RUN)).resolve()
+    if campaign and (run != campaign.parent or args.prepare_only or
+                     args.samples is not None or args.seed is not None):
+        p.error("--resume uses its parent run and saved stimulus; omit --prepare-only, --samples and --seed")
+    samples = args.samples if args.samples is not None else 4096
+    if samples < 16 or samples % 2:
         p.error("--samples must be even and >= 16")
-    run = args.run_dir.resolve()
     specs, route, baseline = preflight(run)
     if not args.prepare_only and not shutil.which("vivado"):
         p.error("Vivado required; source settings64.sh first")
-    campaign = Path(tempfile.mkdtemp(prefix="saif_w4_p8_", dir=run))
+    if campaign:
+        meta = json.loads((campaign / "trace.json").read_text())
+        memory = campaign / "inputs.mem"
+        if (meta["model"] != "synthetic_w4_p8_pack50" or
+                hashlib.sha256(memory.read_bytes()).hexdigest() != meta["sha256"]):
+            raise ValueError("Campaign stimulus differs from trace.json")
+        samples = meta["samples"]
+        for name in CASES:
+            dest = campaign / name
+            if ((dest / "run.args").read_text().split() != ["5.0", str(samples), "-"] or
+                    (dest / "tb_activity.sv").read_text() != bench(name, memory, samples)):
+                raise ValueError(f"Saved testbench/window does not match campaign: {name}")
+    else:
+        campaign = Path(tempfile.mkdtemp(prefix="saif_w4_p8_", dir=run))
+        seed = args.seed if args.seed is not None else 20261112
+        memory, meta = trace(campaign, samples, seed)
+        for name in CASES:
+            dest = campaign / name
+            dest.mkdir()
+            emit_case(specs[name], dest)
+            (dest / "tb_activity.sv").write_text(bench(name, memory, samples))
+            (dest / "run.args").write_text(f"5.0 {samples} -\n")
     print(f"Campaign directory: {campaign}", flush=True)
-    memory, meta = trace(campaign, args.samples, args.seed)
-    for name in CASES:
-        dest = campaign / name
-        dest.mkdir()
-        emit_case(specs[name], dest)
-        (dest / "tb_activity.sv").write_text(bench(name, memory, args.samples))
-        (dest / "run.args").write_text(f"5.0 {args.samples} -\n")
     if args.prepare_only:
         return
 
     model = f"saif_w4_p8_pack50_{meta['sha256'][:16]}"
-    with (campaign / "comparison.csv").open("w", newline="") as f:
+    summary = campaign / ("comparison.resume.csv" if args.resume else "comparison.csv")
+    with summary.open("w", newline="") as f:
         for name in CASES:
             dest = campaign / name
-            with (dest / "vivado.log.txt").open("w") as log:
+            report = dest / "power_saif.rpt"
+            saif = dest / "activity.saif"
+            reuse = False
+            if args.resume and report.is_file() and saif.is_file() and saif.stat().st_size:
+                try:
+                    power_row(route[name], report, model)
+                    reuse = True
+                except ValueError:
+                    pass  # Incomplete report: rerun this candidate.
+            mode = "check_w4_saif" if reuse else "prepared_w4"
+            print(f"{name}: {mode}", flush=True)
+            logfile = "vivado.resume.log.txt" if args.resume else "vivado.log.txt"
+            with (dest / logfile).open("a") as log:
                 subprocess.run(["vivado", "-mode", "batch", "-source", str(HERE / "run_activity.tcl"),
-                                "-tclargs", "prepared_w4", str(run), name, str(campaign)],
+                                "-tclargs", mode, str(run), name, str(campaign)],
                                cwd=dest, stdout=log, stderr=subprocess.STDOUT, check=True)
             row = power_row(route[name], dest / "power_saif.rpt", model)
             dyn = float(row["dynamic_w"])
@@ -161,6 +195,8 @@ def main():
             writer.writerow(row)
             f.flush()
             print(f"{name}: {dyn:g} W", flush=True)
+    if args.resume:
+        summary.replace(campaign / "comparison.csv")
 
 
 if __name__ == "__main__":
