@@ -51,7 +51,22 @@ if {!$check_only} {
         run [expr {64*$period}] ns
     }
     open_saif $saif
-    log_saif [get_objects -r /tb_activity/dut/*]
+    # Enumerate the DUT subtree in bounded chunks. One recursive get_objects
+    # over an array of hundreds of tile instances costs tens of minutes in
+    # Vivado 2018.3, while per-instance recursion takes about 25 ms. Leaf
+    # children produce one empty-pattern warning each, so cap that message.
+    catch {set_msg_config -id {Simtcl 6-168} -limit 1}
+    set pending {}
+    foreach child [get_objects -n /tb_activity/dut/*] {
+        lappend pending $child
+        if {[catch {get_objects -r $child/*} subtree]} { continue }
+        foreach object $subtree { lappend pending $object }
+        if {[llength $pending] >= 20000} {
+            log_saif $pending
+            set pending {}
+        }
+    }
+    if {[llength $pending]} { log_saif $pending }
     run [expr {$sample_count*$period}] ns
     close_saif
     close_sim
