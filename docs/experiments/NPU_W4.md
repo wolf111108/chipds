@@ -77,6 +77,20 @@ python3 sim_board/w4/profile.py build/w4_acc_dsp --sim xsim --dsp-acc --power
 vivado -mode batch -source sim_board/w4/power.tcl -tclargs - 8 256 - 1
 ```
 
+2026-11-20 在 xc7vx690tffg1761-2 上完成的两组 OOC 综合对照，报告存于
+[evidence/w4_acc_timing](evidence/w4_acc_timing/README.md)。`opt_design` 后 fabric
+组为 130191 LUT、115754 FF、16739 CARRY4、340 DSP；DSP 累加组为 93310 LUT、
+50218 FF、355 CARRY4、2388 DSP。减少量分别正好是 `2048*32`、`2048*32/4` 和
+`P*C`，说明累加寄存器和进位链完整搬入 DSP。两组 setup WNS 均为 -1.062 ns，
+关键路径逐位相同，均为 `u_softmax_row` 的迭代除法器 48 位比较加减法，可见累加器
+不在该路径上。
+
+fabric 组在 5 ns 下完成布局与物理优化，`route_design` 因拥塞失败：全部 193404
+条可布网络未布线，热点位于 `g_w4.u_dsp_mac_array`，窗口内 LUT 占 90–96%，
+四向拥塞率 109–136%，而全芯片 LUT 仅占 30%、DSP 仅占 9.4%。布局后 setup WNS
+为 -4.591 ns，关键路径转为 `result_reader` 对 65536 bit `sum_tile` 的变量索引
+MUX 树，与累加器后端无关。DSP 累加组尚未布局布线，可布通性与实际 WNS 仍待实测。
+
 独立累加器回归使用 UNISIM 原语模型，覆盖连续发射、空泡、停顿、停顿中清零、负数和模 2^32 回绕。运行方法如下。
 
 ```bash
