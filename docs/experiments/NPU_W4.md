@@ -57,3 +57,32 @@ vivado -mode batch -source sim_board/w4/power.tcl \
 ```
 
 本次实际 SAIF 时窗为 RUN 至 HALT 共 27,670,000 ps，文件 109,606,456 字节，SHA256 为 `4eaf6986a81ad62dd20b7bc386e5249eff07c8b6896f865b12e370cc1a180a5f`。Verilator 使用 DSE 的行为级 DSP 模型。VC709 布线、SAIF 回标覆盖率、WNS/TNS 与模块功耗尚待 Vivado 执行。输出文件为 `routed/power_hierarchical.rpt`、`activity_sources.rpt`、`unmatched.rpt`、`route_status.rpt` 和 `timing.rpt`。功耗表按父子层级呈现，父节点包含子节点贡献。
+
+## DSP48E1 累加器对照
+
+通过编译宏 `V2_W4_DSP_ACC=1` 或实验脚本的 `--dsp-acc` 开启。默认值为 0，对照组使用 fabric ACC32。每条 lane 使用一颗额外的 DSP48E1，以 C 接收符号扩展、移位后的加数，用内部 P 寄存器反馈累加。P 的低 32 位为该 lane 的结果。同步清零优先于使能，E5 的有效沿更新 P。P8/C256 对应 2048 个累加 DSP，乘积阵列另用 340 个 DSP。动态移位、阵列输出选择及布线仍需单独观察。
+
+P8/C256/K64 已使用 Icarus 12 完成两组整核功能对照。乘积 DSP 使用行为模型，DSP 累加器使用 Xilinx UNISIM 的 DSP48E1。两组均跳过 128/256 个 BG，逐项校验 2048 个 ACC32 和全部写回，RUN 至 HALT 均为 5534 拍。各事件的次数、首末拍和各状态周期逐项一致。该结果仅覆盖逻辑功能和周期，物理布线及功耗需在 Vivado 上检验。
+
+以下两个命令在已加载 Vivado 的主机上分别运行，使用相同的 5 ns 时钟、50% BG 稀疏向量和实现约束。默认目标为 NPU 核 OOC，整板实现需要在对应 fileset 也设置编译宏。先比较两组的 `utilization_opt.rpt`、`congestion_placed.rpt`、`route_status.rpt` 和 `timing.rpt`，再比较 SAIF 匹配覆盖与动态功耗。DSP 组选项同时应用于仿真与综合，输出目录为 `routed_dspacc/`。
+
+```bash
+python3 sim_board/w4/profile.py build/w4_acc_fabric --sim xsim --power
+python3 sim_board/w4/profile.py build/w4_acc_dsp --sim xsim --dsp-acc --power
+```
+
+单独验证拥塞时，可从仓库根目录直接运行实现，报告写入当前目录的 `routed_dspacc/`。最后一个参数改为 0 可生成对照组 `routed/`。该模式跳过活动采集和功耗报告。
+
+```bash
+vivado -mode batch -source sim_board/w4/power.tcl -tclargs - 8 256 - 1
+```
+
+独立累加器回归使用 UNISIM 原语模型，覆盖连续发射、空泡、停顿、停顿中清零、负数和模 2^32 回绕。运行方法如下。
+
+```bash
+src="$XILINX_VIVADO/data/verilog/src"
+iverilog -g2012 -s glbl -s tb_acc_dsp -o /tmp/tb_acc_dsp.vvp \
+  "$src/glbl.v" "$src/unisims/DSP48E1.v" \
+  rtl/bg_pe/bg_pe_accumulate.sv sim_board/w4/tb_acc_dsp.sv
+vvp /tmp/tb_acc_dsp.vvp
+```

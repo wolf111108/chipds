@@ -35,6 +35,10 @@
 `define V2_LOAD_W     128    // 装载口数据位宽
 `define V2_ACT_RSP_DEPTH 2   // activation 读返回预留容量
 `define V2_W_RSP_DEPTH   4   // weight 读返回预留容量
+// Opt in to one dedicated accumulator DSP per W4 output lane.
+`ifndef V2_W4_DSP_ACC
+`define V2_W4_DSP_ACC 0
+`endif
 `ifndef V2_USE_DSP48E1
 `define V2_USE_DSP48E1   0   // 0=portable DSP RTL / 1=vendor primitive
 `endif

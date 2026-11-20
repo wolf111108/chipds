@@ -19,12 +19,13 @@ def run(args, cwd, log):
         subprocess.run(list(map(str, args)), cwd=cwd, stdout=stream, stderr=subprocess.STDOUT, check=True)
 
 
-def summarize(log, out, cfg):
+def summarize(log, out, cfg, dsp_acc):
     text = log.read_text()
     match = re.search(r'W4_PASS cycles=(\d+) zero_groups=(\d+) skipped=(\d+) weights=(\d+) outputs=(\d+)', text)
     if not match or re.search(r'(?im)^\s*(fatal|error):', text):
         raise RuntimeError(f'RTL checks did not pass: {log}')
     result = dict(zip(('cycles','zero_groups','skipped','weight_requests','outputs'), map(int, match.groups())))
+    result['accumulator'] = 'DSP48E1' if dsp_acc else 'fabric'
     result['state_cycles'] = {STATES[int(i)]:int(n) for i,n in re.findall(r'^STATE (\d+) (\d+)',text,re.M)}
     result['load_cycles'] = {('ACT_BG','ACT_SIGN','WEIGHT','QPARAM')[int(i)]:int(n)
                              for i,n in re.findall(r'^LOAD (\d+) (\d+)',text,re.M)}
@@ -52,8 +53,11 @@ def main():
     p.add_argument('--k', type=int, choices=range(1,769), default=64, metavar='1..768')
     p.add_argument('--seed', type=int, default=20261119)
     p.add_argument('--dense', action='store_true')
+    p.add_argument('--dsp-acc', action='store_true', help='use a DSP48E1 accumulator per output lane (XSim or Icarus with Xilinx libraries)')
     p.add_argument('--power', action='store_true', help='place, route, annotate SAIF and report hierarchical power with Vivado')
     args = p.parse_args()
+    if args.dsp_acc and args.sim=='verilator':
+        p.error('use xsim or iverilog for DSP48E1 primitive simulation')
     if args.power and args.sim=='iverilog':
         p.error('--power requires the SAIF-producing xsim or verilator backend')
     out = args.out.resolve()
@@ -62,11 +66,18 @@ def main():
     cfg = generate(out,args.p,args.c,args.k,args.seed,not args.dense)
     defs = [f'V2_P={args.p}',f'V2_C={args.c}',f'PROFILE_K={args.k}',f'PROFILE_WORDS={cfg["words"]}',
             f'PROFILE_DEST={cfg["destination"]}',f'PROFILE_SKIP={cfg["skip"]}']
+    defs.append(f'V2_W4_DSP_ACC={int(args.dsp_acc)}')
     test = HERE/'tb_npu_w4.sv'
     log = out/'sim.log'
     portable = ['-DBG_PE_BEHAVIORAL', *['-D'+s for s in defs], '-f','rtl_board/filelist.f',test]
     if args.sim=='iverilog':
-        run(['iverilog','-g2012','-s','tb_npu_w4','-o',out/'profile.vvp',*portable], ROOT, out/'compile.log')
+        vendor = []
+        if args.dsp_acc:
+            if not os.environ.get('XILINX_VIVADO'):
+                p.error('--dsp-acc with Icarus requires XILINX_VIVADO for the UNISIM source')
+            base = Path(os.environ['XILINX_VIVADO'])/'data/verilog/src'
+            vendor = ['-s','glbl',base/'glbl.v',base/'unisims/DSP48E1.v']
+        run(['iverilog','-g2012',*vendor,'-s','tb_npu_w4','-o',out/'profile.vvp',*portable], ROOT, out/'compile.log')
         run(['vvp',out/'profile.vvp'], out, log)
     elif args.sim=='verilator':
         run(['verilator','--cc','--exe','--build','-j','4','-CFLAGS','-std=c++20','--timing','--trace-saif',
@@ -82,14 +93,14 @@ def main():
         run(['xelab','tb_npu_w4','glbl','-L','unisims_ver','-debug','all','-s','profile'],out,out/'elab.log')
         (out/'sample.tcl').write_text('run 20 ns\nopen_saif activity.saif\nlog_saif [get_objects -r /tb_npu_w4/dut/*]\nrun all\nclose_saif\nquit\n')
         run(['xsim','profile','-tclbatch','sample.tcl'],out,log)
-    result = summarize(log,out,cfg)
+    result = summarize(log,out,cfg,args.dsp_acc)
     print(f"PASS: {result['cycles']} cycles; {result['skipped']} shared BG skipped; see {out/'latency.json'}",flush=True)
     if args.sim != 'iverilog' and not (out/'activity.saif').stat().st_size:
         raise RuntimeError('empty SAIF')
     if args.power:
         strip = 'TOP/tb_npu_w4/dut' if args.sim == 'verilator' else 'tb_npu_w4/dut'
         run(['vivado','-mode','batch','-source',HERE/'power.tcl','-tclargs',out/'activity.saif',
-             args.p,args.c,strip],out,out/'implementation.log')
+             args.p,args.c,strip,int(args.dsp_acc)],out,out/'implementation.log')
 
 
 if __name__=='__main__':

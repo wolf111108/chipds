@@ -67,7 +67,7 @@ module dsp_mac_array_w4 (
                     .w(weights[4*c +: 4*NC]), .w_signed({NC{1'b1}}),
                     .out_valid(product_valid), .products(products)
                 );
-                bg_pe_accumulate #(.R(2), .C(NC)) u_acc (
+                bg_pe_accumulate #(.R(2), .C(NC), .USE_DSP_ACC(`V2_W4_DSP_ACC)) u_acc (
                     .clk(clk), .rst(clear), .ce(1'b1), .product_valid(product_valid),
                     .products(products), .act_shift({2{shift}}), .commit_valid(), .sums(sums)
                 );
