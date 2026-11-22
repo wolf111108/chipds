@@ -41,6 +41,7 @@ out=$(mktemp -d "$repo/build/npu-grouped-5ns.XXXXXXXX")
 
 整核布线后，`routed_failing_endpoints.csv` 按终点所属模块分别汇总 setup 和 hold。
 每个检查取各违例端点的最差 slack，列出端点数、最差 slack 和负 slack 总和（ns）。
+`routed_w4_setup_pins.csv` 将 W4 MAC 的 setup 违例再按末端引脚（如 R、D、CE）汇总，便于比较各版的清零、数据与使能路径。
 可将各模块计数之和与 `routed_timing.rpt` 中同一检查的 Failing Endpoints 核对。
 `routed_hold_reg_to_reg.rpt` 和 `routed_hold_input_to_reg.rpt` 分别列出两类路径中最差的 20 条 hold 路径。
 

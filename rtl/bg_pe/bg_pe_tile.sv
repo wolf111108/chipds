@@ -18,7 +18,8 @@ module bg_pe_tile #(
     parameter integer ACT_ON_A = 1,
     parameter [63:0] ACT_OFFSETS = 64'h0c00,
     parameter [63:0] W_OFFSETS = 64'h0600,
-    parameter integer GATE_ZERO = 0
+    parameter integer GATE_ZERO = 0,
+    parameter integer RESET_DATA = 1
 ) (
     input wire clk, // Rising-edge core clock.
     input wire rst, // Synchronous active-high; aborts pipeline even ce=0.
@@ -37,6 +38,9 @@ module bg_pe_tile #(
     reg [WB*C-1:0] mag_q;
     reg [R-1:0] sign_q, sign_m, sign_p;
     reg [C-1:0] neg_q, neg_m, neg_p;
+    // W4 consumes products only under out_valid. Standalone tiles retain
+    // the default zero payload on reset for existing callers.
+    wire data_rst = (RESET_DATA != 0) && rst;
     reg [2:0] valid_q;
     reg active_m, active_p;
     wire [WB*C-1:0] mag_in;
@@ -52,6 +56,15 @@ module bg_pe_tile #(
     endgenerate
     always @(posedge clk) begin
         if (rst) begin
+            valid_q <= '0;
+            out_valid <= 1'b0;
+        end else if (ce) begin
+            valid_q <= {valid_q[1:0], in_valid};
+            out_valid <= valid_q[2];
+        end
+    end
+    always @(posedge clk) begin
+        if (data_rst) begin
             d_q <= '0;
             mag_q <= '0;
             sign_q <= '0;
@@ -60,10 +73,8 @@ module bg_pe_tile #(
             neg_q <= '0;
             neg_m <= '0;
             neg_p <= '0;
-            valid_q <= '0;
             active_m <= 1'b0;
             active_p <= 1'b0;
-            out_valid <= 1'b0;
         end else if (ce) begin
             d_q <= d;
             mag_q <= mag_in;
@@ -73,10 +84,8 @@ module bg_pe_tile #(
             neg_q <= neg_in;
             neg_m <= neg_q;
             neg_p <= neg_m;
-            valid_q <= {valid_q[1:0], in_valid};
             active_m <= active_q;
             active_p <= active_m;
-            out_valid <= valid_q[2];
         end
     end
 
@@ -132,7 +141,7 @@ module bg_pe_tile #(
             reg [R*C-1:0] lane_active_m, lane_active_p;
             integer sr, sc;
             always @(posedge clk) begin
-                if (rst) begin
+                if (data_rst) begin
                     soft_m <= '0;
                     soft_p <= '0;
                     lane_active_m <= '0;
@@ -195,7 +204,7 @@ module bg_pe_tile #(
                 end
             end
             bg_pe_dsp u_bg_pe_dsp (
-                .clk(clk), .rst(rst),
+                .clk(clk), .rst(data_rst),
                 .ce_m(ce && ((GATE_ZERO == 0) || active_q)),
                 .ce_p(ce && ((GATE_ZERO == 0) || active_m)),
                 .a(packed_a), .b(packed_b), .c(correction), .p(packed_p)
@@ -214,7 +223,7 @@ module bg_pe_tile #(
                         reg [K-1:0] low_m, low_p;
                         assign residues[INDEX] = {{(48-K){1'b0}}, low} << BASE;
                         always @(posedge clk) begin
-                            if (rst) begin
+                            if (data_rst) begin
                                 low_m <= '0;
                                 low_p <= '0;
                             end else if (ce) begin
@@ -240,7 +249,7 @@ module bg_pe_tile #(
                 wire signed [PW-1:0] positive =
                     $signed({1'b0, magnitudes_p[INDEX*SLOT +: SLOT]});
                 always @(posedge clk) begin
-                    if (rst) begin
+                    if (data_rst) begin
                         products[INDEX*PW +: PW] <= '0;
                     end else if (ce) begin
                         if ((GATE_ZERO != 0) && !result_active_p[INDEX]) begin
