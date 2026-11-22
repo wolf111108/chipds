@@ -10,6 +10,9 @@
 
 E0 是 EMIT 有效后的第一个上升沿，表中假设下游持续 ready。整体移位组需要一份 65,536 bit 的 tile 快照；分组流水的组间数据寄存器为 64×32 = 2,048 bit。这是 RTL 位数，实际 FF 由 Vivado 统计。对于 M×N 的短行 tile，整体移位每跨行消耗 C−N 个填充拍，最后一行在最后一个有效通道结束；两个索引方案可直接跳到下一行。
 
+分组流水的每组各有 5 位组内地址寄存器（P8/C256 共 320 位），在 `advance` 时推进。
+跨行时从下一行物理起点的低 5 位开始，在 C=48 和 C=16 时起点交替为 0、16。
+
 ## 运行
 
 从仓库根目录执行。运行环境为 Python 3.8+，物理实现需要加载支持 Virtex-7 的 Vivado。RTL 对照已用 Icarus 12 验证，目标 profile 为 P8/C256，另覆盖 P4/C48 和 P2/C16。
@@ -26,6 +29,20 @@ python3 dse/result_reader/run.py impl --scope reader --out build/reader_5ns
 ```bash
 python3 dse/result_reader/run.py impl --scope npu --out build/reader_npu_5ns
 ```
+
+复测整核 `grouped_pipe` 单点时，可从仓库根目录执行以下命令。每次使用新的输出目录。
+
+```bash
+repo=$(pwd)
+mkdir -p "$repo/build"
+out=$(mktemp -d "$repo/build/npu-grouped-5ns.XXXXXXXX")
+(cd "$out" && vivado -mode batch -source "$repo/dse/result_reader/implement.tcl" -tclargs npu grouped_pipe)
+```
+
+整核布线后，`routed_failing_endpoints.csv` 按终点所属模块分别汇总 setup 和 hold。
+每个检查取各违例端点的最差 slack，列出端点数、最差 slack 和负 slack 总和（ns）。
+可将各模块计数之和与 `routed_timing.rpt` 中同一检查的 Failing Endpoints 核对。
+`routed_hold_reg_to_reg.rpt` 和 `routed_hold_input_to_reg.rpt` 分别列出两类路径中最差的 20 条 hold 路径。
 
 单点 `npu grouped_pipe` 已在 VC709 上完成 5 ns 布局布线：199676 条可布网络全部布通，
 布线后 setup WNS -2.380 ns，布局拥塞最差方向从生产版读出的等级 6 降到 4。报告与

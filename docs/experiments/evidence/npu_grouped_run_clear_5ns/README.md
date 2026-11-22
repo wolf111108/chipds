@@ -170,7 +170,7 @@ Logic:        8 levels (LUT6=4, MUXF7=2, MUXF8=2)
 | 6 | -1.684 | `u_operand_join/slot_weight_q_reg_0_3_444_449/RAM*/WE` |
 
 `local_word_q_reg` 的违例点从上一轮的 `/CE` 变成 `/D`，说明使能网络不再是瓶颈，
-数据选择成为新的局部限制。`u_operand_join` 的 6 条都指向同一个 BRAM 的写使能，
+数据选择成为新的局部限制。`u_operand_join` 的 6 条共享写使能网络，终点是分布式 RAM（`RAMD32`）的 WE 引脚，
 是集中度最高的一处。
 
 ## 功能验证
@@ -239,7 +239,7 @@ vcs -full64 -sverilog -timescale=1ns/1ps -Mdir=obj \
   `run_clear_q` 后，整核仍可布线（199785/199785，零错误），布线后 setup WNS 从
   -2.380 ns 改善到 -1.882 ns，TNS 改善 22%，且功能与周期数完全不变。
 - 本目录不证明 5 ns 收敛。剩余差距集中四处：`job_controller` 的
-  `check_channel_q` 到状态机使能、`u_operand_join` 单颗 BRAM 的写使能、
+  `check_channel_q` 到状态机使能、`u_operand_join` 分布式 RAM 的写使能、
   `g_soft.acc_reg`（fabric 尾部列），以及 `local_word_q_reg` 的数据端。
 - 布局后拥塞在 North 方向从等级 1 升到 4，说明改善 WNS 的代价部分转移到局部布线资源。
 - 只覆盖一个变体、一个 profile。其他 P/C 组合、DSP ACC32 后端与整板顶层未覆盖。

@@ -83,6 +83,10 @@ proc run_point {here scope variant} {
         error "incomplete route: routable=$total fully_routed=$full errors=$errors; see route_status.rpt"
     }
     stage_reports routed
+    if {$scope eq "npu"} {
+        source [file join $here routed_endpoints.tcl]
+        npu_routed_diagnostics
+    }
     save_text state.txt complete
 }
 

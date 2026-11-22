@@ -69,6 +69,8 @@ module dse_reader #(
         localparam GROUPS = LANES / GROUP_SIZE;
         localparam SELECT_W = GROUPS > 1 ? $clog2(GROUPS) : 1;
         wire [$clog2(LANES)-1:0] lane = token_q * `V2_C + channel_q;
+        // (next token * C) modulo 32. C=48/16 alternates row offsets 0/16.
+        wire [4:0] next_row_offset = (token_q + 1'b1) * `V2_C;
         reg [31:0] local_word_q [0:GROUPS-1];
         reg [SELECT_W-1:0] group_q;
         reg [39:0] format_param_q;
@@ -79,9 +81,17 @@ module dse_reader #(
 
         for (genvar g = 0; g < GROUPS; g = g+1) begin : g_local
             wire [32*GROUP_SIZE-1:0] words = sum_tile[g*32*GROUP_SIZE +: 32*GROUP_SIZE];
+            // Keep the five select FFs local to this group's 32 word muxes.
+            (* DONT_TOUCH = "yes" *) reg [4:0] word_offset_q;
+            always @(posedge clk) begin
+                if (rst || start)
+                    word_offset_q <= 5'd0;
+                else if (advance)
+                    word_offset_q <= last_channel ? next_row_offset : word_offset_q + 5'd1;
+            end
             always @(posedge clk)
                 if (advance)
-                    local_word_q[g] <= words[lane[4:0]*32 +: 32];
+                    local_word_q[g] <= words[word_offset_q*32 +: 32];
         end
         always @(posedge clk) begin
             if (advance) begin

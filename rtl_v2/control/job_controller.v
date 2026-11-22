@@ -95,7 +95,9 @@ module job_controller (
     reg [2:0]                  job_cs, job_ns;
     reg [`V2_CMD_W-1:0]        context_q;
     reg [`V2_STATUS_W-1:0]     status_payload_q;
-    reg [7:0]                  check_channel_q, check_channel_d;
+    reg [7:0]                  check_channel_q;
+    reg [63:0]                 check_qparam_q;
+    reg                        check_last_q;
     reg                        input_closed_q, input_closed_d;
     reg [3:0]                  pending_count_q, pending_count_d;
     reg [63:0]                 busy_cycles_q, busy_cycles_d;
@@ -121,11 +123,11 @@ module job_controller (
     // 33-bit arithmetic exposes coordinate wrap instead of truncating it.
     wire [32:0] last_m_index = {1'b0, m_base} + {29'd0, m_count} - 33'd1;
     wire [32:0] last_n_index = {1'b0, n_base} + {24'd0, n_count} - 33'd1;
-    wire [63:0] check_qparam = qtable[64*check_channel_q +: 64];
-    wire signed [6:0] check_exp = $signed(check_qparam[38:32]);
-    wire check_qparam_bad = (check_qparam[63:39] != 25'd0)
+    wire signed [6:0] check_exp = $signed(check_qparam_q[38:32]);
+    wire check_qparam_bad = (check_qparam_q[63:39] != 25'd0)
                          || (check_exp < -7'sd31) || (check_exp > 7'sd31);
-    wire check_last_channel = ({1'b0, check_channel_q} + 9'd1 == n_count);
+    wire read_last_channel = (job_cs == S_IDLE) ? (cmd_payload[100:92] == 9'd1)
+                           : ({1'b0, check_channel_q} + 9'd1 == n_count);
 
     wire [4:0] tile_edn           = tile_issued_payload[20:16];
     wire [4:0] tile_k_valid_count = tile_issued_payload[25:21];
@@ -143,6 +145,21 @@ module job_controller (
     assign run_enable     = !rst && (job_cs == S_RUN);
     assign mac_enable     = !rst && ((job_cs == S_RUN) || (job_cs == S_DRAIN));
     assign emit_enable    = !rst && (job_cs == S_EMIT);
+
+    // The cursor is zero on entry to IDLE. Sample channel 0 on cmd_fire,
+    // then check one registered word per CHECK edge while fetching the next.
+    // S_CHECK qualifies the registered word/last pair, including after reset.
+    always @(posedge clk) begin
+        if (rst || (!cmd_fire && (job_cs != S_CHECK)))
+            check_channel_q <= 8'd0;
+        else if (!read_last_channel)
+            check_channel_q <= check_channel_q + 8'd1;
+
+        if (cmd_fire || (job_cs == S_CHECK)) begin
+            check_qparam_q <= qtable[64*check_channel_q +: 64];
+            check_last_q   <= read_last_channel;
+        end
+    end
 
     // Host-visible error priority: version/reserved, shape/coordinates, modes,
     // then one active QPARAM per CHECK cycle.
@@ -168,7 +185,6 @@ module job_controller (
 
     always @(*) begin
         job_ns               = job_cs;
-        check_channel_d       = check_channel_q;
         input_closed_d        = input_closed_q;
         pending_count_d       = pending_count_q;
         busy_cycles_d         = busy_cycles_q;
@@ -212,7 +228,6 @@ module job_controller (
             S_IDLE: begin
                 if (cmd_fire) begin
                     job_ns               = S_CHECK;
-                    check_channel_d       = 8'd0;
                     input_closed_d        = 1'b0;
                     pending_count_d       = 4'd0;
                     busy_cycles_d         = 64'd0;
@@ -233,12 +248,8 @@ module job_controller (
                         status_code   = CODE_QPARAM;
                         create_status = 1'b1;
                         job_ns       = S_STATUS;
-                    end else begin
-                        if (check_last_channel)
-                            job_ns = S_START;
-                        else
-                            check_channel_d = check_channel_q + 8'd1;
-                    end
+                    end else if (check_last_q)
+                        job_ns = S_START;
                 end
             end
             S_START: begin
@@ -276,7 +287,6 @@ module job_controller (
             job_cs               <= S_IDLE;
             context_q             <= {`V2_CMD_W{1'b0}};
             status_payload_q      <= {`V2_STATUS_W{1'b0}};
-            check_channel_q       <= 8'd0;
             input_closed_q        <= 1'b0;
             pending_count_q       <= 4'd0;
             busy_cycles_q         <= 64'd0;
@@ -287,7 +297,6 @@ module job_controller (
             output_stall_cycles_q <= 64'd0;
         end else begin
             job_cs               <= job_ns;
-            check_channel_q       <= check_channel_d;
             input_closed_q        <= input_closed_d;
             pending_count_q       <= pending_count_d;
             busy_cycles_q         <= busy_cycles_d;
@@ -317,7 +326,7 @@ module job_controller (
             if (cmd_fire && (^cmd_payload === 1'bx))
                 $fatal(1, "job_controller: unknown command field");
             if ((job_cs == S_CHECK) && (basic_error_code == CODE_OK)
-                && (^check_qparam === 1'bx))
+                && (^check_qparam_q === 1'bx))
                 $fatal(1, "job_controller: active QPARAM was not initialized");
             if (issue_fire && (job_cs != S_RUN))
                 $fatal(1, "job_controller: issue outside RUN");

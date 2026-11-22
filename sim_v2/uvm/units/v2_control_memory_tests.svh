@@ -78,19 +78,19 @@ endclass
 class v2_job_controller_test extends v2_unit_base;
   `uvm_component_utils(v2_job_controller_test)
   function new(string name="v2_job_controller_test",uvm_component parent=null);super.new(name,parent);endfunction
-  task bad_command(bit [127:0] cmd,int code);
+  task bad_command(bit [127:0] cmd,int code,int check_cycles=1);
     logic [279:0] held;
     `V2_SEND(vif.ctl_cmd_valid,vif.ctl_cmd_ready,vif.ctl_cmd_payload,cmd)
     expect_true(vif.ctl_context===cmd,"controller failed to latch command context");
-    for(int cycle=0;cycle<128;cycle++)begin
+    for(int cycle=0;cycle<=C;cycle++)begin
       @(negedge vif.clk);
       expect_true(vif.ctl_start===1'b0 && vif.ctl_run_enable===1'b0 && vif.ctl_emit_enable===1'b0,"illegal command started computation");
       if(vif.ctl_status_valid===1'b1)break;
-      if(cycle==127)`uvm_fatal("CTL_TIMEOUT","illegal command did not return status")
+      if(cycle==C)`uvm_fatal("CTL_TIMEOUT","illegal command did not return status")
     end
     held=vif.ctl_status_payload;
     expect_true(held[15:0]===cmd[23:8] && held[23:16]===8'(code),"command validation priority/error code");
-    expect_true(held[87:24]>0,"busy_cycles must include CHECK");
+    expect_true(held[87:24]===64'(check_cycles),"CHECK must stop on the first failing channel");
     expect_true(held[119:88]===32'd0 && held[151:120]===32'd0 && held[215:184]===32'd0,"error command issued MAC or outputs");
     repeat(5)begin
       clocks();expect_true(vif.ctl_status_valid===1'b1 && vif.ctl_status_payload===held,"STATUS counters changed under backpressure");
@@ -123,6 +123,14 @@ class v2_job_controller_test extends v2_unit_base;
       endcase
       bad_command(cmd,(testcase<=1)?1:(testcase<=3)?2:(testcase<=5 || testcase==8)?3:4);
     end
+    vif.ctl_qtable='0;
+    vif.ctl_qtable[64*(C-1)+32+:7]=-7'sd32;
+    bad_command(command(1,C,1,4),4,C);
+    // Channel 1 closes this job before the uninitialized channel 2 is consumed.
+    vif.ctl_qtable='x;
+    vif.ctl_qtable[127:0]='0;
+    vif.ctl_qtable[64+39]=1'b1;
+    bad_command(command(1,C,1,4),4,2);
     // Valid setup/start/RUN/reset; completion and concurrent events are
     // exercised by v2_job_controller_completion_test.
     @(negedge vif.clk);vif.ctl_qtable='0;vif.ctl_qtable[64*2+39]=1;cmd=command(1,1,1,4);
