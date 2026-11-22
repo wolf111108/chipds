@@ -227,6 +227,14 @@ opt LUT 数字直接从 `opt_util.rpt` 读取。这是解析问题，不影响�
 `run.py` 的 `sim` 子命令硬编码 `iverilog`；本机无 Icarus，RTL 对照改用 VCS 直接编译
 同一套源文件完成（P8/C256、P4/C48、P2/C16 三个 profile 全部通过）。
 
+## 后续轮次
+
+本轮的后续提交 `dd6f7e3` 把 `npu_core` 的子模块清零从组合的
+`run_valid && run_ready` 改为寄存后的 `run_clear_q`，消除了本目录指出的
+`run_valid` 当拍穿透问题。同一约束下的实现结果记录在
+[../npu_grouped_run_clear_5ns/README.md](../npu_grouped_run_clear_5ns/README.md)：
+布线后 setup WNS 从 -2.380 ns 改善到 -1.882 ns，TNS 改善 22%，功能与周期数不变。
+
 ## 结论边界
 
 - 本目录证明的是：把生产版的全局 2048:1 变量索引读出换成 64 组 32:1 寄存后再 64:1
