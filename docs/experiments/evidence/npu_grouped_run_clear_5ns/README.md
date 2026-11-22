@@ -233,6 +233,16 @@ vcs -full64 -sverilog -timescale=1ns/1ps -Mdir=obj \
 缺少 `-top glbl` 会报 `Error-[XMRE]`：UNISIM 的 `DSP48E1` 含
 `assign GSR = glbl.GSR`。
 
+## 后续轮次
+
+本轮的后续提交 `1057ea7` 把 `job_controller` 的 QPARAM 检查改为预取加寄存校验，
+并给分组读出的每个 32 字组各配一个 5 位地址计数器，消除了本目录指出的
+`check_channel_q` 到状态机使能、以及 `local_word_q_reg` 数据端两条路径。
+同一约束下的实现结果记录在
+[../npu_grouped_qparam_5ns/README.md](../npu_grouped_qparam_5ns/README.md)：
+两处路径都不再进入最差 10 条，但布线后 setup WNS 从 -1.882 ns 变为 -2.442 ns，
+因为原本被这两条盖住的 `rst` 分发路径（扇出 90805）浮出水面。
+
 ## 结论边界
 
 - 本目录证明的是：把 NPU 的子模块清零从组合的 `run_valid && run_ready` 改为寄存后的
