@@ -27,6 +27,10 @@ python3 dse/result_reader/run.py impl --scope reader --out build/reader_5ns
 python3 dse/result_reader/run.py impl --scope npu --out build/reader_npu_5ns
 ```
 
+单点 `npu grouped_pipe` 已在 VC709 上完成 5 ns 布局布线：199676 条可布网络全部布通，
+布线后 setup WNS -2.380 ns，布局拥塞最差方向从生产版读出的等级 6 降到 4。报告与
+关键路径分析见 [整核分组读出证据](../../docs/experiments/evidence/npu_grouped_reader_5ns/README.md)。
+
 ## 读取结果
 
 每完成一个点会更新输出目录内的 `summary.csv`，原始报告在方案同名子目录。省略 `--out` 时自动创建带时间戳的新目录。
