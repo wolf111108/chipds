@@ -13,7 +13,8 @@ module bg_pe_accumulate #(
     parameter integer C = 256,
     parameter integer PW = 7,
     parameter integer ACC_W = 32,
-    parameter integer USE_DSP_ACC = 0
+    parameter integer USE_DSP_ACC = 0,
+    parameter integer RESET_SHIFT = 1
 ) (
     input wire clk, // Core clock.
     input wire rst, // Synchronous reset/clear, overrides ce.
@@ -27,19 +28,16 @@ module bg_pe_accumulate #(
     reg [5*R-1:0] shift_q [0:3];
     integer stage;
     always @(posedge clk) begin
-        if (rst) begin
-            commit_valid <= 1'b0;
-            for (stage = 0; stage < 4; stage = stage + 1) begin
+        commit_valid <= !rst && ce && product_valid;
+        // A grouped sum clear can coincide with E1 of the first post-reset
+        // beat. Capture its shift; upstream validity guards the E5 write.
+        if ((RESET_SHIFT != 0) && rst) begin
+            for (stage = 0; stage < 4; stage = stage + 1)
                 shift_q[stage] <= '0;
-            end
-        end else begin
-            commit_valid <= ce && product_valid;
-            if (ce) begin
-                shift_q[0] <= act_shift;
-                for (stage = 1; stage < 4; stage = stage + 1) begin
-                    shift_q[stage] <= shift_q[stage-1];
-                end
-            end
+        end else if (ce) begin
+            shift_q[0] <= act_shift;
+            for (stage = 1; stage < 4; stage = stage + 1)
+                shift_q[stage] <= shift_q[stage-1];
         end
     end
     genvar row_index, col_index;

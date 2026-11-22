@@ -47,7 +47,23 @@ proc npu_endpoint_counts {fp mac_fp check delay} {
     }
 }
 
+# Inspect the implemented drivers as well as the RTL group size. The leaf
+# pins reached from each Q include loads across preserved tile hierarchies.
+proc npu_w4_clear_fanout {} {
+    set fp [open routed_w4_clear_fanout.csv w]
+    puts $fp "clear_register,leaf_input_pins"
+    set cells [get_cells -quiet -hier -filter {REF_NAME =~ FD* && NAME =~ *g_clear*acc_clear_q*}]
+    foreach cell $cells {
+        set q [get_pins -of_objects $cell -filter {REF_PIN_NAME == Q}]
+        set net [get_nets -of_objects $q]
+        set sinks [get_pins -quiet -leaf -of_objects $net -filter {DIRECTION == IN}]
+        puts $fp "$cell,[llength $sinks]"
+    }
+    close $fp
+}
+
 proc npu_routed_diagnostics {} {
+    npu_w4_clear_fanout
     set fp [open routed_failing_endpoints.csv w]
     puts $fp "check,destination_module,failing_endpoints,worst_slack_ns,total_negative_slack_ns"
     set mac_fp [open routed_w4_setup_pins.csv w]

@@ -61,7 +61,7 @@ module bsc_accel_v2 #(parameter integer WEIGHT_W = 8) (
     // Job control and the locked, read-only parameter table.
     wire                          load_enable, load_idle;
     wire [`V2_CMD_W-1:0]           job_context;
-    wire                          start, run_enable, mac_enable, emit_enable;
+    wire                          start, start_next, run_enable, mac_enable, emit_enable;
     wire [64*`V2_C-1:0]           qtable;
 
     // Activation request/response, independently buffered by operand_store.
@@ -128,6 +128,7 @@ module bsc_accel_v2 #(parameter integer WEIGHT_W = 8) (
         .qtable              (qtable),
         .context_o           (job_context),
         .start               (start),
+        .start_next          (start_next),
         .run_enable          (run_enable),
         .mac_enable          (mac_enable),
         .emit_enable         (emit_enable),
@@ -237,11 +238,12 @@ module bsc_accel_v2 #(parameter integer WEIGHT_W = 8) (
 
     generate
         if (WEIGHT_W == 4) begin : g_w4
-            dsp_mac_array_w4 u_dsp_mac_array (
+            dsp_mac_array_w4 #(.GROUP_ACC_CLEAR(1)) u_dsp_mac_array (
                 .clk                (clk),
                 .rst                (rst),
                 .context_i          (job_context),
                 .start              (start),
+                .start_next         (start_next),
                 .mac_enable         (mac_enable),
                 .mac_valid          (mac_valid),
                 .mac_ready          (mac_ready),

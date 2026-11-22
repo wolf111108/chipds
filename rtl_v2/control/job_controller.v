@@ -73,7 +73,9 @@ module job_controller (
     // Valid with out_fire/out_stall; final element flag.
     input  wire                       out_last,
     // Level: external out_valid and not out_ready.
-    input  wire                       out_stall
+    input  wire                       out_stall,
+    // Sampled by local W4 clear registers on the transition into START.
+    output wire                       start_next
 );
     localparam [2:0] S_IDLE   = 3'd0;
     localparam [2:0] S_CHECK  = 3'd1;
@@ -141,6 +143,7 @@ module job_controller (
     assign status_valid   = !rst && (job_cs == S_STATUS);
     assign load_enable    = !rst && (job_cs == S_IDLE);
     assign busy           = !rst && (job_cs != S_IDLE);
+    assign start_next     = (job_ns == S_START);
     assign start          = !rst && (job_cs == S_START);
     assign run_enable     = !rst && (job_cs == S_RUN);
     assign mac_enable     = !rst && ((job_cs == S_RUN) || (job_cs == S_DRAIN));

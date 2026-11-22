@@ -2,7 +2,10 @@
 `timescale 1ns/1ps
 `default_nettype none
 `include "config_v2.vh"
-module dsp_mac_array_w4 (
+module dsp_mac_array_w4 #(
+    // Standalone users can keep the original synchronous clear interface.
+    parameter integer GROUP_ACC_CLEAR = 0
+) (
     input wire clk, rst, start, mac_enable,
     input wire [`V2_CMD_W-1:0] context_i,
     input wire mac_valid,
@@ -11,7 +14,8 @@ module dsp_mac_array_w4 (
     output wire mac_retire_valid,
     output wire [44:0] mac_retire_payload,
     output wire pipe_empty,
-    output wire [`V2_P*`V2_C*32-1:0] sum_tile
+    output wire [`V2_P*`V2_C*32-1:0] sum_tile,
+    input wire start_next // High on the edge entering START when GROUP_ACC_CLEAR=1.
 );
     wire clear = rst || start;
     assign mac_ready = !clear && mac_enable;
@@ -38,7 +42,10 @@ module dsp_mac_array_w4 (
     wire [3*`V2_P-1:0] d;
     wire [`V2_P-1:0] sign_bits;
     wire [4*`V2_C-1:0] weights;
-    genvar r, c;
+    // Two adjacent r2c3 tiles share one synchronous ACC32 clear driver.
+    localparam integer CLEAR_COLUMNS = 6;
+    localparam integer CLEAR_GROUPS = (`V2_C + CLEAR_COLUMNS - 1) / CLEAR_COLUMNS;
+    genvar r, c, group_no;
     generate
         for (r=0; r<`V2_P; r=r+1) begin : g_input
             wire active = r < context_i[91:88];
@@ -52,6 +59,20 @@ module dsp_mac_array_w4 (
                 mac_payload[45+3*`V2_P+4*c +: 4] : 4'd0;
         end
         for (r=0; r<`V2_P; r=r+2) begin : g_rows
+            wire [CLEAR_GROUPS-1:0] acc_clear;
+            for (group_no=0; group_no<CLEAR_GROUPS; group_no=group_no+1) begin : g_clear
+                if (GROUP_ACC_CLEAR != 0) begin : g_local
+                    // Keep equivalent drivers distinct through synthesis/phys_opt.
+                    // CHECK pre-arms START. An external reset flushes validity
+                    // immediately and reaches the sum registers one edge later.
+                    (* DONT_TOUCH = "yes" *) reg acc_clear_q;
+                    always @(posedge clk)
+                        acc_clear_q <= rst || start_next;
+                    assign acc_clear[group_no] = acc_clear_q;
+                end else begin : g_direct
+                    assign acc_clear[group_no] = clear;
+                end
+            end
             for (c=0; c<`V2_C; c=c+3) begin : g_columns
                 localparam integer NC = (`V2_C-c < 3) ? `V2_C-c : 3;
                 wire [2*NC*7-1:0] products;
@@ -67,8 +88,12 @@ module dsp_mac_array_w4 (
                     .w(weights[4*c +: 4*NC]), .w_signed({NC{1'b1}}),
                     .out_valid(product_valid), .products(products)
                 );
-                bg_pe_accumulate #(.R(2), .C(NC), .USE_DSP_ACC(`V2_W4_DSP_ACC)) u_acc (
-                    .clk(clk), .rst(clear), .ce(1'b1), .product_valid(product_valid),
+                bg_pe_accumulate #(
+                    .R(2), .C(NC), .USE_DSP_ACC(`V2_W4_DSP_ACC),
+                    .RESET_SHIFT(GROUP_ACC_CLEAR == 0)
+                ) u_acc (
+                    .clk(clk), .rst(acc_clear[c/CLEAR_COLUMNS]), .ce(1'b1),
+                    .product_valid(product_valid),
                     .products(products), .act_shift({2{shift}}), .commit_valid(), .sums(sums)
                 );
                 assign sum_tile[(r*`V2_C+c)*32 +: NC*32] = sums[0 +: NC*32];

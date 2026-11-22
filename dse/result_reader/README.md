@@ -45,9 +45,21 @@ out=$(mktemp -d "$repo/build/npu-grouped-5ns.XXXXXXXX")
 可将各模块计数之和与 `routed_timing.rpt` 中同一检查的 Failing Endpoints 核对。
 `routed_hold_reg_to_reg.rpt` 和 `routed_hold_input_to_reg.rpt` 分别列出两类路径中最差的 20 条 hold 路径。
 
-单点 `npu grouped_pipe` 已在 VC709 上完成 5 ns 布局布线：199676 条可布网络全部布通，
+最新 W4 实现中，每两行、每六列共享一个累加器清零寄存器。控制器在 CHECK 转入 START 时预置该寄存器，所有累加器在 START 沿清零，全跳过的作业也能读出零累加值。外部同步复位当拍取消流水有效位，下一沿清除累加值。P8/C256 在 RTL 中有 172 个清零寄存器，完整组覆盖 384 个 ACC32 存储位。`routed_w4_clear_fanout.csv` 列出布局布线后找到的清零寄存器及其实际叶级输入引脚数，可与 RTL 分组核对。
+
+从仓库根目录可运行 W4 定向测试，检查连续作业、无 MAC 输入的作业，以及流水各级复位后首个非零移位乘积的提交。
+
+```bash
+iverilog -g2012 -s tb_w4_clear -Irtl_v2 -DV2_P=4 -DV2_C=16 -DBG_PE_BEHAVIORAL \
+  -o /tmp/tb_w4_clear rtl/bg_pe/bg_pe_{dsp,tile,accumulate}.sv \
+  rtl_v2/compute/dsp_mac_array_w4.sv sim_board/w4/tb_w4_clear.sv
+vvp /tmp/tb_w4_clear
+```
+
+早期 `npu grouped_pipe` 对照在 VC709 上完成 5 ns 布局布线，199676 条可布网络全部布通，
 布线后 setup WNS -2.380 ns，布局拥塞最差方向从生产版读出的等级 6 降到 4。报告与
 关键路径分析见 [整核分组读出证据](../../docs/experiments/evidence/npu_grouped_reader_5ns/README.md)。
+本轮清零改动的直接对照为 `be55a4e`，routed WNS 为 −2.442 ns，W4 MAC 有 100,824 个 setup 违例端点。见 [清零改动前的端点统计](../../docs/experiments/evidence/npu_grouped_qparam_5ns/routed_failing_endpoints.csv)。
 
 ## 读取结果
 
