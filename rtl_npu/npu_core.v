@@ -48,6 +48,7 @@ module npu_core #(
         S_SM_CMD=13,S_SM_READ=14,S_SM_WAIT=15,S_SM_FEED=16,S_SM_STREAM=17,
         S_RETIRE=18,S_FAIL=19;
     reg [4:0] npu_cs;
+    reg run_clear_q;
     reg [511:0] instruction_q;
     reg [1:0] fetch_word_q,region_q;
     reg [31:0] src_q,dst_q,count_q,index_q,local_word_q;
@@ -85,7 +86,9 @@ module npu_core #(
     wire packed_w4_op=(opcode==2) || ((opcode==1) && (instruction_q[23:16]==2));
     wire common_bad=(instruction_q[15:8]!=(packed_w4_op ? 8'd2 : 8'd1)) ||
                     (instruction_q[31:24]!=0) || (instruction_q[511:256]!=0);
-    wire child_rst=rst || (run_valid && run_ready) || (npu_cs==S_FAIL);
+    wire run_fire=run_valid && run_ready;
+    // Clear children during the first fetch cycle after accepting RUN.
+    wire child_rst=rst || run_clear_q || (npu_cs==S_FAIL);
     wire g_load_valid=!child_rst && (npu_cs==S_LOAD_SEND);
     wire g_load_ready,g_load_rsp_valid;
     wire g_load_rsp_ready=!child_rst && (npu_cs==S_LOAD_ACK);
@@ -131,6 +134,7 @@ module npu_core #(
     always @(posedge clk) begin
         if(rst) begin
             npu_cs<=S_IDLE;
+            run_clear_q<=1'b0;
             instruction_q<=0;
             fetch_word_q<=0;
             region_q<=0;
@@ -155,8 +159,9 @@ module npu_core #(
             pc<=0;
             retired<=0;
         end else begin
+            run_clear_q<=run_fire;
             case(npu_cs)
-                S_IDLE: if(run_valid) begin
+                S_IDLE: if(run_fire) begin
                     done<=0;
                     error_code<=0;
                     pc<=start_pc;

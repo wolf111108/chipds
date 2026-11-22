@@ -94,8 +94,17 @@ module tb_npu_w4;
         end
         repeat(4) @(negedge clk);
         rst=0; run_valid=1; measuring=1;
+        @(posedge clk);
+        if (ready !== 1'b1 || dut.child_rst !== 1'b0)
+            $fatal(1,"RUN must be accepted before clearing the children");
         @(negedge clk);
         run_valid=0;
+        @(posedge clk);
+        if (dut.child_rst !== 1'b1 || imem_en !== 1'b1 || imem_addr !== 32'd0)
+            $fatal(1,"RUN clear must coincide with the first instruction read");
+        @(posedge clk);
+        if (dut.child_rst !== 1'b0)
+            $fatal(1,"RUN clear lasted more than one cycle");
         wait(done);
         @(negedge clk);
         measuring=0;
