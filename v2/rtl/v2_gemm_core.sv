@@ -1,0 +1,178 @@
+// =====================================================================
+// File / 文件: v2_gemm_core.sv
+// Author: wolf111108 | Contact / 联系: github.com/wolf111108/chipds/issues
+// Revision / 版本: 1.0, 2026-11-23
+// EN: Double-buffered A8/W4 GEMM. Compute a K tile, retain local ACC32
+//     across tiles, and drain one row-major output block on request.
+// CN: 乒乓 SRAM 接收 A8/W4；每次启动处理一个 K 块，跨块保留部分和；
+//     排出命令触发逐行反量化。时钟上升沿，同步高复位中止当前操作。
+// Parameters: even P >= 2 (2), C >= 1 (16), K_MAX >= 1 (64).
+// 参数为 token 数、输出通道数与每个 bank 的有效 K 深度。
+// See v2/docs/INTERFACE.md for ownership, bit order and cycle timing.
+// =====================================================================
+`timescale 1ns/1ps
+`default_nettype none
+
+module v2_gemm_core #(
+    parameter integer P = 2,
+    parameter integer C = 16,
+    parameter integer K_MAX = 64,
+    localparam integer K_AW = (K_MAX > 1) ? $clog2(K_MAX) : 1,
+    localparam integer ROW_W = (P > 1) ? $clog2(P) : 1,
+    localparam integer COL_W = (C > 1) ? $clog2(C) : 1
+) (
+    input  wire                    clk,         // Common rising edge.
+    input  wire                    rst,         // Synchronous active high.
+    input  wire                    act_we,      // Write an entire P-byte column.
+    input  wire                    act_bank,    // Host-owned destination bank.
+    input  wire [K_AW-1:0]         act_addr,    // K coordinate within bank.
+    input  wire [8*P-1:0]          act_data,    // Low byte is token 0.
+    input  wire                    weight_we,   // Write C signed W4 nibbles.
+    input  wire                    weight_bank, // Independent host write bank.
+    input  wire [K_AW-1:0]         weight_addr, // K coordinate within bank.
+    input  wire [4*C-1:0]          weight_data, // Low nibble is output column 0.
+    input  wire                    cfg_we,      // Write exponent before drain.
+    input  wire [COL_W-1:0]        cfg_col,     // Output column to configure.
+    input  wire signed [6:0]       cfg_exp,     // Combined PoT exponent.
+    input  wire                    compute,     // Command sampled when ready.
+    input  wire                    compute_bank,// Bank containing this tile.
+    input  wire                    first_tile,  // Clear ACC before this K tile.
+    input  wire [K_AW-1:0]         k_last,      // Last K address, inclusive.
+    input  wire                    skip_enable, // Enable shared-zero skipping.
+    input  wire                    drain,       // Pulse when ready to read ACC.
+    output wire                    cmd_ready,   // Accept one compute or drain.
+    output reg                     compute_done,// Pulse after the last ACC write.
+    output reg                     drain_done,  // Pulse after last output transfer.
+    output wire                    issue_valid, // One shared plane accepted by PE.
+    output wire                    out_valid,   // Output holds until accepted.
+    input  wire                    out_ready,   // High to accept a valid beat.
+    output wire [ROW_W-1:0]        out_row,     // Row-major token coordinate.
+    output wire [COL_W-1:0]        out_col,     // Output channel coordinate.
+    output wire signed [31:0]      out_acc,     // Signed ACC, for observation.
+    output wire [31:0]             out_fp32,    // Dequantized IEEE 754 bits.
+    output wire                    out_last     // High for last row, last column.
+);
+    localparam [1:0] ST_IDLE = 2'd0;
+    localparam [1:0] ST_ISSUE = 2'd1;
+    localparam [1:0] ST_TAIL = 2'd2;
+    localparam [1:0] ST_DRAIN = 2'd3;
+    reg [1:0] core_cs;
+    reg [1:0] core_ns;
+    wire frontend_done;
+    wire pipe_busy;
+    wire unused_retire; // Final update is included in pipe_busy.
+    wire compute_start = cmd_ready && compute;
+    wire drain_start = cmd_ready && drain;
+    // Register the command decode before distributing it to PE clusters.
+    // The two clear stages complete before even the first legal product.
+    reg clear_acc_q;
+    always @(posedge clk)
+        clear_acc_q <= compute_start && first_tile;
+    wire last_transfer = out_valid && out_ready && out_last;
+    assign cmd_ready = (core_cs == ST_IDLE) && !rst;
+
+    // ISSUE covers A reads and group emission; TAIL waits for PE commits.
+    // A zero tile also produces frontend_done even with zero PE issues.
+    always @(*) begin
+        core_ns = core_cs;
+        case (core_cs)
+            ST_IDLE: begin
+                if (compute_start)
+                    core_ns = ST_ISSUE;
+                if (drain_start)
+                    core_ns = ST_DRAIN;
+            end
+            ST_ISSUE: begin
+                if (frontend_done)
+                    core_ns = ST_TAIL;
+            end
+            ST_TAIL: begin
+                if (!pipe_busy)
+                    core_ns = ST_IDLE;
+            end
+            ST_DRAIN: begin
+                if (last_transfer)
+                    core_ns = ST_IDLE;
+            end
+        endcase
+    end
+
+    always @(posedge clk) begin
+        if (rst) begin
+            core_cs <= ST_IDLE;
+            compute_done <= 1'b0;
+            drain_done <= 1'b0;
+        end else begin
+            core_cs <= core_ns;
+            compute_done <= (core_cs == ST_TAIL) && !pipe_busy;
+            drain_done <= (core_cs == ST_DRAIN) && last_transfer;
+        end
+    end
+
+    wire [3*P-1:0] issue_digit;
+    wire [P-1:0] issue_sign;
+    wire [1:0] issue_plane;
+    wire [4*C-1:0] issue_weight;
+    mm_tile_frontend #(.P(P), .C(C), .K_MAX(K_MAX)) u_mm_tile_frontend (
+        .clk(clk),
+        .rst(rst),
+        .act_we(act_we),
+        .act_bank(act_bank),
+        .act_addr(act_addr),
+        .act_data(act_data),
+        .weight_we(weight_we),
+        .weight_bank(weight_bank),
+        .weight_addr(weight_addr),
+        .weight_data(weight_data),
+        .start(compute_start),
+        .run_bank(compute_bank),
+        .k_last(k_last),
+        .skip_enable(skip_enable),
+        .issue_valid(issue_valid),
+        .issue_digit(issue_digit),
+        .issue_sign(issue_sign),
+        .issue_plane(issue_plane),
+        .issue_weight(issue_weight),
+        .frontend_done(frontend_done)
+    );
+
+    wire [ROW_W-1:0] read_row;
+    wire [COL_W-1:0] read_col;
+    wire signed [31:0] read_sum;
+    v2_pe_array #(.P(P), .C(C)) u_v2_pe_array (
+        .clk(clk),
+        .rst(rst),
+        .acc_clear(clear_acc_q),
+        .issue_valid(issue_valid),
+        .issue_plane(issue_plane),
+        .issue_digit(issue_digit),
+        .issue_sign(issue_sign),
+        .issue_weight(issue_weight),
+        .pipe_busy(pipe_busy),
+        .retire(unused_retire),
+        .read_row(read_row),
+        .read_col(read_col),
+        .read_sum(read_sum)
+    );
+
+    v2_result_drain #(.P(P), .C(C)) u_v2_result_drain (
+        .clk(clk),
+        .rst(rst),
+        .start(drain_start),
+        .cfg_we(cfg_we),
+        .cfg_col(cfg_col),
+        .cfg_exp(cfg_exp),
+        .read_row(read_row),
+        .read_col(read_col),
+        .read_sum(read_sum),
+        .out_valid(out_valid),
+        .out_ready(out_ready),
+        .out_row(out_row),
+        .out_col(out_col),
+        .out_acc(out_acc),
+        .out_fp32(out_fp32),
+        .out_last(out_last)
+    );
+endmodule
+
+`default_nettype wire

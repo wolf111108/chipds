@@ -1,0 +1,109 @@
+// ============================================================================
+// File: v2_pe_array.sv                     Author: wolf111108
+// Contact: github.com/wolf111108/chipds/issues; 2026-11-23; revision: git log.
+// EN: A signed A8/W4 outer product per issued BG. P is even (>=2); C >= 1.
+//     Defaults P=8, C=32. E1 accepts, E6 commits. ACC read takes two edges.
+// 中文：每拍接收一个 BG，2×3 分组乘法并累加到本地 ACC。两级读出每拍取一项。
+//     P 为偶数，C 为正整数；同步高电平复位，行与列的 0 号元素在最低位。
+// ============================================================================
+`timescale 1ns/1ps
+`default_nettype none
+module v2_pe_array #(
+    parameter integer P = 8,
+    parameter integer C = 32,
+    localparam integer ROW_W = (P > 1) ? $clog2(P) : 1,
+    localparam integer COL_W = (C > 1) ? $clog2(C) : 1
+) (
+    input  wire                     clk,          // Rising edge.
+    input  wire                     rst,          // Flush all in-flight valid bits.
+    input  wire                     acc_clear,    // Idle pulse; clears local sums next edge.
+    input  wire                     issue_valid,  // E1 accept; bubbles are legal.
+    input  wire [1:0]               issue_plane,  // Contribution is scaled by 4^plane.
+    input  wire [3*P-1:0]           issue_digit,  // Unsigned magnitude digits in [0,4].
+    input  wire [P-1:0]             issue_sign,   // 1 negates the matching row digit.
+    input  wire [4*C-1:0]           issue_weight, // One signed INT4 per column.
+    output wire                     pipe_busy,    // Current input or an uncommitted beat.
+    output wire                     retire,       // Sample on E6, when sums update.
+    input  wire [ROW_W-1:0]         read_row,     // Valid row at first read edge.
+    input  wire [COL_W-1:0]         read_col,     // Valid column at first read edge.
+    output reg  signed [31:0]       read_sum      // Its sum after the following edge.
+);
+    localparam integer GROUP_COLS = 32;
+    localparam integer NUM_GROUPS = (C + GROUP_COLS - 1) / GROUP_COLS;
+    localparam integer GROUP_W = (NUM_GROUPS > 1) ? $clog2(NUM_GROUPS) : 1;
+    reg [4:0] valid_q;
+    reg [ROW_W-1:0] read_row_q;
+    reg [GROUP_W-1:0] read_group_q;
+    wire [GROUP_W-1:0] read_group;
+    wire [31:0] group_word [0:P-1][0:NUM_GROUPS-1];
+
+    always @(posedge clk) begin
+        if (rst)
+            valid_q <= 5'b0;
+        else
+            valid_q <= {valid_q[3:0], issue_valid};
+    end
+    assign pipe_busy = issue_valid || (|valid_q);
+    assign retire = !rst && valid_q[4];
+
+    genvar pair_index, col_base, pair_row, group_index, offset;
+    generate
+        for (pair_index = 0; pair_index < P/2; pair_index = pair_index + 1) begin : g_pair
+            // These point-to-point nets terminate in the adjacent row/group selector.
+            wire [31:0] lane_sum [0:1][0:C-1];
+            for (col_base = 0; col_base < C; col_base = col_base + 3) begin : g_pack
+                localparam integer NC = (C - col_base < 3) ? C - col_base : 3;
+                wire [2*NC*32-1:0] local_sums;
+                v2_pe_cluster #(.NC(NC)) u_cluster (
+                    .clk(clk),
+                    .rst(rst),
+                    .acc_clear(acc_clear),
+                    .valid_e4(valid_q[3]),
+                    .plane(issue_plane),
+                    .digit(issue_digit[6*pair_index +: 6]),
+                    .act_neg(issue_sign[2*pair_index +: 2]),
+                    .weight(issue_weight[4*col_base +: 4*NC]),
+                    .sums(local_sums)
+                );
+                for (pair_row = 0; pair_row < 2; pair_row = pair_row + 1) begin : g_row_wire
+                    for (offset = 0; offset < NC; offset = offset + 1) begin : g_col_wire
+                        assign lane_sum[pair_row][col_base+offset] =
+                            local_sums[(pair_row*NC+offset)*32 +: 32];
+                    end
+                end
+            end
+            for (pair_row = 0; pair_row < 2; pair_row = pair_row + 1) begin : g_row_read
+                for (group_index = 0; group_index < NUM_GROUPS; group_index = group_index + 1) begin : g_group
+                    localparam integer BASE = group_index * GROUP_COLS;
+                    localparam integer WORDS = (C-BASE < GROUP_COLS) ? C-BASE : GROUP_COLS;
+                    localparam integer SELECT_W = (WORDS > 1) ? $clog2(WORDS) : 1;
+                    wire [31:0] candidates [0:WORDS-1];
+                    reg [31:0] selected_q;
+                    for (offset = 0; offset < WORDS; offset = offset + 1) begin : g_word
+                        assign candidates[offset] = lane_sum[pair_row][BASE+offset];
+                    end
+                    // Out-of-range indices of a short last group are never selected upstream.
+                    always @(posedge clk)
+                        selected_q <= candidates[read_col[SELECT_W-1:0]];
+                    assign group_word[2*pair_index+pair_row][group_index] = selected_q;
+                end
+            end
+        end
+    endgenerate
+
+    generate
+        if (NUM_GROUPS == 1) begin : g_single_group
+            assign read_group = '0;
+        end else begin : g_many_groups
+            assign read_group = read_col[COL_W-1:5];
+        end
+    endgenerate
+
+    // P8/C256 gives sixty-four local 32:1 stages, then a 64:1 stage.
+    always @(posedge clk) begin
+        read_row_q <= read_row;
+        read_group_q <= read_group;
+        read_sum <= group_word[read_row_q][read_group_q];
+    end
+endmodule
+`default_nettype wire

@@ -1,0 +1,117 @@
+// ============================================================================
+// File: v2_pe_cluster.sv                   Author: wolf111108
+// Contact: github.com/wolf111108/chipds/issues; 2026-11-23; revision: git log.
+// EN: One 2-row cluster, NC=1..3 columns (default 3). E1 normalizes INT4,
+//     E2/E3 multiply, E4 restores sign, E5 shifts, E6 updates local ACC32.
+// 中文：每簇 2 行、1～3 列。E1 取幅值，E2/E3 乘法，E4 恢复符号，E5 移位，
+//     E6 累加。控制使用同步复位，寄存的数据只在有效拍使用。
+// ============================================================================
+`timescale 1ns/1ps
+`default_nettype none
+module v2_pe_cluster #(
+    parameter integer NC = 3
+) (
+    input  wire                   clk,       // Rising edge.
+    input  wire                   rst,       // Synchronous clear/flush.
+    input  wire                   acc_clear, // Clear between output tiles.
+    input  wire                   valid_e4,  // Signed products at E4 are valid.
+    input  wire [1:0]             plane,     // BG position at E1: 0..3.
+    input  wire [5:0]             digit,     // Two unsigned 3-bit magnitudes, 0..4.
+    input  wire [1:0]             act_neg,   // Row sign at E1.
+    input  wire [4*NC-1:0]        weight,    // Signed W4 columns at E1, LSB first.
+    output wire [2*NC*32-1:0]     sums       // Local ACC32 words, row-major.
+);
+    reg [5:0] digit_e1;
+    reg [4*NC-1:0] magnitude_e1;
+    wire [NC-1:0] weight_neg;
+    (* shreg_extract = "no" *) reg [NC+1:0] signs_e1, signs_e2, signs_e3;
+    (* shreg_extract = "no", max_fanout = 32 *) reg [1:0] plane_e1, plane_e2, plane_e3, plane_e4;
+    // One control driver per physical packing cluster, even for an all-zero tile.
+    (* DONT_TOUCH = "yes" *) reg clear_e5;
+    (* DONT_TOUCH = "yes" *) reg valid_e5;
+    wire [6*2*NC-1:0] magnitudes_e3;
+    genvar row, col;
+    generate
+        for (col = 0; col < NC; col = col + 1) begin : g_abs_w4
+            wire [3:0] raw = weight[4*col +: 4];
+            assign weight_neg[col] = raw[3];
+            always @(posedge clk)
+                magnitude_e1[4*col +: 4] <= raw[3] ? -raw : raw;
+        end
+    endgenerate
+    always @(posedge clk) begin
+        digit_e1 <= digit;
+        signs_e1 <= {act_neg, weight_neg};
+        signs_e2 <= signs_e1;
+        signs_e3 <= signs_e2;
+        plane_e1 <= plane;
+        plane_e2 <= plane_e1;
+        plane_e3 <= plane_e2;
+        plane_e4 <= plane_e3;
+        clear_e5 <= rst || acc_clear;
+        valid_e5 <= !rst && valid_e4;
+    end
+
+    generate
+        if (NC > 1) begin : g_packed
+            // Fixed offsets from rtl/bg_pe: A at 0,18; B at 0,6,12.
+            // 4*8=32 fits one 6-bit slot. Both packed operands are positive.
+            wire [11:0] padded_w = {{(12-4*NC){1'b0}}, magnitude_e1};
+            wire [20:0] packed_a = {digit_e1[5:3], 15'b0, digit_e1[2:0]};
+            wire [15:0] packed_b = {padded_w[11:8], 2'b0, padded_w[7:4], 2'b0, padded_w[3:0]};
+            wire [47:0] packed_product;
+            // DSP48E1 always exposes P[47:0]; only occupied six-bit slots are read.
+            wire unused_high = |packed_product[47:36];
+            if (NC == 2) begin : g_padding
+                wire unused_slots = |{packed_product[35:30], packed_product[17:12]};
+            end
+            v2_pe_dsp u_product (
+                .clk(clk),
+                .a(packed_a),
+                .b(packed_b),
+                .product(packed_product)
+            );
+            for (row = 0; row < 2; row = row + 1) begin : g_row
+                for (col = 0; col < NC; col = col + 1) begin : g_col
+                    assign magnitudes_e3[6*(row*NC+col) +: 6] = packed_product[18*row+6*col +: 6];
+                end
+            end
+        end else begin : g_single_column
+            // A one-column tail uses two fabric shift/add lanes and the same latency.
+            wire [5:0] w = {2'b0, magnitude_e1};
+            for (row = 0; row < 2; row = row + 1) begin : g_row
+                wire [2:0] d = digit_e1[3*row +: 3];
+                wire [5:0] low = d[0] ? w : 6'd0;
+                wire [5:0] high = d[1] ? (w << 1) : 6'd0;
+                (* use_dsp = "no" *) reg [5:0] magnitude_e2;
+                reg [5:0] magnitude_e3;
+                always @(posedge clk) begin
+                    magnitude_e2 <= d[2] ? (w << 2) : (low + high);
+                    magnitude_e3 <= magnitude_e2;
+                end
+                assign magnitudes_e3[6*row +: 6] = magnitude_e3;
+            end
+        end
+        for (row = 0; row < 2; row = row + 1) begin : g_row_acc
+            for (col = 0; col < NC; col = col + 1) begin : g_col_acc
+                localparam integer LANE = row*NC+col;
+                wire signed [6:0] magnitude = $signed({1'b0, magnitudes_e3[6*LANE +: 6]});
+                reg signed [6:0] signed_e4;
+                wire signed [12:0] extended = {{6{signed_e4[6]}}, signed_e4};
+                reg signed [12:0] term_e5;
+                always @(posedge clk) begin
+                    signed_e4 <= (signs_e3[NC+row] ^ signs_e3[col]) ? -magnitude : magnitude;
+                    term_e5 <= extended <<< {plane_e4, 1'b0};
+                end
+                v2_pe_acc u_acc (
+                    .clk(clk),
+                    .clear(clear_e5),
+                    .enable(valid_e5),
+                    .term(term_e5),
+                    .sum(sums[32*LANE +: 32])
+                );
+            end
+        end
+    endgenerate
+endmodule
+`default_nettype wire

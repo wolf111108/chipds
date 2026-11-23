@@ -1,0 +1,9 @@
+v2/rtl/mm_tile_ram.sv
+v2/rtl/mm_tile_frontend.sv
+v2/rtl/v2_pe_dsp.sv
+v2/rtl/v2_pe_acc.sv
+v2/rtl/v2_pe_cluster.sv
+v2/rtl/v2_pe_array.sv
+v2/rtl/v2_dequant.sv
+v2/rtl/v2_result_drain.sv
+v2/rtl/v2_gemm_core.sv
