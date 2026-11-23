@@ -61,6 +61,12 @@ vvp /tmp/tb_w4_clear
 关键路径分析见 [整核分组读出证据](../../docs/experiments/evidence/npu_grouped_reader_5ns/README.md)。
 本轮清零改动的直接对照为 `be55a4e`，routed WNS 为 −2.442 ns，W4 MAC 有 100,824 个 setup 违例端点。见 [清零改动前的端点统计](../../docs/experiments/evidence/npu_grouped_qparam_5ns/routed_failing_endpoints.csv)。
 
+`2f6bf84` 把累加器清零改为按行对与列组共享寄存器后，MAC 阵列不再是关键路径：
+`phys_opt_design` 后 setup WNS -0.907 ns（上一轮 -2.624 ns），最差 10 条路径全部由
+`u_operand_store` 的 QPARAM 写使能承担。但 `bg_pe_tile` 的移位链被推断成 1712 个
+SRL16E，布局拥塞升到等级 5，`route_design` 有 5938 条网络未能布通，该轮没有布线后
+时序。见 [按组清零轮次](../../docs/experiments/evidence/npu_grouped_clear_5ns/README.md)。
+
 ## 读取结果
 
 每完成一个点会更新输出目录内的 `summary.csv`，原始报告在方案同名子目录。省略 `--out` 时自动创建带时间戳的新目录。

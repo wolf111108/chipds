@@ -332,3 +332,11 @@ vcs -full64 -sverilog -timescale=1ns/1ps -ntb_opts uvm-1.2 \
 - hold 的 -0.489 ns 全部来自输入端口路径，是 `set_input_delay -min 0` 的结果，
   寄存器到寄存器 hold 的最差 slack 为 +0.049 ns。
 - 只覆盖一个变体、一个 profile。其他 P/C 组合、DSP ACC32 后端与整板顶层未覆盖。
+
+## 后续轮次
+
+针对本轮定位的 `rst` 扇出 90805，`2f6bf84` 把累加器清零改为每两行、每六列共享一个
+寄存器。该轮在 `phys_opt_design` 把 setup WNS 改善到 -0.907 ns，MAC 阵列完全退出
+最差 10 条路径，但新增的 1712 个 SRL16E 使布局拥塞升到等级 5、`route_design` 未能
+布通（5938 条网络冲突），因此没有布线后 WNS。见
+[../npu_grouped_clear_5ns/README.md](../npu_grouped_clear_5ns/README.md)。
