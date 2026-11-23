@@ -54,30 +54,32 @@ module v2_shared_tile_loader #(
     wire [CHECK_W-1:0] rows = CHECK_W'(load_k_last) + 1'b1;
     wire [CHECK_W-1:0] act_end = CHECK_W'(load_act_base) + rows * CHECK_W'(ACT_WORDS);
     wire [CHECK_W-1:0] weight_end = CHECK_W'(load_weight_base) + rows * CHECK_W'(WEIGHT_WORDS);
-    wire valid_descriptor = (load_act || load_weight)
-                         && (CHECK_W'(load_k_last) < CHECK_W'(K_MAX))
-                         && (!load_act || act_end <= CHECK_W'(SHARED_WORDS))
-                         && (!load_weight || weight_end <= CHECK_W'(SHARED_WORDS));
-
     assign load_ready = !rst && !load_busy;
+    wire accept_descriptor = load_valid && load_ready;
+    reg check_pending_q;
     reg reading_q;
     reg weight_q;
     reg copy_act_q;
     reg copy_weight_q;
     reg [WORD_AW-1:0] act_base_q;
     reg [WORD_AW-1:0] weight_base_q;
-    reg [WORD_AW:0] act_end_q;
-    reg [WORD_AW:0] weight_end_q;
+    reg [CHECK_W-1:0] act_end_q;
+    reg [CHECK_W-1:0] weight_end_q;
+    reg [K_AW-1:0] last_row_q;
+    // Keep overflow bits until the registered descriptor has been checked.
+    wire valid_descriptor = (copy_act_q || copy_weight_q)
+                         && (CHECK_W'(last_row_q) < CHECK_W'(K_MAX))
+                         && (!copy_act_q || act_end_q <= CHECK_W'(SHARED_WORDS))
+                         && (!copy_weight_q || weight_end_q <= CHECK_W'(SHARED_WORDS));
     // Lock exactly the enabled source ranges until the final local write.
     // Other words can be filled concurrently using the BRAM's write port.
     wire [WORD_AW:0] wr_addr_ext = {1'b0, wr_word_addr};
-    wire hits_act = copy_act_q && wr_word_addr >= act_base_q && wr_addr_ext < act_end_q;
-    wire hits_weight = copy_weight_q && wr_word_addr >= weight_base_q && wr_addr_ext < weight_end_q;
+    wire hits_act = copy_act_q && wr_word_addr >= act_base_q && CHECK_W'(wr_addr_ext) < act_end_q;
+    wire hits_weight = copy_weight_q && wr_word_addr >= weight_base_q && CHECK_W'(wr_addr_ext) < weight_end_q;
     assign wr_ready = !rst && (wr_addr_ext < (WORD_AW+1)'(SHARED_WORDS))
                    && (!load_busy || (!hits_act && !hits_weight));
     reg [WORD_AW-1:0] read_addr_q;
     reg [K_AW-1:0] row_q;
-    reg [K_AW-1:0] last_row_q;
     reg [PART_W-1:0] part_q;
     wire parallel_read = STRIPES > 1 && weight_q
                        && ((weight_base_q & WORD_AW'(STRIPES-1)) == '0);
@@ -88,7 +90,7 @@ module v2_shared_tile_loader #(
 
     // Accept each host word once at the interface, even on the same edge as
     // the descriptor that consumes it. A registered write reaches the RAM
-    // one edge before the first physical read of a newly accepted descriptor.
+    // before the first physical read of a newly accepted descriptor.
     reg host_write_q;
     reg [WORD_AW-1:0] host_addr_q;
     reg [127:0] host_data_q;
@@ -189,6 +191,7 @@ module v2_shared_tile_loader #(
 
     always @(posedge clk) begin
         if (rst) begin
+            check_pending_q <= 1'b0;
             reading_q <= 1'b0;
             load_busy <= 1'b0;
             load_done <= 1'b0;
@@ -197,23 +200,30 @@ module v2_shared_tile_loader #(
             load_done <= 1'b0;
             load_error <= 1'b0;
 
-            if (load_valid && load_ready) begin
+            // Reserve the bank and source ranges at the handshake. The address
+            // counters are ready when validation enables the first read.
+            check_pending_q <= accept_descriptor;
+            if (accept_descriptor) begin
+                load_busy <= 1'b1;
+                tile_bank <= load_bank;
+                weight_q <= !load_act;
+                copy_act_q <= load_act;
+                copy_weight_q <= load_weight;
+                act_base_q <= load_act_base;
+                weight_base_q <= load_weight_base;
+                act_end_q <= act_end;
+                weight_end_q <= weight_end;
+                read_addr_q <= load_act ? load_act_base : load_weight_base;
+                row_q <= '0;
+                last_row_q <= load_k_last;
+                part_q <= '0;
+            end
+
+            if (check_pending_q) begin
                 if (valid_descriptor) begin
-                    load_busy <= 1'b1;
                     reading_q <= 1'b1;
-                    tile_bank <= load_bank;
-                    weight_q <= !load_act;
-                    copy_act_q <= load_act;
-                    copy_weight_q <= load_weight;
-                    act_base_q <= load_act_base;
-                    weight_base_q <= load_weight_base;
-                    act_end_q <= (WORD_AW+1)'(act_end);
-                    weight_end_q <= (WORD_AW+1)'(weight_end);
-                    read_addr_q <= load_act ? load_act_base : load_weight_base;
-                    row_q <= '0;
-                    last_row_q <= load_k_last;
-                    part_q <= '0;
                 end else begin
+                    load_busy <= 1'b0;
                     load_done <= 1'b1;
                     load_error <= 1'b1;
                 end

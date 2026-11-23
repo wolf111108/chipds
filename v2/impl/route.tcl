@@ -43,6 +43,27 @@ proc stage_reports {stage} {
     report_timing_summary -delay_type min_max -report_unconstrained -file ${stage}_timing.rpt
 }
 
+# Timing fixture ports are inside the routed design; include combinational
+# ready/valid paths which cross from launch directly into a capture FF.
+proc registered_path_reports {} {
+    set regs [all_registers]
+    set core [filter $regs {NAME =~ "u_dut/*"}]
+    set launch [filter $regs {NAME =~ "launch_q*reg*"}]
+    set capture [filter $regs {NAME =~ "capture_q*reg*"}]
+    foreach {name cells} [list core $core launch $launch capture $capture] {
+        if {![llength $cells]} {error "Missing $name registers in physical timing fixture"}
+    }
+    foreach {check delay} {setup max hold min} {
+        foreach {group from to} [list internal $core $core input $launch $core \
+                                     output $core $capture through $launch $capture] {
+            if {![llength [get_timing_paths -quiet -delay_type $delay -max_paths 1 -from $from -to $to]]} {
+                error "Missing $group $check paths in physical timing fixture"
+            }
+            report_timing -delay_type $delay -max_paths 20 -from $from -to $to -file routed_${check}_${group}.rpt
+        }
+    }
+}
+
 # Count primitive cells rather than inferring utilization from logical bytes.
 proc report_buffer_bram {stage shared_words} {
     set csv "scope,ramb36e1,ramb18e1,bram36_equivalent"
@@ -66,12 +87,20 @@ proc report_buffer_bram {stage shared_words} {
 
 proc implement {v2 p c k period {top v2_gemm_core}} {
     set part xc7vx690tffg1761-2
-    if {$top ni {v2_gemm_core v2_buffered_gemm}} {error "Unsupported top: $top"}
+    if {$top ni {v2_gemm_core v2_buffered_gemm v2_buffered_registered}} {error "Unsupported top: $top"}
+    set registered [expr {$top eq "v2_buffered_registered"}]
+    set buffered [expr {$top ne "v2_gemm_core"}]
     set period [format %.3f $period]
     # Constrain synthesis as well as implementation. Keep the resolved XDC
     # next to the reports so each measured clock / I/O budget is recoverable.
-    set xdc [string map [list @PERIOD_NS@ $period] [read_text [file join $v2 impl core_ooc.xdc.in]]]
-    write_text core_ooc.xdc $xdc
+    if {$registered} {
+        if {$period != 5.000} {error "The VC709 differential oscillator is fixed at 5.000 ns"}
+        set xdc_file vc709_registered.xdc
+        write_text $xdc_file [read_text [file join $v2 impl $xdc_file]]
+    } else {
+        set xdc_file core_ooc.xdc
+        write_text $xdc_file [string map [list @PERIOD_NS@ $period] [read_text [file join $v2 impl core_ooc.xdc.in]]]
+    }
     set_param general.maxThreads 4
     create_project -in_memory -part $part
     set files {}
@@ -81,12 +110,13 @@ proc implement {v2 p c k period {top v2_gemm_core}} {
             lappend files [file normalize [file join $v2 .. $path]]
         }
     }
+    if {$registered} {lappend files [file join $v2 impl v2_buffered_registered.sv]}
     add_files -norecurse $files
     foreach f [get_files -quiet *.v] {set_property file_type SystemVerilog $f}
     set_property top $top [current_fileset]
-    add_files -fileset constrs_1 -norecurse [file normalize core_ooc.xdc]
+    add_files -fileset constrs_1 -norecurse [file normalize $xdc_file]
     set generics [list P=$p C=$c K_MAX=$k]
-    if {$top eq "v2_buffered_gemm"} {
+    if {$buffered} {
         set shared_words 183552
         lappend generics SHARED_WORDS=$shared_words
     }
@@ -94,8 +124,12 @@ proc implement {v2 p c k period {top v2_gemm_core}} {
     foreach generic $generics {lappend generic_args -generic $generic}
     write_text config.txt "tool=[version -short]\npart=$part\ntop=$top\ngenerics=$generics\nperiod_ns=$period\nthreads=4\nfiles=[join $files \n]"
     write_text stage.txt synth_design
-    synth_design -top $top -mode out_of_context {*}$generic_args
-    if {$top eq "v2_buffered_gemm"} {report_buffer_bram synth $shared_words}
+    if {$registered} {
+        synth_design -top $top {*}$generic_args
+    } else {
+        synth_design -top $top -mode out_of_context {*}$generic_args
+    }
+    if {$buffered} {report_buffer_bram synth $shared_words}
     if {[llength [get_clocks -quiet core_clk]] != 1 ||
         abs([get_property PERIOD [get_clocks core_clk]] - $period) > 0.001} {
         error "Missing or mismatched core_clk constraint"
@@ -132,15 +166,19 @@ proc implement {v2 p c k period {top v2_gemm_core}} {
     write_text stage.txt routed_reports
     stage_reports routed
     report_utilization -hierarchical -file routed_hierarchy.rpt
-    if {$top eq "v2_buffered_gemm"} {report_buffer_bram routed $shared_words}
+    if {$buffered} {report_buffer_bram routed $shared_words}
     report_drc -file routed_drc.rpt
     report_high_fanout_nets -max_nets 30 -file routed_fanout.rpt
-    set regs [all_registers]
-    set inputs [get_ports -filter {DIRECTION == IN && NAME != clk}]
-    foreach {check delay} {setup max hold min} {
-        report_timing -delay_type $delay -max_paths 20 -from $regs -to $regs -file routed_${check}_internal.rpt
-        report_timing -delay_type $delay -max_paths 20 -from $inputs -to $regs -file routed_${check}_input.rpt
-        report_timing -delay_type $delay -max_paths 20 -from $regs -to [all_outputs] -file routed_${check}_output.rpt
+    if {$registered} {
+        registered_path_reports
+    } else {
+        set regs [all_registers]
+        set inputs [get_ports -filter {DIRECTION == IN && NAME != clk}]
+        foreach {check delay} {setup max hold min} {
+            report_timing -delay_type $delay -max_paths 20 -from $regs -to $regs -file routed_${check}_internal.rpt
+            report_timing -delay_type $delay -max_paths 20 -from $inputs -to $regs -file routed_${check}_input.rpt
+            report_timing -delay_type $delay -max_paths 20 -from $regs -to [all_outputs] -file routed_${check}_output.rpt
+        }
     }
     write_checkpoint -force ${top}_routed.dcp
     lassign [slack_summary [read_text routed_timing.rpt]] wns tns sf whs ths hf wpws pf

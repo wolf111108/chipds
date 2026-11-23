@@ -8,7 +8,7 @@
 
 [修改方案](docs/PLAN.md) · [快速仿真](sim/quick/README.md) · [UVM](sim/uvm/README.md) · [布局布线](impl/README.md) · [带宽模型](model/bandwidth.md)
 
-Vivado 2018.3 的 P8/C256/K768 基线（`45a5fc9`）已全部布通，使用 1,097.5 个 BRAM tile；5 ns 下 setup WNS 为 −2.029 ns，hold WHS 为 −0.544 ns。修订后的流水线和板上实现状态见[验证记录](docs/VERIFICATION.md)。
+Vivado 2018.3 的 P8/C256/K768 缓冲系统（`980bd0e`）全部布通，占用 749.5 个 BRAM tile。5 ns 约束下，最差输入 setup / hold 为 −0.146 / −0.489 ns。本轮描述符修复的回归结果与实现入口见[验证记录](docs/VERIFICATION.md)。
 
 ## 计算核直连写口的 RTL 周期
 
@@ -53,6 +53,8 @@ bash v2/scripts/run_route.sh build/v2-route-small 2 16 64 5.0
 bash v2/scripts/run_route.sh build/v2-route-full  8 256 768 5.0
 # 3 MiB 带缓冲顶层，包含共享 BRAM 利用率
 bash v2/scripts/run_route.sh --buffered build/v2-route-3mib
+# 同一缓冲核，VC709 差分时钟和片内收发寄存器边界
+bash v2/scripts/run_route.sh --buffered-registered build/v2-route-registered
 ```
 
 [验证记录](docs/VERIFICATION.md)标明使用的工具及范围。目标器件为 `xc7vx690tffg1761-2`。5 ns 是约束目标。实际资源见 `routed_util.rpt`，完整布线后的 setup/hold 及路由计数见 `summary.csv`。

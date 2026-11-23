@@ -14,18 +14,24 @@
 
 另一组 P2/C16/K64 报告测的是较早的直连核 `77b90e9`。2,726 条网络全部布通，setup WNS +0.990 ns、hold WHS −0.761 ns。[小阵列报告](evidence/vivado_p2_c16_k64_5ns/README.md)。
 
+### 描述符入口与集成边界
+
+相同 5 ns 约束下，RTL `980bd0e` 的 151,454 个网络全部布通。内部最差 setup / hold 为 +0.163 / +0.050 ns，全局为 −0.146 / −0.489 ns，分别有 26 / 1,012 个失败端点。整核占用 749.5 个 BRAM tile、2,388 个 DSP48E1。[布线与时序原文](evidence/vivado_p8_c256_k768_5ns_timing_fix/README.md)
+
+本轮把描述符范围计算与校验拆到相邻两拍。接收沿保存完整的源区间与目标 bank，下一沿根据寄存值启动读取或报告错误。目标配置的 XC7 映射网表中，从 `load_k_last` 到第一层寄存器的组合路径止于 `act_end_q`、`weight_end_q` 和 `last_row_q` 的 D 端。原先到读地址 CE 和行计数器复位端的路径已切断。输入 hold 使用带发送、接收寄存器和板载时钟的实现入口复核。下表记录功能仿真，新的 200 MHz 物理时序以布线后的 `summary.csv` 为准。[两种实现入口](../impl/README.md)
+
 ### 功能回归与资源映射
 
 集成回归从 128 位共享写口输入矩阵，检查仅更新 IA、仅更新 W、乒乓装载与计算重叠、同 bank 互锁、源范围写保护、共享区末字以及非法描述符的原子拒绝。每个输出和稀疏发射数均由独立参考计算核对。
 
 | 运行入口 | 检查规模 | 结果 |
 |---|---|---|
-| `bash v2/scripts/run_buffered.sh small iverilog` | P2/C33，19 行；另对 22,944 字的物理条带查分页、页组、末页及并发读写 | 7 个输出 tile、462 组 ACC/FP32 与 83 个独立条带读响应全部通过。仅 W 的对齐搬运从描述符接受到 done 共 25 拍。 |
-| `bash v2/scripts/run_buffered.sh full verilator` | P8/C256/K768，完整 3 MiB 配置，每块遍历全部 768 行；覆盖写入与描述符同拍、在途复位及保留已接受的写入 | 7 个输出 tile，14,336 组 ACC/FP32 通过。仅 W 的对齐搬运共 774 拍，相对基线增加 5 拍，稳态每拍读出一行。 |
+| `bash v2/scripts/run_buffered.sh small iverilog` | P2/C33，19 行；另对 22,944 字的物理条带查分页、页组、末页及并发读写 | 7 个输出 tile、462 组 ACC/FP32 与 83 个独立条带读响应全部通过。仅 W 的对齐搬运从描述符接受到 done 共 26 拍。 |
+| `bash v2/scripts/run_buffered.sh full verilator` | P8/C256/K768，完整 3 MiB 配置，每块遍历全部 768 行；覆盖写入与描述符同拍、在途复位及保留已接受的写入 | 7 个输出 tile，14,336 组 ACC/FP32 通过。仅 W 的对齐搬运共 775 拍，较上一版增加 1 拍，稳态每拍读出一行。 |
 
 同一基线 `45a5fc9` 的 Yosys 0.52 XC7 映射为 793 个 RAMB36E1、0 个 RAMB18E1 和 2,388 个 DSP48E1。共享 SRAM 占 720 个，Vivado 2018.3 在该版本上为共享区推断了 1,024 个。实际 VC709 利用率采用上面的 Vivado 报告。[基线 Yosys 网表层级统计](evidence/buffered_xc7_stat.json)。
 
-修订后以相同的 Yosys 0.52、XC7 和完整顶层参数综合，结构检查为 0 项错误。得到 89 个 RAMB36E1 和 1,320 个 RAMB18E1，折合 749 个 36 Kib 块；实际物理 tile 数取决于 Vivado 如何配对半块。共享区折合 676 块，本地操作数折合 73 块。相对 Yosys 基线，FDRE 从 39,600 增至 48,919，LUT1–6 合计从 52,242 增至 54,186，DSP48E1 两次均为 2,388 个。修订后的布线裕量待同约束 Vivado 运行确认。[修订后 Yosys 网表层级统计](evidence/buffered_xc7_timing_fix_stat.json)。
+修订后以相同的 Yosys 0.52、XC7 和完整顶层参数综合，结构检查为 0 项错误。得到 89 个 RAMB36E1 和 1,320 个 RAMB18E1，折合 749 个 36 Kib 块；实际物理 tile 数取决于 Vivado 如何配对半块。共享区折合 676 块，本地操作数折合 73 块。相对 Yosys 基线，FDRE 从 39,600 增至 48,919，LUT1–6 合计从 52,242 增至 54,186，DSP48E1 两次均为 2,388 个。该版的 Vivado 实测见上面的 `980bd0e` 记录。[修订后 Yosys 网表层级统计](evidence/buffered_xc7_timing_fix_stat.json)。
 
 从仓库根目录可用下列命令重做资源映射。Vivado 布局布线命令和相应的资源、时序检查见[实现说明](../impl/README.md)。
 

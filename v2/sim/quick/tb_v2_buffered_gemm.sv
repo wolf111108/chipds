@@ -111,24 +111,54 @@ module tb_v2_buffered_gemm;
         end
     endtask
 
-    task automatic descriptor(input bit bank, a_en, w_en, input integer a_base, w_base);
+    task automatic descriptor(input bit bank, a_en, w_en, input integer a_base, w_base,
+                              input integer last_k = ROWS-1);
         begin
             load_bank = bank; load_act = a_en; load_weight = w_en;
             load_act_base = AW'(a_base); load_weight_base = AW'(w_base);
+            load_k_last = KW'(last_k);
             load_valid = 1;
             #1;
             while (!load_ready) @(negedge clk);
             @(negedge clk);
             load_valid = 0;
+            // An upstream source can change every field immediately after acceptance.
+            load_bank = !bank; load_act = !a_en; load_weight = !w_en;
+            load_act_base = ~AW'(a_base); load_weight_base = ~AW'(w_base);
+            load_k_last = ~KW'(last_k);
         end
     endtask
 
     task automatic finish_load(input bit expect_error);
         begin
+            if (expect_error) begin
+                if (load_busy !== 1'b1 || load_done || load_error || dut.act_we || dut.weight_we)
+                    $fatal(1,"invalid descriptor bypassed validation");
+                @(negedge clk);
+                if (load_done !== 1'b1 || load_busy || dut.act_we || dut.weight_we)
+                    $fatal(1,"expected atomic rejection on validation edge");
+            end
             while (load_done !== 1'b1) @(negedge clk);
             if (load_error !== expect_error)
                 $fatal(1,"expected load_error=%b, observed %b",expect_error,load_error);
             @(negedge clk);
+            if (load_done !== 1'b0 || load_error !== 1'b0 || load_busy !== 1'b0)
+                $fatal(1,"load status did not return to idle");
+        end
+    endtask
+
+    task automatic abort_load;
+        begin
+            if (load_busy !== 1'b1 || load_done !== 1'b0) $fatal(1,"abort missed the transfer");
+            rst = 1;
+            @(negedge clk);
+            rst = 0;
+            repeat (10) begin
+                #1;
+                if (load_busy || load_done || load_error || dut.act_we || dut.weight_we)
+                    $fatal(1,"aborted load generated a late completion or local write");
+                @(negedge clk);
+            end
         end
     endtask
 
@@ -195,7 +225,24 @@ module tb_v2_buffered_gemm;
             @(negedge clk);
         end
         cfg_we = 0;
-        descriptor(0,1,1,A0,W0); finish_load(0);
+        // Abort in the descriptor validation cycle, before any source read.
+        descriptor(1,1,1,A0,W0);
+        abort_load();
+
+        descriptor(0,1,1,A0,W0);
+        // The newly claimed bank and source range are protected immediately.
+        compute_bank = 0;
+        wr_valid = 1; wr_word_addr = AW'(A0); wr_data = 0; #1;
+        if (load_busy !== 1'b1 || load_ready !== 1'b0 || cmd_ready !== 1'b0 || wr_ready !== 1'b0)
+            $fatal(1,"validation window allowed a conflicting request");
+        compute_bank = 1; wr_word_addr = 0; #1;
+        if (cmd_ready !== 1'b1 || wr_ready !== 1'b1)
+            $fatal(1,"validation blocked the other bank or an unrelated host write");
+        wr_word_addr = AW'(W0+ROWS*W_WORDS-1); #1;
+        if (wr_ready !== 1'b0) $fatal(1,"validation left weight range writable");
+        @(negedge clk);
+        wr_valid = 0;
+        finish_load(0);
 
         // Same-bank simultaneous requests give compute priority.
         compute_bank = 0; compute = 1;
@@ -233,11 +280,13 @@ module tb_v2_buffered_gemm;
         load_start = cycle;
         while (load_done !== 1'b1) @(negedge clk);
         fast_load_cycles = cycle - load_start;
-        if (fast_load_cycles != ROWS+6)
+        if (fast_load_cycles != ROWS+7)
             $fatal(1,"aligned W-only load took %0d cycles for %0d rows",fast_load_cycles,ROWS);
         finish_load(0);
         compute_and_check(0,1,1); // Next N group reuses bank 0's activations.
         descriptor(0,1,1,A0,W1+1); finish_load(1); // One word past the final location.
+        descriptor(0,0,0,A0,W0); finish_load(1); // No enabled source.
+        descriptor(0,1,0,A0,W0,K_MAX); finish_load(1); // Last legal index is K_MAX-1.
         compute_and_check(0,1,1); // Rejected descriptor left both operands intact.
 
         // Replace the first aligned W row with consecutive host writes. Its
@@ -252,7 +301,7 @@ module tb_v2_buffered_gemm;
         wr_word_addr = AW'(W1+W_WORDS-1);
         wr_data = weight_word(1,0,W_WORDS-1);
         load_valid = 1; load_act = 0; load_weight = 1;
-        load_bank = 0; load_weight_base = AW'(W1);
+        load_bank = 0; load_weight_base = AW'(W1); load_k_last = KW'(ROWS-1);
         #1;
         if (wr_ready !== 1'b1 || load_ready !== 1'b1)
             $fatal(1,"expected concurrent final write and load");
@@ -266,25 +315,14 @@ module tb_v2_buffered_gemm;
         // The memory contents survive reset, and all in-flight enables and
         // completion indications must be flushed.
         write_word(A0,128'd0);
-        load_k_last = 0;
-        descriptor(1,0,1,0,W1);
+        descriptor(1,0,1,0,W1,0);
         repeat (fast_load_cycles-ROWS-1) @(negedge clk);
         first_act_word = '1;
         for (col=0; col<P; col=col+1)
             first_act_word[8*col+:8] = 8'(activation(0,0,col));
         // A host write accepted one edge before reset must complete in BRAM.
         write_word(A0,first_act_word);
-        if (load_busy !== 1'b1 || load_done !== 1'b0) $fatal(1,"abort missed the transfer");
-        rst = 1;
-        @(negedge clk);
-        rst = 0;
-        repeat (fast_load_cycles-ROWS+2) begin
-            #1;
-            if (load_busy || load_done || load_error || dut.act_we || dut.weight_we)
-                $fatal(1,"aborted load generated a late completion or local write");
-            @(negedge clk);
-        end
-        load_k_last = ROWS-1;
+        abort_load();
         descriptor(1,1,1,A0,W1); finish_load(0);
         compute_and_check(1,0,1); // Fresh local load using retained shared RAM.
         $display("PASS buffered GEMM P=%0d C=%0d K_MAX=%0d shared_words=%0d computes=%0d aligned_W_cycles=%0d/%0d_rows",
