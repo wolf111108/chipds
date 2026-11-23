@@ -1,5 +1,5 @@
-"""Check a two-bank RTL reduction and profile tile-service intervals.
-使用独立的整数矩阵乘法校验双缓冲 RTL，并采集每块的服务时间。
+"""Check a single digit plane over K tiles and profile its service intervals.
+用独立的有符号位组参考值验证单平面 RTL，记录周期，可检查外部四平面重建。
 Author: wolf111108
 """
 import argparse
@@ -27,15 +27,16 @@ def write_words(path, values, bits):
             stream.write(f"{value & ((1 << bits) - 1):0{(bits + 3) // 4}x}\n")
 
 
+def signed_digit(a, plane):
+    # For -x, decompose x-1 in radix 4, then add the missing unit to digit 0.
+    if a < 0:
+        return -(((-a - 1) // (4 ** plane)) % 4 + int(plane == 0))
+    return (a // (4 ** plane)) % 4
+
+
 def compensated_mask(activations):
-    mask = 0
-    for a in activations:
-        unsigned = abs(a) - int(a < 0)
-        for plane in range(4):
-            digit = (unsigned >> (2 * plane)) & 3
-            if digit or (a < 0 and plane == 0):
-                mask |= 1 << plane
-    return mask
+    return sum(1 << plane for plane in range(4)
+               if any(signed_digit(a, plane) for a in activations))
 
 
 def make_row(rng, pattern, index, p, keep):
@@ -69,15 +70,25 @@ def generate(args, out):
     lengths = [k_max] * args.tiles
     lengths[-1] = args.last_k if args.last_k is not None else k_max
     rng = random.Random(args.seed)
-    act, weight, issue_counts = [], [], []
-    sums = [[0] * c for _ in range(p)]
+    act, weight = [], []
+    planes = list(range(4)) if args.check_all_planes else [args.plane]
+    counts = {plane: [] for plane in planes}
+    sums = {plane: [0] * (p*c) for plane in planes}
+    full_dot = [0] * (p*c)
     exponents = [(-64, -3, 0, 5, 63, -1, 2)[j % 7] for j in range(c)]
     for t, k in enumerate(lengths):
-        keep_bits = [1] * (2 * k) + [0] * (2 * k)
-        rng.shuffle(keep_bits)
-        count = 0
+        # Each plane has floor(K/2) shared nonzero rows in the half workload.
+        # Generating all four masks keeps A/W identical for every plane selection.
+        keep = []
+        if args.pattern == "half":
+            for _ in range(4):
+                bits = [1] * (k//2) + [0] * (k-k//2)
+                rng.shuffle(bits)
+                keep.append(bits)
+        for plane in planes:
+            counts[plane].append(0)
         for i in range(k):
-            mask = sum(keep_bits[4*i+g] << g for g in range(4))
+            mask = sum(bits[i] << g for g, bits in enumerate(keep))
             a = make_row(rng, args.pattern, t * k_max + i, p, mask)
             w = [rng.randrange(-8, 8) for _ in range(c)]
             if i == 1:
@@ -85,23 +96,32 @@ def generate(args, out):
                 w[-1] = 7
             act.append(packed(a, 8))
             weight.append(packed(w, 4))
-            count += bin(compensated_mask(a)).count("1")
-            for lane, coeff in enumerate(a):
-                for col, value in enumerate(w):
-                    sums[lane][col] += coeff * value
-        issue_counts.append(count)
+            for plane in planes:
+                digits = [signed_digit(value, plane) for value in a]
+                counts[plane][-1] += int(any(digits))
+                for lane, digit in enumerate(digits):
+                    base = lane * c
+                    for col, value in enumerate(w):
+                        sums[plane][base+col] += digit * value
+            if args.check_all_planes:
+                for lane, activation in enumerate(a):
+                    base = lane * c
+                    for col, value in enumerate(w):
+                        full_dot[base+col] += activation * value
         act.extend([0] * (k_max - k))
         weight.extend([0] * (k_max - k))
-
-    values = [((n + (1 << 31)) % (1 << 32)) - (1 << 31) for row in sums for n in row]
-    fp32 = [int.from_bytes(struct.pack(">f", math.ldexp(n, exponents[i % c])), "big")
-            for i, n in enumerate(values)]
     write_words(out / "act.mem", act, 8*p)
     write_words(out / "weight.mem", weight, 4*c)
+    return lengths, counts, sums, exponents, full_dot
+
+
+def write_expected(out, sums, exponents):
+    write_words(out / "exp.mem", exponents, 7)
+    values = [((n + (1 << 31)) % (1 << 32)) - (1 << 31) for n in sums]
+    fp32 = [int.from_bytes(struct.pack(">f", math.ldexp(n, exponents[i % len(exponents)])), "big")
+            for i, n in enumerate(values)]
     write_words(out / "acc.mem", values, 32)
     write_words(out / "fp32.mem", fp32, 32)
-    write_words(out / "exp.mem", exponents, 7)
-    return lengths, issue_counts
 
 
 def dequant_vectors(out):
@@ -159,7 +179,7 @@ def summarize(path, args, mode, lengths, golden_counts):
         idx, load_start, load_end, compute_start, compute_done, issued = map(int, fields[1:])
         assert idx == len(tiles)
         k = lengths[idx]
-        expected = 4*k if mode == "dense" else golden_counts[idx]
+        expected = k if mode == "dense" else golden_counts[idx]
         if issued != expected:
             raise ValueError(f"{mode} tile {idx}: expected {expected} issued groups, observed {issued}")
         if load_end - load_start + 1 != k or compute_done <= compute_start:
@@ -194,6 +214,10 @@ def main():
     parser.add_argument("--k", type=int, default=17, help="K_MAX and regular tile length")
     parser.add_argument("--tiles", type=int, default=3, help="K tiles per output block")
     parser.add_argument("--last-k", type=int, help="short final tile, default equals --k")
+    parser.add_argument("--plane", type=int, choices=range(4), default=0,
+                        help="activation digit plane selected by each compute command")
+    parser.add_argument("--check-all-planes", action="store_true",
+                        help="also reconstruct a direct A8×W4 dot product from all four RTL ACC outputs")
     parser.add_argument("--seed", type=int, default=20261123)
     parser.add_argument("--pattern", choices=("mixed", "half", "zero"), default="mixed")
     args = parser.parse_args()
@@ -214,7 +238,8 @@ def main():
     result_file = out / "metrics.json"
     if result_file.exists():
         result_file.unlink()
-    lengths, counts = generate(args, out)
+    lengths, counts, sums, exponents, full_dot = generate(args, out)
+    write_expected(out, sums[args.plane], exponents)
     for unit, params in (("tb_v2_pe", {}), ("tb_v2_dequant", {"TB_FP_N": dequant_vectors(out)})):
         executable = compile_bench(args, out, unit, params)
         run(executable, out, out / (unit + ".log"))
@@ -222,18 +247,58 @@ def main():
             raise RuntimeError(f"missing {unit} success record")
     executable = compile_bench(args, out, "tb_v2_gemm",
                                dict(TB_P=args.p, TB_C=args.c, TB_K=args.k, TB_TILES=args.tiles))
+    def run_mode(plane, mode, capture=False):
+        tag = "contribution" if capture else mode
+        path = out / f"plane{plane}_{tag}.log"
+        command = [*executable, f"+last_k={lengths[-1]}", f"+plane={plane}",
+                   f"+skip={int(mode != 'dense')}", f"+stall={int(mode == 'skip_stalled')}"]
+        if capture:
+            command.append("+capture_outputs")
+        run(command, out, path)
+        return summarize(path, args, mode, lengths, counts[plane])
+
     modes = {}
     for mode in ("skip", "dense", "skip_stalled"):
-        path = out / (mode + ".log")
-        run([*executable, f"+last_k={lengths[-1]}", f"+skip={int(mode != 'dense')}",
-             f"+stall={int(mode == 'skip_stalled')}"], out, path)
-        modes[mode] = summarize(path, args, mode, lengths, counts)
+        modes[mode] = run_mode(args.plane, mode)
+    if args.check_all_planes:
+        reconstruction = [0] * len(full_dot)
+        scaled_sums = [0] * len(full_dot)
+        exact_contributions = [True] * len(full_dot)
+        # Leave room for the largest digit weight (2^6) in signed cfg_exp.
+        base_exp = [min(exponent, 57) for exponent in exponents]
+        for plane in range(4):
+            write_expected(out, sums[plane], [e + 2*plane for e in base_exp])
+            run_mode(plane, "skip", capture=True)
+            captured = (out / f"rtl_outputs_plane{plane}.mem").read_text().splitlines()
+            if len(captured) != len(full_dot):
+                raise ValueError(f"plane {plane}: incomplete RTL output capture")
+            for i, words in enumerate(captured):
+                acc_hex, fp_hex = words.split()
+                acc = int.from_bytes(bytes.fromhex(acc_hex), "big", signed=True)
+                fp = struct.unpack(">f", bytes.fromhex(fp_hex))[0]
+                reconstruction[i] += acc << (2*plane)
+                # Exact binary scaling expresses each FP32 output in base-scale units.
+                units = int(math.ldexp(fp, -base_exp[i % args.c]))
+                scaled_sums[i] += units
+                # Every such signed integer fits both the ACC and FP32 significand.
+                exact_contributions[i] &= abs(sums[plane][i]) <= (1 << 24)
+        for i, (actual, expected) in enumerate(zip(reconstruction, full_dot)):
+            if (actual - expected) % (1 << 32):
+                raise ValueError(f"four-plane reconstruction failed at flat output index {i}")
+            if exact_contributions[i] and scaled_sums[i] != expected:
+                raise ValueError(f"dequantized plane sum failed at flat output index {i}")
+        write_expected(out, sums[args.plane], exponents)
     vector_sha = {name: hashlib.sha256((out / name).read_bytes()).hexdigest()
                   for name in ("act.mem", "weight.mem", "exp.mem", "acc.mem", "fp32.mem")}
     result = dict(p=args.p, c=args.c, k_max=args.k, tile_k=lengths, output_bytes=4*args.p*args.c,
                   pattern=args.pattern, seed=args.seed, simulator=args.sim,
                   dsp_model="DSP48E1 UNISIM" if args.unisim_src else "behavioral",
-                  expected_kept_groups=counts, sha256=vector_sha, mode=modes)
+                  digit_plane=args.plane, detection_window_k=16,
+                  expected_kept_groups=counts[args.plane], sha256=vector_sha, mode=modes)
+    if args.check_all_planes:
+        result["reconstructed_acc32_checked"] = len(full_dot)
+        result["weighted_fp32_planes_checked"] = 4 * len(full_dot)
+        result["exact_fp32_contribution_sums_checked"] = sum(exact_contributions)
     result_file.write_text(json.dumps(result, indent=2) + "\n")
     for name, mode in modes.items():
         print(f"{name:12} compute={[t['compute_cycles'] for t in mode['tiles']]} "

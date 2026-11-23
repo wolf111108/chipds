@@ -12,12 +12,12 @@ module v2_pe_acc (
     input  wire                 clk,     // Rising-edge clock.
     input  wire                 clear,   // Synchronous zero at this edge.
     input  wire                 enable,  // Add on the active edge.
-    input  wire signed [12:0]   term,    // Signed BG product, shifted by 2*plane.
+    input  wire signed [6:0]    term,    // Signed digit product in [-32,32].
     output wire [31:0]          sum      // ACC32 holds between writes.
 );
 `ifdef BG_PE_BEHAVIORAL
     reg [31:0] acc_q;
-    wire [31:0] extended = {{19{term[12]}}, term};
+    wire [31:0] extended = {{25{term[6]}}, term};
     always @(posedge clk) begin
         if (clear)
             acc_q <= 32'b0;
@@ -50,7 +50,7 @@ module v2_pe_acc (
         .CLK(clk),
         .A(30'b0),
         .B(18'b0),
-        .C({{35{term[12]}}, term}),
+        .C({{41{term[6]}}, term}),
         .D(25'b0),
         .ACIN(30'b0),
         .BCIN(18'b0),

@@ -23,6 +23,7 @@ module tb_v2_gemm;
     reg signed [6:0] cfg_exp = 0;
     reg compute = 0, compute_bank = 0, first_tile = 0, skip_enable = 0;
     reg [KW-1:0] k_last = 0;
+    reg [1:0] digit_plane = 0;
     reg drain = 0, out_ready = 1;
     wire cmd_ready, compute_done, drain_done, issue_valid, out_valid, out_last;
     wire [RW-1:0] out_row;
@@ -47,6 +48,7 @@ module tb_v2_gemm;
         .compute_bank(compute_bank),
         .first_tile(first_tile),
         .k_last(k_last),
+        .digit_plane(digit_plane),
         .skip_enable(skip_enable),
         .drain(drain),
         .cmd_ready(cmd_ready),
@@ -74,6 +76,7 @@ module tb_v2_gemm;
     integer compute_start_edge[0:TILES-1], compute_done_edge[0:TILES-1];
     integer issued[0:TILES-1], load_beats[0:TILES-1];
     integer loading = 0, last_k, use_skip, stall;
+    integer selected_plane, capture_fd = 0;
     reg stalled_q = 0, held_last_once = 0;
     reg [OUTPUT_WIDTH-1:0] held_payload;
     wire [OUTPUT_WIDTH-1:0] payload = {out_row, out_col, out_last, out_acc, out_fp32};
@@ -126,6 +129,8 @@ module tb_v2_gemm;
                     $fatal(1, "beat %0d: row/col=%0d/%0d ACC=%h/%h FP=%h/%h last=%b",
                            output_count, out_row, out_col, out_acc, expected_acc[output_count],
                            out_fp32, expected_fp[output_count], out_last);
+                if (capture_fd != 0)
+                    $fdisplay(capture_fd, "%08h %08h", out_acc, out_fp32);
                 last_out_edge = cycle;
                 output_count = output_count + 1;
             end
@@ -172,7 +177,12 @@ module tb_v2_gemm;
     integer t, j;
     initial begin
         if (!$value$plusargs("last_k=%d", last_k) || !$value$plusargs("skip=%d", use_skip) ||
+            !$value$plusargs("plane=%d", selected_plane) ||
             !$value$plusargs("stall=%d", stall)) $fatal(1, "missing runner arguments");
+        if ($test$plusargs("capture_outputs")) begin
+            capture_fd = $fopen($sformatf("rtl_outputs_plane%0d.mem", selected_plane), "w");
+            if (capture_fd == 0) $fatal(1, "cannot open capture file");
+        end
         $readmemh("act.mem", act_vectors);
         $readmemh("weight.mem", weight_vectors);
         $readmemh("exp.mem", scales);
@@ -196,11 +206,13 @@ module tb_v2_gemm;
             while (!cmd_ready) @(negedge clk);
             compute_bank = t[0];
             first_tile = (t == 0);
+            digit_plane = 2'(selected_plane);
             k_last = KW'(rows(t)-1);
             skip_enable = (use_skip != 0);
             compute = 1;
             @(negedge clk);
             compute = 0;
+            digit_plane = ~digit_plane; // The DUT must latch its command on acceptance.
             if (t < TILES-1)
                 load_tile(t+1);
         end
@@ -219,6 +231,7 @@ module tb_v2_gemm;
         end
         $display("DRAIN %0d %0d %0d %0d %0d", drain_start_edge, drain_done_edge, last_out_edge,
                  output_count, stall_count);
+        if (capture_fd != 0) $fclose(capture_fd);
         $display("GEMM_PASS");
         $finish;
     end

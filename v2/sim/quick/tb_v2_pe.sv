@@ -10,7 +10,6 @@ module tb_v2_pe #(parameter integer C = 35);
     reg clk = 0;
     always #2.5 clk = ~clk;
     reg rst = 1, acc_clear = 0, issue_valid = 0;
-    reg [1:0] issue_plane = 0;
     reg [3*P-1:0] issue_digit = 0;
     reg [P-1:0] issue_sign = 0;
     reg [4*C-1:0] issue_weight = 0;
@@ -23,7 +22,6 @@ module tb_v2_pe #(parameter integer C = 35);
         .rst(rst),
         .acc_clear(acc_clear),
         .issue_valid(issue_valid),
-        .issue_plane(issue_plane),
         .issue_digit(issue_digit),
         .issue_sign(issue_sign),
         .issue_weight(issue_weight),
@@ -61,7 +59,6 @@ module tb_v2_pe #(parameter integer C = 35);
             acc_clear = 0;
             for (n = 0; n < 81; n = n+1) begin
                 issue_valid = (n % 7 != 3);
-                issue_plane = 2'(n+phase);
                 for (c = 0; c < C; c = c+1)
                     issue_weight[4*c +: 4] = 4'(n*5+3*c+phase);
                 for (r = 0; r < P; r = r+1) begin
@@ -72,7 +69,7 @@ module tb_v2_pe #(parameter integer C = 35);
                         w = $signed(issue_weight[4*c +: 4]);
                         if (issue_valid)
                             golden[r][c] = golden[r][c] +
-                                (issue_sign[r] ? -digit : digit) * w * (1 << (2*issue_plane));
+                                (issue_sign[r] ? -digit : digit) * w;
                     end
                 end
                 @(negedge clk);

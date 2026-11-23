@@ -1,16 +1,12 @@
 // =====================================================================
 // File / 文件: mm_tile_frontend.sv
 // Author: wolf111108 | Contact / 联系: github.com/wolf111108/chipds/issues
-// Revision / 版本: 1.0 | Date / 日期: 2026-11-23
-// EN: Read A8 from a compute bank, detect shared-zero radix-4 planes,
-//     and issue each retained plane with the W4 row for the same K.
-// CN: 从计算 bank 预读 A8，跳过跨 token 全零的二位组，用同一 K
-//     索引读取 W4，向 PE 每拍最多发射一组。另一 bank 可同时写入。
-// Parameters / 参数: P >= 1 tokens (2), C >= 1 channels (6),
-//     K_MAX >= 1 rows/bank (64), K_AW = max(1, ceil(log2(K_MAX))).
-// Clock/reset / 时钟与复位: posedge clk; synchronous active-high rst,
-//     cancels prefetched rows and pending events. SRAM contents persist.
-//     同步高复位撤销有效位和完成事件，保留 SRAM 内容。
+// EN: Detect one digit plane across 16 K positions. Issue the retained
+//     K addresses in order, using each address to read one W4 row.
+// CN: 对指定平面并行检测 16 个 K，在有效位置中依次选址读权重。
+// Parameters: P >= 1 tokens, C >= 1 channels, K_MAX >= 1 rows/bank.
+// Clock/reset: posedge clk; synchronous active-high rst cancels pending
+// windows and issues. The host owns writes to the other tile bank.
 // =====================================================================
 `timescale 1ns/1ps
 `default_nettype none
@@ -21,133 +17,146 @@ module mm_tile_frontend #(
     parameter integer K_MAX = 64,
     parameter integer K_AW = (K_MAX > 1) ? $clog2(K_MAX) : 1
 ) (
-    input  wire                   clk,           // Core rising-edge clock.
-    input  wire                   rst,           // Flush control on a high edge.
-    input  wire                   act_we,        // Write one P-token A row.
-    input  wire                   act_bank,      // Host-owned bank, 0 or 1.
-    input  wire [K_AW-1:0]        act_addr,      // K row 0..K_MAX-1.
-    input  wire [8*P-1:0]         act_data,      // Signed INT8; token 0 at LSB.
-    input  wire                   weight_we,     // Write one C-channel W row.
-    input  wire                   weight_bank,   // Host-owned bank, 0 or 1.
-    input  wire [K_AW-1:0]        weight_addr,   // K row 0..K_MAX-1.
-    input  wire [4*C-1:0]         weight_data,   // Signed INT4; col 0 at LSB.
-    input  wire                   start,         // One-cycle event from idle.
-    input  wire                   run_bank,      // Bank sampled on start.
-    input  wire [K_AW-1:0]        k_last,        // Inclusive final K on start.
-    input  wire                   skip_enable,   // Sample on start; 0=dense.
-    output reg                    issue_valid,   // PE consumes every high edge.
-    output reg  [3*P-1:0]         issue_digit,   // Magnitudes 0..4, token 0 low.
-    output reg  [P-1:0]           issue_sign,    // 1 for negative A8.
-    output reg  [1:0]             issue_plane,   // Significance is 2*plane bits.
-    output wire [4*C-1:0]         issue_weight,  // Same-K W row on valid.
-    output reg                    frontend_done  // Pulse after final PE issue.
+    input  wire                   clk,
+    input  wire                   rst,
+    input  wire                   act_we,
+    input  wire                   act_bank,
+    input  wire [K_AW-1:0]        act_addr,
+    input  wire [8*P-1:0]         act_data,      // P signed A8; token 0 at LSB.
+    input  wire                   weight_we,
+    input  wire                   weight_bank,
+    input  wire [K_AW-1:0]        weight_addr,
+    input  wire [4*C-1:0]         weight_data,   // C signed W4; col 0 at LSB.
+    input  wire                   start,         // Pulse from idle.
+    input  wire                   run_bank,
+    input  wire [K_AW-1:0]        k_last,        // Inclusive K limit.
+    input  wire [1:0]             digit_plane,   // 0=least significant plane.
+    input  wire                   skip_enable,   // 0 emits even zero digits.
+    output reg                    issue_valid,
+    output reg  [3*P-1:0]         issue_digit,   // Unweighted magnitudes 0..4.
+    output reg  [P-1:0]           issue_sign,
+    output reg  [1:0]             issue_plane,   // Tag for observation.
+    output wire [4*C-1:0]         issue_weight,  // W at the selected absolute K.
+    output reg                    frontend_done
 );
-    reg                       bank_q;
-    reg                       skip_q;
-    reg [K_AW-1:0]            last_addr_q;
+    localparam integer WINDOW_SIZE = 16;
+    localparam integer WINDOW_COUNT = (K_MAX + WINDOW_SIZE - 1) / WINDOW_SIZE;
+    localparam integer WINDOW_AW = (WINDOW_COUNT > 1) ? $clog2(WINDOW_COUNT) : 1;
 
-    // A RAM output holds the next row while the current row issues.
-    reg                       pref_valid_q;
-    reg [K_AW-1:0]            pref_addr_q;
-    wire [8*P-1:0]            pref_data;
-    wire [P-1:0]              pref_sign;
-    wire [3*P-1:0]            pref_digit [0:3];
-    wire [3:0]                pref_keep;
+    reg                  bank_q;
+    reg                  skip_q;
+    reg [1:0]            plane_q;
+    reg [WINDOW_AW-1:0]  last_window_q;
+    reg [3:0]            last_lane_q;
 
-    // Four-bit local mask; first set bit selects the next plane.
-    reg                       row_valid_q;
-    reg [K_AW-1:0]            row_addr_q;
-    reg                       row_last_q;
-    reg [3*P-1:0]             row_digit_q [0:3];
-    reg [P-1:0]               row_sign_q;
-    reg [3:0]                 remaining_q;
-    reg                       last_scheduled_q;
-    wire [3:0]                after_issue = remaining_q & (remaining_q - 4'd1);
-    wire                      can_replace = !row_valid_q || !(|after_issue);
-    wire                      take_pref = pref_valid_q && can_replace;
-    wire                      pref_last = pref_addr_q == last_addr_q;
-    wire                      refill = take_pref && !pref_last;
-    wire                      read_a = start || refill;
-    wire                      read_a_bank = start ? run_bank : bank_q;
-    wire [K_AW-1:0]           next_addr = pref_addr_q + 1'b1;
-    wire [K_AW-1:0]           read_a_addr = start ? {K_AW{1'b0}} : next_addr;
-    wire                      schedule = row_valid_q && (|remaining_q);
-    wire                      finish_row = row_valid_q && can_replace;
-    // Four-bit priority encoder; plane is unused when remaining_q is zero.
-    wire                      high_pair = !(|remaining_q[1:0]);
-    wire                      odd_plane = !remaining_q[0]
-                                       && (remaining_q[1] || !remaining_q[2]);
-    wire [1:0]                plane = {high_pair, odd_plane};
+    // RAM outputs hold one lookahead window while the previous window issues.
+    reg                  pref_valid_q;
+    reg [WINDOW_AW-1:0]  pref_window_q;
+    wire                 pref_last = (pref_window_q == last_window_q);
+    wire [15:0]          candidate_keep;
+    wire [15:0]          tail_mask = 16'hffff >> (4'd15 - last_lane_q);
+    wire [15:0]          pref_keep = candidate_keep & (pref_last ? tail_mask : 16'hffff);
 
-    // One synchronous A read per K, independent of the number of W reads.
-    mm_tile_ram #(
-        .WIDTH(8*P),
-        .K_MAX(K_MAX),
-        .K_AW(K_AW)
-    ) u_mm_tile_ram_act (
-        .clk(clk),
-        .wr_en(act_we),
-        .wr_bank(act_bank),
-        .wr_addr(act_addr),
-        .wr_data(act_data),
-        .rd_en(read_a),
-        .rd_bank(read_a_bank),
-        .rd_addr(read_a_addr),
-        .rd_data(pref_data)
-    );
+    reg                  window_valid_q;
+    reg                  window_last_q;
+    reg [WINDOW_AW-1:0]  window_q;
+    reg [15:0]           remaining_q;
+    wire [3*P-1:0]       window_digit [0:WINDOW_SIZE-1];
+    wire [P-1:0]         window_sign [0:WINDOW_SIZE-1];
+    reg                  last_scheduled_q;
 
-    // Its output register is the weight stage of the PE issue interface.
-    // A zero mask never enables this RAM in sparse mode.
-    mm_tile_ram #(
-        .WIDTH(4*C),
-        .K_MAX(K_MAX),
-        .K_AW(K_AW)
-    ) u_mm_tile_ram_weight (
-        .clk(clk),
-        .wr_en(weight_we),
-        .wr_bank(weight_bank),
-        .wr_addr(weight_addr),
-        .wr_data(weight_data),
-        .rd_en(schedule),
-        .rd_bank(bank_q),
-        .rd_addr(row_addr_q),
-        .rd_data(issue_weight)
-    );
+    wire [15:0] after_issue = remaining_q & (remaining_q - 16'd1);
+    wire        can_replace = !window_valid_q || !(|after_issue);
+    wire        take_pref = pref_valid_q && can_replace;
+    wire        read_a = start || (take_pref && !pref_last);
+    wire        read_a_bank = start ? run_bank : bank_q;
+    wire [WINDOW_AW-1:0] read_a_window = start ? '0 : pref_window_q + 1'b1;
+    wire [WINDOW_AW-1:0] write_a_window = WINDOW_AW'(act_addr >> 4);
 
-    // Reuse the baseline two's-complement BSC semantics. For x < 0,
-    // abs(x) = unsigned(~x) + 1. Add the 1 to the low digit only, so
-    // e.g. -1 has D0=1, -4 has D0=4, -128 is represented exactly.
-    genvar token;
-    genvar group_no;
-    generate
-        for (token=0; token<P; token=token+1) begin : g_token
-            assign pref_sign[token] = pref_data[8*token+7];
+    // The first set bit names the next compressed address. Selecting within
+    // a group of four keeps the priority operation local.
+    function automatic [1:0] first_set4(input [3:0] bits);
+        begin
+            first_set4[1] = !(|bits[1:0]) && (|bits[3:2]);
+            first_set4[0] = !bits[0] && (bits[1] || (!bits[2] && bits[3]));
         end
-        for (group_no=0; group_no<4; group_no=group_no+1) begin : g_plane
-            wire [P-1:0] nonzero;
-            for (token=0; token<P; token=token+1) begin : g_token
-                wire [1:0] magnitude_bits = pref_data[8*token+2*group_no +: 2]
-                                           ^ {2{pref_sign[token]}};
-                if (group_no == 0) begin : g_lsb
-                    assign pref_digit[group_no][3*token +: 3] =
-                        {1'b0, magnitude_bits} + {2'b0, pref_sign[token]};
-                    assign nonzero[token] = (|magnitude_bits) || pref_sign[token];
-                end else begin : g_upper
-                    assign pref_digit[group_no][3*token +: 3] =
-                        {1'b0, magnitude_bits};
-                    assign nonzero[token] = |magnitude_bits;
+    endfunction
+    wire [3:0] active_quads = {|remaining_q[15:12], |remaining_q[11:8],
+                               |remaining_q[7:4],   |remaining_q[3:0]};
+    wire [1:0] quad = first_set4(active_quads);
+    wire [3:0] active_lanes = remaining_q[{quad, 2'b00} +: 4];
+    wire [3:0] lane_index = {quad, first_set4(active_lanes)};
+    wire [K_AW-1:0] weight_read_addr = K_AW'({window_q, lane_index});
+    wire schedule = !rst && window_valid_q && (|remaining_q);
+
+    // Address k is stored in stripe (k mod 16), row floor(k/16). Each
+    // stripe has one independent write enable and a synchronous read port.
+    // The external interface can write K positions in any order.
+    genvar lane;
+    genvar token;
+    generate
+        for (lane=0; lane<WINDOW_SIZE; lane=lane+1) begin : g_lane
+            if (lane < K_MAX) begin : g_present
+                wire [8*P-1:0] act_row;
+                wire [P-1:0]   signs;
+                wire [3*P-1:0] digits;
+                wire [P-1:0]   nonzero;
+                reg [3*P-1:0]  digit_q;
+                reg [P-1:0]    sign_q;
+                mm_tile_ram #(
+                    .WIDTH(8*P), .K_MAX(WINDOW_COUNT), .K_AW(WINDOW_AW)
+                ) u_mm_tile_ram_act (
+                    .clk(clk),
+                    .wr_en(act_we && (4'(act_addr) == 4'(lane))),
+                    .wr_bank(act_bank), .wr_addr(write_a_window), .wr_data(act_data),
+                    .rd_en(read_a), .rd_bank(read_a_bank), .rd_addr(read_a_window),
+                    .rd_data(act_row)
+                );
+                for (token=0; token<P; token=token+1) begin : g_token
+                    wire [7:0] a = act_row[8*token +: 8];
+                    wire [1:0] raw_digit = a[{plane_q, 1'b0} +: 2];
+                    wire [1:0] magnitude = raw_digit ^ {2{a[7]}};
+                    // For negative A8, abs(a) is ~a plus one. Apply that
+                    // correction only to the LSB digit (which can become 4).
+                    wire add_one = a[7] && (plane_q == 2'd0);
+                    assign signs[token] = a[7];
+                    assign digits[3*token +: 3] =
+                        {1'b0, magnitude} + {2'b00, add_one};
+                    assign nonzero[token] = (|magnitude) || add_one;
                 end
+                assign candidate_keep[lane] = !skip_q || (|nonzero);
+                always @(posedge clk) begin
+                    if (take_pref) begin
+                        digit_q <= digits;
+                        sign_q <= signs;
+                    end
+                end
+                assign window_digit[lane] = digit_q;
+                assign window_sign[lane] = sign_q;
+            end else begin : g_absent
+                assign candidate_keep[lane] = 1'b0;
+                assign window_digit[lane] = '0;
+                assign window_sign[lane] = '0;
             end
-            assign pref_keep[group_no] = !skip_q || (|nonzero);
         end
     endgenerate
 
-    // Build next row and retire previous row at the same edge. After
-    // startup the work per K is max(1, number of retained planes).
+    // The W RAM output and PE payload are registered on the same edge.
+    mm_tile_ram #(.WIDTH(4*C), .K_MAX(K_MAX), .K_AW(K_AW))
+        u_mm_tile_ram_weight (
+            .clk(clk),
+            .wr_en(weight_we), .wr_bank(weight_bank),
+            .wr_addr(weight_addr), .wr_data(weight_data),
+            .rd_en(schedule), .rd_bank(bank_q),
+            .rd_addr(weight_read_addr), .rd_data(issue_weight)
+        );
+
+    // One cycle per retained K; a completely empty window advances in one
+    // slot with the W port disabled. Prefetch overlaps mask consumption.
     always @(posedge clk) begin
         if (rst) begin
             pref_valid_q <= 1'b0;
-            row_valid_q <= 1'b0;
+            window_valid_q <= 1'b0;
             issue_valid <= 1'b0;
             last_scheduled_q <= 1'b0;
             frontend_done <= 1'b0;
@@ -155,42 +164,33 @@ module mm_tile_frontend #(
             if (start) begin
                 bank_q <= run_bank;
                 skip_q <= skip_enable;
-                last_addr_q <= k_last;
+                plane_q <= digit_plane;
+                last_window_q <= WINDOW_AW'(k_last >> 4);
+                last_lane_q <= 4'(k_last);
             end
             if (read_a)
-                pref_addr_q <= read_a_addr;
+                pref_window_q <= read_a_window;
             if (read_a || take_pref)
                 pref_valid_q <= read_a;
             if (can_replace)
-                row_valid_q <= pref_valid_q;
+                window_valid_q <= pref_valid_q;
             if (take_pref) begin
-                row_addr_q <= pref_addr_q;
-                row_last_q <= pref_last;
-                row_sign_q <= pref_sign;
+                window_q <= pref_window_q;
+                window_last_q <= pref_last;
                 remaining_q <= pref_keep;
             end else if (schedule) begin
                 remaining_q <= after_issue;
             end
             issue_valid <= schedule;
             if (schedule) begin
-                issue_digit <= row_digit_q[plane];
-                issue_sign <= row_sign_q;
-                issue_plane <= plane;
+                issue_digit <= window_digit[lane_index];
+                issue_sign <= window_sign[lane_index];
+                issue_plane <= plane_q;
             end
-            last_scheduled_q <= finish_row && row_last_q;
+            last_scheduled_q <= window_valid_q && window_last_q && can_replace;
             frontend_done <= last_scheduled_q;
         end
     end
-
-    // Payload is qualified by row_valid_q; these FFs need no reset.
-    generate
-        for (group_no=0; group_no<4; group_no=group_no+1) begin : g_stage
-            always @(posedge clk) begin
-                if (take_pref)
-                    row_digit_q[group_no] <= pref_digit[group_no];
-            end
-        end
-    endgenerate
 endmodule
 
 `default_nettype wire

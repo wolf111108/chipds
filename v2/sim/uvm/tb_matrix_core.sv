@@ -1,7 +1,7 @@
 // File: tb_matrix_core.sv
 // Author: wolf111108
-// EN: Pin-level UVM test for signed GEMM, concurrent bank fills, and FP32 drain.
-// 中文：针脚级 UVM 验证，覆盖有符号矩阵乘法、双缓冲并发写入和 FP32 排出。
+// EN: Pin-level UVM test for signed digit-plane sums, buffer overlap, and FP32 drain.
+// 中文：针脚级 UVM 验证，覆盖单平面有符号部分和、双缓冲并发写入及 FP32 排出。
 `timescale 1ns/1ps
 `include "uvm_macros.svh"
 
@@ -28,6 +28,7 @@ interface matrix_if(input logic clk);
     bit act_we, act_bank, weight_we, weight_bank, cfg_we;
     bit compute, compute_bank, first_tile, skip_enable, drain, out_ready;
     bit [K_AW-1:0] act_addr, weight_addr, k_last;
+    bit [1:0] digit_plane;
     bit [P*8-1:0] act_data;
     bit [C*4-1:0] weight_data;
     bit [COL_W-1:0] cfg_col;
@@ -43,7 +44,7 @@ interface matrix_if(input logic clk);
         input rst, act_we, act_bank, act_addr, act_data;
         input weight_we, weight_bank, weight_addr, weight_data;
         input cfg_we, cfg_col, cfg_exp;
-        input compute, compute_bank, first_tile, k_last, skip_enable, drain;
+        input compute, compute_bank, first_tile, k_last, skip_enable, digit_plane, drain;
         input cmd_ready, compute_done, drain_done, issue_valid;
         input out_ready, out_valid, out_row, out_col, out_acc, out_fp32, out_last;
     endclocking
@@ -66,7 +67,7 @@ package matrix_uvm_pkg;
         logic signed [7:0] activations[2][K_MAX][P];
         logic signed [3:0] weights[2][K_MAX][C];
         logic signed [6:0] exponents[C];
-        int signed accum[P][C];
+        int signed accum[P][C], last_result[P][C];
         int unsigned cycle, start_cycle, issued, expected_issues;
         int unsigned tile_cycles, row_count, drains, words, stalls, overlaps;
         bit calculating, draining, active_bank;
@@ -93,29 +94,30 @@ package matrix_uvm_pkg;
         endfunction
 
         function void model_tile();
-            int signed a, w;
-            bit [3:0] keep;
-            bit bank;
-            int group_index;
+            int signed a, magnitude, digit, w;
+            int plane, plane_weight;
+            bit keep, bank;
             bank = vif.sample.compute_bank;
+            plane = int'(vif.sample.digit_plane);
+            plane_weight = 1 << (2 * plane);
             if (vif.sample.first_tile)
                 foreach (accum[p,c]) accum[p][c] = 0;
             expected_issues = 0;
             for (int k = 0; k <= int'(vif.sample.k_last); k++) begin
-                keep = '0;
+                keep = 0;
                 for (int p = 0; p < P; p++) begin
                     a = int'(activations[bank][k][p]);
+                    magnitude = a < 0 ? -1-a : a;
+                    digit = (magnitude / plane_weight) % 4;
+                    if (a < 0)
+                        digit = -(digit + int'(plane == 0));
+                    keep |= digit != 0;
                     for (int c = 0; c < C; c++) begin
                         w = int'(weights[bank][k][c]);
-                        accum[p][c] += a * w;
+                        accum[p][c] += digit * w;
                     end
-                    // A negative operand's one’s complement carries +1 at the low digit.
-                    for (group_index = 0; group_index < 4; group_index++)
-                        if (((((a < 0) ? ~a : a) >> (2*group_index)) & 3) != 0 ||
-                            ((a < 0) && group_index == 0))
-                            keep[group_index] = 1;
                 end
-                expected_issues += vif.sample.skip_enable ? $countones(keep) : 4;
+                if (keep || !vif.sample.skip_enable) expected_issues++;
             end
         endfunction
 
@@ -169,6 +171,7 @@ package matrix_uvm_pkg;
                         row, col, accum[row][col], fp, vif.sample.out_row, vif.sample.out_col,
                         vif.sample.out_acc, vif.sample.out_fp32, vif.sample.out_last))
                 if (vif.sample.out_ready) begin
+                    last_result[row][col] = vif.sample.out_acc;
                     row_count++;
                     words++;
                 end else stalls++;
@@ -219,7 +222,8 @@ module tb_matrix_core;
         .weight_addr(pins.weight_addr), .weight_data(pins.weight_data), .cfg_we(pins.cfg_we),
         .cfg_col(pins.cfg_col), .cfg_exp(pins.cfg_exp), .compute(pins.compute),
         .compute_bank(pins.compute_bank), .first_tile(pins.first_tile), .k_last(pins.k_last),
-        .skip_enable(pins.skip_enable), .drain(pins.drain), .cmd_ready(pins.cmd_ready),
+        .skip_enable(pins.skip_enable), .digit_plane(pins.digit_plane),
+        .drain(pins.drain), .cmd_ready(pins.cmd_ready),
         .compute_done(pins.compute_done), .drain_done(pins.drain_done), .issue_valid(pins.issue_valid),
         .out_valid(pins.out_valid), .out_ready(pins.out_ready), .out_row(pins.out_row),
         .out_col(pins.out_col), .out_acc(pins.out_acc), .out_fp32(pins.out_fp32), .out_last(pins.out_last)

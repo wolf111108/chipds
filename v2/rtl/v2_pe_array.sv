@@ -1,7 +1,7 @@
 // ============================================================================
 // File: v2_pe_array.sv                     Author: wolf111108
 // Contact: github.com/wolf111108/chipds/issues; 2026-11-23; revision: git log.
-// EN: A signed A8/W4 outer product per issued BG. P is even (>=2); C >= 1.
+// EN: One signed digit-by-W4 outer product per retained K. P is even (>=2); C >= 1.
 //     Defaults P=8, C=32. E1 accepts, E6 commits. ACC read takes two edges.
 // 中文：每拍接收一个 BG，2×3 分组乘法并累加到本地 ACC。两级读出每拍取一项。
 //     P 为偶数，C 为正整数；同步高电平复位，行与列的 0 号元素在最低位。
@@ -18,7 +18,6 @@ module v2_pe_array #(
     input  wire                     rst,          // Flush all in-flight valid bits.
     input  wire                     acc_clear,    // Idle pulse; clears local sums next edge.
     input  wire                     issue_valid,  // E1 accept; bubbles are legal.
-    input  wire [1:0]               issue_plane,  // Contribution is scaled by 4^plane.
     input  wire [3*P-1:0]           issue_digit,  // Unsigned magnitude digits in [0,4].
     input  wire [P-1:0]             issue_sign,   // 1 negates the matching row digit.
     input  wire [4*C-1:0]           issue_weight, // One signed INT4 per column.
@@ -59,7 +58,6 @@ module v2_pe_array #(
                     .rst(rst),
                     .acc_clear(acc_clear),
                     .valid_e4(valid_q[3]),
-                    .plane(issue_plane),
                     .digit(issue_digit[6*pair_index +: 6]),
                     .act_neg(issue_sign[2*pair_index +: 2]),
                     .weight(issue_weight[4*col_base +: 4*NC]),

@@ -2,8 +2,8 @@
 // File: v2_pe_cluster.sv                   Author: wolf111108
 // Contact: github.com/wolf111108/chipds/issues; 2026-11-23; revision: git log.
 // EN: One 2-row cluster, NC=1..3 columns (default 3). E1 normalizes INT4,
-//     E2/E3 multiply, E4 restores sign, E5 shifts, E6 updates local ACC32.
-// 中文：每簇 2 行、1～3 列。E1 取幅值，E2/E3 乘法，E4 恢复符号，E5 移位，
+//     E2/E3 multiply, E4 restores sign, E5 stages each term, E6 updates ACC32.
+// 中文：每簇 2 行、1～3 列。E1 取幅值，E2/E3 乘法，E4 恢复符号，E5 寄存单平面乘积，
 //     E6 累加。控制使用同步复位，寄存的数据只在有效拍使用。
 // ============================================================================
 `timescale 1ns/1ps
@@ -15,7 +15,6 @@ module v2_pe_cluster #(
     input  wire                   rst,       // Synchronous clear/flush.
     input  wire                   acc_clear, // Clear between output tiles.
     input  wire                   valid_e4,  // Signed products at E4 are valid.
-    input  wire [1:0]             plane,     // BG position at E1: 0..3.
     input  wire [5:0]             digit,     // Two unsigned 3-bit magnitudes, 0..4.
     input  wire [1:0]             act_neg,   // Row sign at E1.
     input  wire [4*NC-1:0]        weight,    // Signed W4 columns at E1, LSB first.
@@ -25,7 +24,6 @@ module v2_pe_cluster #(
     reg [4*NC-1:0] magnitude_e1;
     wire [NC-1:0] weight_neg;
     (* shreg_extract = "no" *) reg [NC+1:0] signs_e1, signs_e2, signs_e3;
-    (* shreg_extract = "no", max_fanout = 32 *) reg [1:0] plane_e1, plane_e2, plane_e3, plane_e4;
     // One control driver per physical packing cluster, even for an all-zero tile.
     (* DONT_TOUCH = "yes" *) reg clear_e5;
     (* DONT_TOUCH = "yes" *) reg valid_e5;
@@ -44,10 +42,6 @@ module v2_pe_cluster #(
         signs_e1 <= {act_neg, weight_neg};
         signs_e2 <= signs_e1;
         signs_e3 <= signs_e2;
-        plane_e1 <= plane;
-        plane_e2 <= plane_e1;
-        plane_e3 <= plane_e2;
-        plane_e4 <= plane_e3;
         clear_e5 <= rst || acc_clear;
         valid_e5 <= !rst && valid_e4;
     end
@@ -97,11 +91,10 @@ module v2_pe_cluster #(
                 localparam integer LANE = row*NC+col;
                 wire signed [6:0] magnitude = $signed({1'b0, magnitudes_e3[6*LANE +: 6]});
                 reg signed [6:0] signed_e4;
-                wire signed [12:0] extended = {{6{signed_e4[6]}}, signed_e4};
-                reg signed [12:0] term_e5;
+                reg signed [6:0] term_e5;
                 always @(posedge clk) begin
                     signed_e4 <= (signs_e3[NC+row] ^ signs_e3[col]) ? -magnitude : magnitude;
-                    term_e5 <= extended <<< {plane_e4, 1'b0};
+                    term_e5 <= signed_e4;
                 end
                 v2_pe_acc u_acc (
                     .clk(clk),

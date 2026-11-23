@@ -1,5 +1,9 @@
 # chipds — BSC + DSP packing + PoT
 
+## VC709 稀疏 GEMM v2
+
+[v2 实现与复现说明](v2/README.md)包含 3 MiB 片上操作数缓冲、按 16 个 K 检测的单平面稀疏计算核、功能仿真和 Vivado OOC 入口。
+
 ## VC709 重建交付：UART + 指令 BRAM + GEMM / Softmax
 
 板级 NPU 采用固定 signed INT4 权重、紧凑权重镜像和 DSE 2×3 PE。实验配置、50% BG 跳过、分段延迟与 SAIF 功耗复现见 [W4 NPU 验证记录](docs/experiments/NPU_W4.md)。

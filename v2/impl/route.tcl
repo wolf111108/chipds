@@ -43,9 +43,30 @@ proc stage_reports {stage} {
     report_timing_summary -delay_type min_max -report_unconstrained -file ${stage}_timing.rpt
 }
 
-proc implement {v2 p c k period} {
+# Count primitive cells rather than inferring utilization from logical bytes.
+proc report_buffer_bram {stage shared_words} {
+    set csv "scope,ramb36e1,ramb18e1,bram36_equivalent"
+    foreach {scope subfilter} {top {} shared_loader { && NAME =~ "*u_shared_loader*"}} {
+        set n36 [llength [get_cells -quiet -hierarchical -filter "REF_NAME == RAMB36E1${subfilter}"]]
+        set n18 [llength [get_cells -quiet -hierarchical -filter "REF_NAME == RAMB18E1${subfilter}"]]
+        set bits($scope) [expr {$n36 * 36864 + $n18 * 18432}]
+        append csv "\n$scope,$n36,$n18,[expr {$n36 + $n18 / 2.0}]"
+    }
+    write_text ${stage}_bram.csv $csv
+    set payload_bits [expr {$shared_words * 128}]
+    if {$bits(top) < $payload_bits} {
+        error "BRAM primitives in the full design cannot hold the shared buffer ($payload_bits bits). See ${stage}_bram.csv."
+    }
+    if {$bits(shared_loader) < $payload_bits} {
+        # Rebuilt hierarchy can rename RAMs. The total is a necessary condition,
+        # but does not attribute enough physical BRAM to the shared store.
+        puts "WARNING: BRAM primitives named under u_shared_loader account for $bits(shared_loader) of $payload_bits required bits. Inspect hierarchical utilization for shared-memory inference."
+    }
+}
+
+proc implement {v2 p c k period {top v2_gemm_core}} {
     set part xc7vx690tffg1761-2
-    set top v2_gemm_core
+    if {$top ni {v2_gemm_core v2_buffered_gemm}} {error "Unsupported top: $top"}
     set period [format %.3f $period]
     # Constrain synthesis as well as implementation. Keep the resolved XDC
     # next to the reports so each measured clock / I/O budget is recoverable.
@@ -65,9 +86,16 @@ proc implement {v2 p c k period} {
     set_property top $top [current_fileset]
     add_files -fileset constrs_1 -norecurse [file normalize core_ooc.xdc]
     set generics [list P=$p C=$c K_MAX=$k]
+    if {$top eq "v2_buffered_gemm"} {
+        set shared_words 183552
+        lappend generics SHARED_WORDS=$shared_words
+    }
+    set generic_args {}
+    foreach generic $generics {lappend generic_args -generic $generic}
     write_text config.txt "tool=[version -short]\npart=$part\ntop=$top\ngenerics=$generics\nperiod_ns=$period\nthreads=4\nfiles=[join $files \n]"
     write_text stage.txt synth_design
-    synth_design -top $top -mode out_of_context -generic P=$p -generic C=$c -generic K_MAX=$k
+    synth_design -top $top -mode out_of_context {*}$generic_args
+    if {$top eq "v2_buffered_gemm"} {report_buffer_bram synth $shared_words}
     if {[llength [get_clocks -quiet core_clk]] != 1 ||
         abs([get_property PERIOD [get_clocks core_clk]] - $period) > 0.001} {
         error "Missing or mismatched core_clk constraint"
@@ -104,6 +132,7 @@ proc implement {v2 p c k period} {
     write_text stage.txt routed_reports
     stage_reports routed
     report_utilization -hierarchical -file routed_hierarchy.rpt
+    if {$top eq "v2_buffered_gemm"} {report_buffer_bram routed $shared_words}
     report_drc -file routed_drc.rpt
     report_high_fanout_nets -max_nets 30 -file routed_fanout.rpt
     set regs [all_registers]
@@ -113,7 +142,7 @@ proc implement {v2 p c k period} {
         report_timing -delay_type $delay -max_paths 20 -from $inputs -to $regs -file routed_${check}_input.rpt
         report_timing -delay_type $delay -max_paths 20 -from $regs -to [all_outputs] -file routed_${check}_output.rpt
     }
-    write_checkpoint -force v2_gemm_core_routed.dcp
+    write_checkpoint -force ${top}_routed.dcp
     lassign [slack_summary [read_text routed_timing.rpt]] wns tns sf whs ths hf wpws pf
     write_text summary.csv "p,c,k_max,period_ns,dsp48e1_synth,full_nets,route_errors,wns_ns,tns_ns,setup_failing,whs_ns,ths_ns,hold_failing,wpws_ns,pulse_failing\n$p,$c,$k,$period,$dsp_count,$full,$errors,$wns,$tns,$sf,$whs,$ths,$hf,$wpws,$pf"
     if {$sf || $hf || $pf} {error "Routed, timing missed: WNS=$wns WHS=$whs WPWS=$wpws ns (summary.csv)"}
@@ -121,8 +150,8 @@ proc implement {v2 p c k period} {
 }
 
 set v2 [file normalize [file join [file dirname [info script]] ..]]
-if {[llength $argv] != 4 || [catch {implement $v2 {*}$argv} message]} {
-    if {![info exists message]} {set message "Expected: P C K_MAX period_ns"}
+if {[llength $argv] ni {4 5} || [catch {implement $v2 {*}$argv} message]} {
+    if {![info exists message]} {set message "Expected: P C K_MAX period_ns ?top?"}
     puts stderr $message
     exit 1
 }

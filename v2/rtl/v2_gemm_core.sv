@@ -2,9 +2,9 @@
 // File / 文件: v2_gemm_core.sv
 // Author: wolf111108 | Contact / 联系: github.com/wolf111108/chipds/issues
 // Revision / 版本: 1.0, 2026-11-23
-// EN: Double-buffered A8/W4 GEMM. Compute a K tile, retain local ACC32
-//     across tiles, and drain one row-major output block on request.
-// CN: 乒乓 SRAM 接收 A8/W4；每次启动处理一个 K 块，跨块保留部分和；
+// EN: One A8 digit plane times W4 per command. Accumulate over K tiles
+//     of the same plane, then drain unweighted ACC32 and scaled FP32.
+// CN: 乒乓 SRAM 接收 A8/W4；每次启动处理一个平面的 K 块，跨块保留该平面的部分和；
 //     排出命令触发逐行反量化。时钟上升沿，同步高复位中止当前操作。
 // Parameters: even P >= 2 (2), C >= 1 (16), K_MAX >= 1 (64).
 // 参数为 token 数、输出通道数与每个 bank 的有效 K 深度。
@@ -33,22 +33,23 @@ module v2_gemm_core #(
     input  wire [4*C-1:0]          weight_data, // Low nibble is output column 0.
     input  wire                    cfg_we,      // Write exponent before drain.
     input  wire [COL_W-1:0]        cfg_col,     // Output column to configure.
-    input  wire signed [6:0]       cfg_exp,     // Combined PoT exponent.
+    input  wire signed [6:0]       cfg_exp,     // Requested PoT scale of the plane sum.
     input  wire                    compute,     // Command sampled when ready.
     input  wire                    compute_bank,// Bank containing this tile.
     input  wire                    first_tile,  // Clear ACC before this K tile.
+    input  wire [1:0]              digit_plane, // Selected A8 digit, 0=LSB; sampled on compute.
     input  wire [K_AW-1:0]         k_last,      // Last K address, inclusive.
     input  wire                    skip_enable, // Enable shared-zero skipping.
     input  wire                    drain,       // Pulse when ready to read ACC.
     output wire                    cmd_ready,   // Accept one compute or drain.
     output reg                     compute_done,// Pulse after the last ACC write.
     output reg                     drain_done,  // Pulse after last output transfer.
-    output wire                    issue_valid, // One shared plane accepted by PE.
+    output wire                    issue_valid, // One K of the selected plane accepted by PE.
     output wire                    out_valid,   // Output holds until accepted.
     input  wire                    out_ready,   // High to accept a valid beat.
     output wire [ROW_W-1:0]        out_row,     // Row-major token coordinate.
     output wire [COL_W-1:0]        out_col,     // Output channel coordinate.
-    output wire signed [31:0]      out_acc,     // Signed ACC, for observation.
+    output wire signed [31:0]      out_acc,     // Signed plane sum, before any scale or 4^g.
     output wire [31:0]             out_fp32,    // Dequantized IEEE 754 bits.
     output wire                    out_last     // High for last row, last column.
 );
@@ -111,7 +112,7 @@ module v2_gemm_core #(
 
     wire [3*P-1:0] issue_digit;
     wire [P-1:0] issue_sign;
-    wire [1:0] issue_plane;
+    wire [1:0] unused_issue_plane; // Frontend observation; PE consumes the selected digits.
     wire [4*C-1:0] issue_weight;
     mm_tile_frontend #(.P(P), .C(C), .K_MAX(K_MAX)) u_mm_tile_frontend (
         .clk(clk),
@@ -127,11 +128,12 @@ module v2_gemm_core #(
         .start(compute_start),
         .run_bank(compute_bank),
         .k_last(k_last),
+        .digit_plane(digit_plane),
         .skip_enable(skip_enable),
         .issue_valid(issue_valid),
         .issue_digit(issue_digit),
         .issue_sign(issue_sign),
-        .issue_plane(issue_plane),
+        .issue_plane(unused_issue_plane),
         .issue_weight(issue_weight),
         .frontend_done(frontend_done)
     );
@@ -144,7 +146,6 @@ module v2_gemm_core #(
         .rst(rst),
         .acc_clear(clear_acc_q),
         .issue_valid(issue_valid),
-        .issue_plane(issue_plane),
         .issue_digit(issue_digit),
         .issue_sign(issue_sign),
         .issue_weight(issue_weight),

@@ -107,12 +107,13 @@ class matrix_test extends uvm_test;
         join
     endtask
 
-    task compute_tile(int tile, bit sparse);
+    task compute_tile(int tile, bit sparse, bit [1:0] plane);
         while (vif.cmd_ready !== 1'b1) @(negedge vif.clk);
         vif.compute_bank = tile[0];
         vif.first_tile = tile == 0;
         vif.k_last = K_AW'(lengths[tile]-1);
         vif.skip_enable = sparse;
+        vif.digit_plane = plane;
         vif.compute = 1;
         @(negedge vif.clk);
         vif.compute = 0;
@@ -121,15 +122,16 @@ class matrix_test extends uvm_test;
         vif.first_tile = tile != 0;
         vif.k_last = '0;
         vif.skip_enable = !sparse;
+        vif.digit_plane = ~plane;
     endtask
 
-    task run_reduction(bit sparse);
+    task run_reduction(bit sparse, bit [1:0] plane);
         fork
             write_scales();
             load_tile(0);
         join
         for (int t = 0; t < TILES; t++) begin
-            compute_tile(t, sparse);
+            compute_tile(t, sparse, plane);
             fork
                 begin
                     if (t+1 < TILES) load_tile(t+1);
@@ -171,7 +173,7 @@ class matrix_test extends uvm_test;
     task exercise_reset();
         make_case(1);
         load_tile(0);
-        compute_tile(0, 0);
+        compute_tile(0, 0, 2'd2);
         while (vif.issue_valid !== 1'b1) @(negedge vif.clk);
         @(negedge vif.clk);
         reset_core();  // A launched PE product is still in flight.
@@ -180,7 +182,7 @@ class matrix_test extends uvm_test;
             write_scales();
             load_tile(0);
         join
-        compute_tile(0, 0);
+        compute_tile(0, 0, 2'd3);
         while (vif.compute_done !== 1'b1) @(negedge vif.clk);
         while (vif.cmd_ready !== 1'b1) @(negedge vif.clk);
         vif.drain = 1;
@@ -192,12 +194,45 @@ class matrix_test extends uvm_test;
         reset_core();  // Cancel reserved output entries under sustained backpressure.
     endtask
 
-    task run_phase(uvm_phase phase);
+    // Recombine raw sparse outputs and compare with direct INT8 x INT4 GEMM.
+    task compare_planes(int scenario);
+        int signed combined[P][C];
+        int signed a, w, golden;
         int before_cycles, dense_cycles, sparse_cycles;
+        foreach (combined[p,c]) combined[p][c] = 0;
+        for (int plane = 0; plane < 4; plane++) begin
+            before_cycles = scoreboard.tile_cycles;
+            run_reduction(0, 2'(plane));
+            dense_cycles = scoreboard.tile_cycles - before_cycles;
+            before_cycles = scoreboard.tile_cycles;
+            run_reduction(1, 2'(plane));
+            sparse_cycles = scoreboard.tile_cycles - before_cycles;
+            if (scenario == 0 && sparse_cycles >= dense_cycles)
+                `uvm_error("SKIP", "All-zero tile missed a compute cycle reduction")
+            `uvm_info("PAIR", $sformatf("case=%0d plane=%0d dense_compute_cycles=%0d sparse_compute_cycles=%0d",
+                                        scenario, plane, dense_cycles, sparse_cycles), UVM_LOW)
+            foreach (combined[p,c])
+                combined[p][c] += scoreboard.last_result[p][c] * (1 << (2*plane));
+        end
+        foreach (combined[p,c]) begin
+            golden = 0;
+            for (int tile = 0; tile < TILES; tile++)
+                for (int k = 0; k < lengths[tile]; k++) begin
+                    a = int'($signed(a_words[tile][k][8*p+:8]));
+                    w = int'($signed(w_words[tile][k][4*c+:4]));
+                    golden += a*w;
+                end
+            if (combined[p][c] !== golden)
+                `uvm_fatal("RECONSTRUCT", $sformatf("case=%0d (%0d,%0d) sum=%0d expected=%0d",
+                                                   scenario, p, c, combined[p][c], golden))
+        end
+    endtask
+
+    task run_phase(uvm_phase phase);
         phase.raise_objection(this);
         fork : bounded_run
             begin
-                repeat (pairs) repeat (100*(TILES*K_MAX + P*C + C + 64))
+                repeat (4*pairs) repeat (100*(TILES*K_MAX + P*C + C + 64))
                     @(posedge vif.clk);
                 `uvm_fatal("TIMEOUT", "Run exceeded cycle budget")
             end
@@ -207,21 +242,12 @@ class matrix_test extends uvm_test;
                 exercise_reset();
                 for (int pair = 0; pair < pairs; pair++) begin
                     make_case(pair);
-                    before_cycles = scoreboard.tile_cycles;
-                    run_reduction(0);
-                    dense_cycles = scoreboard.tile_cycles - before_cycles;
-                    before_cycles = scoreboard.tile_cycles;
-                    run_reduction(1);
-                    sparse_cycles = scoreboard.tile_cycles - before_cycles;
-                    if (pair == 0 && sparse_cycles >= dense_cycles)
-                        `uvm_error("SKIP", "All-zero tile missed a compute cycle reduction")
-                    `uvm_info("PAIR", $sformatf("id=%0d dense_compute_cycles=%0d sparse_compute_cycles=%0d",
-                                                pair, dense_cycles, sparse_cycles), UVM_LOW)
+                    compare_planes(pair);
                 end
             end
         join_any
         disable bounded_run;
-        if (scoreboard.drains != 2*pairs || scoreboard.words != 2*pairs*P*C ||
+        if (scoreboard.drains != 8*pairs || scoreboard.words != 8*pairs*P*C ||
             scoreboard.stalls == 0 || scoreboard.overlaps == 0)
             `uvm_error("COVERAGE", $sformatf("drains=%0d words=%0d stalls=%0d overlaps=%0d",
                        scoreboard.drains, scoreboard.words, scoreboard.stalls, scoreboard.overlaps))
@@ -233,7 +259,7 @@ class matrix_test extends uvm_test;
         super.report_phase(phase);
         server = uvm_report_server::get_server();
         if (server.get_severity_count(UVM_ERROR) == 0 && server.get_severity_count(UVM_FATAL) == 0)
-            `uvm_info("MATRIX_UVM_PASS", $sformatf("pairs=%0d outputs=%0d stalls=%0d overlapped_write_cycles=%0d",
+            `uvm_info("MATRIX_UVM_PASS", $sformatf("cases=%0d planes_per_case=4 outputs=%0d stalls=%0d overlapped_write_cycles=%0d",
                       pairs, scoreboard.words, scoreboard.stalls, scoreboard.overlaps), UVM_NONE)
     endfunction
 endclass
