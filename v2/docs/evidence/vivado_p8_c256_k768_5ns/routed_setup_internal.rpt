@@ -1,0 +1,1096 @@
+Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+---------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2018.3 (lin64) Build 2405991 Thu Dec  6 23:36:41 MST 2018
+| Date         : Tue Nov 24 00:22:06 2026
+| Host         : gpupro6000c running 64-bit Red Hat Enterprise Linux release 8.10 (Ootpa)
+| Command      : report_timing -delay_type max -max_paths 20 -from [all_registers] -to [all_registers] -file routed_setup_internal.rpt
+| Design       : v2_buffered_gemm
+| Device       : 7vx690t-ffg1761
+| Speed File   : -2  PRODUCTION 1.11 2014-09-11
+---------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (VIOLATED) :        -2.029ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.504ns  (logic 1.950ns (29.981%)  route 4.554ns (70.019%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y5          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y5          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_54/DOBDO[0]
+                         net (fo=3, routed)           3.162     5.499    u_shared_loader/g_stripe[0].data_q[54]
+    SLICE_X76Y190        LUT6 (Prop_lut6_I5_O)        0.043     5.542 r  u_shared_loader/memory_reg_52_i_22/O
+                         net (fo=1, routed)           0.000     5.542    u_shared_loader/memory_reg_52_i_22_n_0
+    SLICE_X76Y190        MUXF7 (Prop_muxf7_I0_O)      0.107     5.649 r  u_shared_loader/memory_reg_i_50/O
+                         net (fo=23, routed)          1.392     7.041    u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/D[54]
+    RAMB36_X4Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X4Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X4Y48         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[22])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -7.041    
+  -------------------------------------------------------------------
+                         slack                                 -2.029    
+
+Slack (VIOLATED) :        -1.992ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[6].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.466ns  (logic 1.950ns (30.156%)  route 4.516ns (69.844%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y5          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y5          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_54/DOBDO[0]
+                         net (fo=3, routed)           3.162     5.499    u_shared_loader/g_stripe[0].data_q[54]
+    SLICE_X76Y190        LUT6 (Prop_lut6_I5_O)        0.043     5.542 r  u_shared_loader/memory_reg_52_i_22/O
+                         net (fo=1, routed)           0.000     5.542    u_shared_loader/memory_reg_52_i_22_n_0
+    SLICE_X76Y190        MUXF7 (Prop_muxf7_I0_O)      0.107     5.649 r  u_shared_loader/memory_reg_i_50/O
+                         net (fo=23, routed)          1.354     7.003    u_core/u_mm_tile_frontend/g_lane[6].g_present.u_mm_tile_ram_act/D[54]
+    RAMB36_X5Y49         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[6].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[6].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X5Y49         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[6].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X5Y49         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[22])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[6].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -7.003    
+  -------------------------------------------------------------------
+                         slack                                 -1.992    
+
+Slack (VIOLATED) :        -1.981ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.456ns  (logic 1.950ns (30.203%)  route 4.506ns (69.797%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y5          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y5          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_54/DOBDO[0]
+                         net (fo=3, routed)           3.162     5.499    u_shared_loader/g_stripe[0].data_q[54]
+    SLICE_X76Y190        LUT6 (Prop_lut6_I5_O)        0.043     5.542 r  u_shared_loader/memory_reg_52_i_22/O
+                         net (fo=1, routed)           0.000     5.542    u_shared_loader/memory_reg_52_i_22_n_0
+    SLICE_X76Y190        MUXF7 (Prop_muxf7_I0_O)      0.107     5.649 r  u_shared_loader/memory_reg_i_50/O
+                         net (fo=23, routed)          1.344     6.993    u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/D[54]
+    RAMB36_X6Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X6Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X6Y48         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[22])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.993    
+  -------------------------------------------------------------------
+                         slack                                 -1.981    
+
+Slack (VIOLATED) :        -1.945ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_36/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[4]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.421ns  (logic 1.944ns (30.275%)  route 4.477ns (69.725%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y4          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_36/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y4          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_36/DOBDO[0]
+                         net (fo=2, routed)           3.191     5.528    u_shared_loader/g_stripe[0].data_q[36]
+    SLICE_X70Y205        LUT6 (Prop_lut6_I5_O)        0.043     5.571 r  u_shared_loader/memory_reg_51_i_22/O
+                         net (fo=2, routed)           0.000     5.571    u_shared_loader/memory_reg_51_i_22_n_0
+    SLICE_X70Y205        MUXF7 (Prop_muxf7_I0_O)      0.101     5.672 r  u_shared_loader/memory_reg_i_68/O
+                         net (fo=23, routed)          1.286     6.958    u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/D[36]
+    RAMB36_X6Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[4]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X6Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X6Y48         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[4])
+                                                     -0.262     5.013    u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.013    
+                         arrival time                          -6.958    
+  -------------------------------------------------------------------
+                         slack                                 -1.945    
+
+Slack (VIOLATED) :        -1.941ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.416ns  (logic 1.950ns (30.394%)  route 4.466ns (69.606%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y5          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y5          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_54/DOBDO[0]
+                         net (fo=3, routed)           3.162     5.499    u_shared_loader/g_stripe[0].data_q[54]
+    SLICE_X76Y190        LUT6 (Prop_lut6_I5_O)        0.043     5.542 r  u_shared_loader/memory_reg_52_i_22/O
+                         net (fo=1, routed)           0.000     5.542    u_shared_loader/memory_reg_52_i_22_n_0
+    SLICE_X76Y190        MUXF7 (Prop_muxf7_I0_O)      0.107     5.649 r  u_shared_loader/memory_reg_i_50/O
+                         net (fo=23, routed)          1.303     6.953    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/D[54]
+    RAMB36_X5Y50         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X5Y50         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X5Y50         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[22])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.953    
+  -------------------------------------------------------------------
+                         slack                                 -1.941    
+
+Slack (VIOLATED) :        -1.938ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.413ns  (logic 1.950ns (30.408%)  route 4.463ns (69.592%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y5          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y5          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_54/DOBDO[0]
+                         net (fo=3, routed)           3.162     5.499    u_shared_loader/g_stripe[0].data_q[54]
+    SLICE_X76Y190        LUT6 (Prop_lut6_I5_O)        0.043     5.542 r  u_shared_loader/memory_reg_52_i_22/O
+                         net (fo=1, routed)           0.000     5.542    u_shared_loader/memory_reg_52_i_22_n_0
+    SLICE_X76Y190        MUXF7 (Prop_muxf7_I0_O)      0.107     5.649 r  u_shared_loader/memory_reg_i_50/O
+                         net (fo=23, routed)          1.300     6.950    u_core/u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/D[54]
+    RAMB36_X4Y45         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X4Y45         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X4Y45         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[22])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.950    
+  -------------------------------------------------------------------
+                         slack                                 -1.938    
+
+Slack (VIOLATED) :        -1.929ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[4].memory_reg_0_45/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[13]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.404ns  (logic 1.951ns (30.467%)  route 4.453ns (69.533%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X5Y95         RAMB36E1                                     r  u_shared_loader/g_stripe[4].memory_reg_0_45/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X5Y95         RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[4].memory_reg_0_45/DOBDO[0]
+                         net (fo=2, routed)           2.881     5.218    u_shared_loader/g_stripe[4].data_q[45]
+    SLICE_X75Y285        LUT6 (Prop_lut6_I5_O)        0.043     5.261 r  u_shared_loader/memory_reg_52_i_39/O
+                         net (fo=2, routed)           0.000     5.261    u_shared_loader/memory_reg_52_i_39_n_0
+    SLICE_X75Y285        MUXF7 (Prop_muxf7_I1_O)      0.108     5.369 r  u_shared_loader/memory_reg_i_59/O
+                         net (fo=23, routed)          1.571     6.941    u_core/u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/D[45]
+    RAMB36_X6Y44         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[13]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X6Y44         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X6Y44         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[13])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.941    
+  -------------------------------------------------------------------
+                         slack                                 -1.929    
+
+Slack (VIOLATED) :        -1.924ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[3].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.399ns  (logic 1.950ns (30.473%)  route 4.449ns (69.527%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y5          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y5          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_54/DOBDO[0]
+                         net (fo=3, routed)           3.162     5.499    u_shared_loader/g_stripe[0].data_q[54]
+    SLICE_X76Y190        LUT6 (Prop_lut6_I5_O)        0.043     5.542 r  u_shared_loader/memory_reg_52_i_22/O
+                         net (fo=1, routed)           0.000     5.542    u_shared_loader/memory_reg_52_i_22_n_0
+    SLICE_X76Y190        MUXF7 (Prop_muxf7_I0_O)      0.107     5.649 r  u_shared_loader/memory_reg_i_50/O
+                         net (fo=23, routed)          1.287     6.936    u_core/u_mm_tile_frontend/g_lane[3].g_present.u_mm_tile_ram_act/D[54]
+    RAMB36_X4Y47         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[3].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[3].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X4Y47         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[3].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X4Y47         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[22])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[3].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.936    
+  -------------------------------------------------------------------
+                         slack                                 -1.924    
+
+Slack (VIOLATED) :        -1.923ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[3].memory_reg_0_26/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/memory_reg/DIADI[26]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.400ns  (logic 1.963ns (30.672%)  route 4.437ns (69.328%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X4Y1          RAMB36E1                                     r  u_shared_loader/g_stripe[3].memory_reg_0_26/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X4Y1          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[3].memory_reg_0_26/DOBDO[0]
+                         net (fo=2, routed)           3.013     5.350    u_shared_loader/g_stripe[3].data_q[26]
+    SLICE_X73Y186        LUT6 (Prop_lut6_I0_O)        0.043     5.393 r  u_shared_loader/memory_reg_51_i_42/O
+                         net (fo=2, routed)           0.000     5.393    u_shared_loader/memory_reg_51_i_42_n_0
+    SLICE_X73Y186        MUXF7 (Prop_muxf7_I0_O)      0.120     5.513 r  u_shared_loader/memory_reg_i_14/O
+                         net (fo=23, routed)          1.424     6.937    u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/D[26]
+    RAMB36_X6Y47         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/memory_reg/DIADI[26]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X6Y47         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X6Y47         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIADI[26])
+                                                     -0.261     5.014    u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.014    
+                         arrival time                          -6.937    
+  -------------------------------------------------------------------
+                         slack                                 -1.923    
+
+Slack (VIOLATED) :        -1.922ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_36/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[4]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.398ns  (logic 1.944ns (30.384%)  route 4.454ns (69.616%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y4          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_36/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y4          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_36/DOBDO[0]
+                         net (fo=2, routed)           3.191     5.528    u_shared_loader/g_stripe[0].data_q[36]
+    SLICE_X70Y205        LUT6 (Prop_lut6_I5_O)        0.043     5.571 r  u_shared_loader/memory_reg_51_i_22/O
+                         net (fo=2, routed)           0.000     5.571    u_shared_loader/memory_reg_51_i_22_n_0
+    SLICE_X70Y205        MUXF7 (Prop_muxf7_I0_O)      0.101     5.672 r  u_shared_loader/memory_reg_i_68/O
+                         net (fo=23, routed)          1.263     6.935    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/D[36]
+    RAMB36_X5Y50         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[4]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X5Y50         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X5Y50         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[4])
+                                                     -0.262     5.013    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.013    
+                         arrival time                          -6.935    
+  -------------------------------------------------------------------
+                         slack                                 -1.922    
+
+Slack (VIOLATED) :        -1.919ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[8].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.393ns  (logic 1.950ns (30.500%)  route 4.443ns (69.500%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y5          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y5          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_54/DOBDO[0]
+                         net (fo=3, routed)           3.162     5.499    u_shared_loader/g_stripe[0].data_q[54]
+    SLICE_X76Y190        LUT6 (Prop_lut6_I5_O)        0.043     5.542 r  u_shared_loader/memory_reg_52_i_22/O
+                         net (fo=1, routed)           0.000     5.542    u_shared_loader/memory_reg_52_i_22_n_0
+    SLICE_X76Y190        MUXF7 (Prop_muxf7_I0_O)      0.107     5.649 r  u_shared_loader/memory_reg_i_50/O
+                         net (fo=23, routed)          1.281     6.930    u_core/u_mm_tile_frontend/g_lane[8].g_present.u_mm_tile_ram_act/D[54]
+    RAMB36_X5Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[8].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[8].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X5Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[8].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X5Y48         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[22])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[8].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.930    
+  -------------------------------------------------------------------
+                         slack                                 -1.919    
+
+Slack (VIOLATED) :        -1.897ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[1].memory_reg_0_18/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg/DIADI[18]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.372ns  (logic 1.950ns (30.604%)  route 4.422ns (69.396%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X6Y0          RAMB36E1                                     r  u_shared_loader/g_stripe[1].memory_reg_0_18/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X6Y0          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[1].memory_reg_0_18/DOBDO[0]
+                         net (fo=2, routed)           3.090     5.427    u_shared_loader/g_stripe[1].data_q[18]
+    SLICE_X79Y196        LUT6 (Prop_lut6_I3_O)        0.043     5.470 r  u_shared_loader/memory_reg_50_i_22/O
+                         net (fo=2, routed)           0.000     5.470    u_shared_loader/memory_reg_50_i_22_n_0
+    SLICE_X79Y196        MUXF7 (Prop_muxf7_I0_O)      0.107     5.577 r  u_shared_loader/memory_reg_i_22/O
+                         net (fo=23, routed)          1.332     6.909    u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/D[18]
+    RAMB36_X4Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg/DIADI[18]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X4Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X4Y48         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIADI[18])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.909    
+  -------------------------------------------------------------------
+                         slack                                 -1.897    
+
+Slack (VIOLATED) :        -1.894ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[4].memory_reg_0_45/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[14].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[13]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.369ns  (logic 1.951ns (30.634%)  route 4.418ns (69.366%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X5Y95         RAMB36E1                                     r  u_shared_loader/g_stripe[4].memory_reg_0_45/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X5Y95         RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[4].memory_reg_0_45/DOBDO[0]
+                         net (fo=2, routed)           2.881     5.218    u_shared_loader/g_stripe[4].data_q[45]
+    SLICE_X75Y285        LUT6 (Prop_lut6_I5_O)        0.043     5.261 r  u_shared_loader/memory_reg_52_i_39/O
+                         net (fo=2, routed)           0.000     5.261    u_shared_loader/memory_reg_52_i_39_n_0
+    SLICE_X75Y285        MUXF7 (Prop_muxf7_I1_O)      0.108     5.369 r  u_shared_loader/memory_reg_i_59/O
+                         net (fo=23, routed)          1.536     6.906    u_core/u_mm_tile_frontend/g_lane[14].g_present.u_mm_tile_ram_act/D[45]
+    RAMB36_X6Y45         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[14].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[13]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[14].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X6Y45         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[14].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X6Y45         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[13])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[14].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.906    
+  -------------------------------------------------------------------
+                         slack                                 -1.894    
+
+Slack (VIOLATED) :        -1.893ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[1].memory_reg_0_18/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg/DIADI[18]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.368ns  (logic 1.950ns (30.624%)  route 4.418ns (69.376%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X6Y0          RAMB36E1                                     r  u_shared_loader/g_stripe[1].memory_reg_0_18/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X6Y0          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[1].memory_reg_0_18/DOBDO[0]
+                         net (fo=2, routed)           3.090     5.427    u_shared_loader/g_stripe[1].data_q[18]
+    SLICE_X79Y196        LUT6 (Prop_lut6_I3_O)        0.043     5.470 r  u_shared_loader/memory_reg_50_i_22/O
+                         net (fo=2, routed)           0.000     5.470    u_shared_loader/memory_reg_50_i_22_n_0
+    SLICE_X79Y196        MUXF7 (Prop_muxf7_I0_O)      0.107     5.577 r  u_shared_loader/memory_reg_i_22/O
+                         net (fo=23, routed)          1.327     6.905    u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/D[18]
+    RAMB36_X6Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg/DIADI[18]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X6Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X6Y48         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIADI[18])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.905    
+  -------------------------------------------------------------------
+                         slack                                 -1.893    
+
+Slack (VIOLATED) :        -1.893ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[4].memory_reg_0_57/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[11].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[25]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.368ns  (logic 1.951ns (30.640%)  route 4.417ns (69.360%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X5Y96         RAMB36E1                                     r  u_shared_loader/g_stripe[4].memory_reg_0_57/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X5Y96         RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[4].memory_reg_0_57/DOBDO[0]
+                         net (fo=2, routed)           3.160     5.497    u_shared_loader/g_stripe[4].data_q[57]
+    SLICE_X75Y265        LUT6 (Prop_lut6_I5_O)        0.043     5.540 r  u_shared_loader/memory_reg_52_i_51/O
+                         net (fo=2, routed)           0.000     5.540    u_shared_loader/memory_reg_52_i_51_n_0
+    SLICE_X75Y265        MUXF7 (Prop_muxf7_I1_O)      0.108     5.648 r  u_shared_loader/memory_reg_i_47/O
+                         net (fo=23, routed)          1.256     6.905    u_core/u_mm_tile_frontend/g_lane[11].g_present.u_mm_tile_ram_act/D[57]
+    RAMB36_X4Y44         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[11].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[25]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[11].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X4Y44         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[11].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X4Y44         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[25])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[11].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.905    
+  -------------------------------------------------------------------
+                         slack                                 -1.893    
+
+Slack (VIOLATED) :        -1.880ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[4].memory_reg_0_87/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/u_mm_tile_ram_weight/memory_reg_54/DIADI[11]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.436ns  (logic 1.886ns (29.305%)  route 4.550ns (70.695%))
+  Logic Levels:           2  (LUT5=1 LUT6=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X9Y91         RAMB36E1                                     r  u_shared_loader/g_stripe[4].memory_reg_0_87/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X9Y91         RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[4].memory_reg_0_87/DOBDO[0]
+                         net (fo=2, routed)           3.153     5.490    u_shared_loader/g_stripe[4].data_q[87]
+    SLICE_X160Y252       LUT6 (Prop_lut6_I5_O)        0.043     5.533 r  u_shared_loader/memory_reg_54_i_27/O
+                         net (fo=2, routed)           0.630     6.163    u_shared_loader/memory_reg_54_i_27_n_0
+    SLICE_X160Y228       LUT5 (Prop_lut5_I2_O)        0.043     6.206 r  u_shared_loader/memory_reg_54_i_5/O
+                         net (fo=1, routed)           0.767     6.973    u_core/u_mm_tile_frontend/u_mm_tile_ram_weight/wr_data[983]
+    RAMB36_X10Y40        RAMB36E1                                     r  u_core/u_mm_tile_frontend/u_mm_tile_ram_weight/memory_reg_54/DIADI[11]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/u_mm_tile_ram_weight/clk
+    RAMB36_X10Y40        RAMB36E1                                     r  u_core/u_mm_tile_frontend/u_mm_tile_ram_weight/memory_reg_54/CLKARDCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X10Y40        RAMB36E1 (Setup_ramb36e1_CLKARDCLK_DIADI[11])
+                                                     -0.182     5.093    u_core/u_mm_tile_frontend/u_mm_tile_ram_weight/memory_reg_54
+  -------------------------------------------------------------------
+                         required time                          5.093    
+                         arrival time                          -6.973    
+  -------------------------------------------------------------------
+                         slack                                 -1.880    
+
+Slack (VIOLATED) :        -1.879ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.354ns  (logic 1.950ns (30.688%)  route 4.404ns (69.312%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X3Y5          RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_54/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X3Y5          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_54/DOBDO[0]
+                         net (fo=3, routed)           3.162     5.499    u_shared_loader/g_stripe[0].data_q[54]
+    SLICE_X76Y190        LUT6 (Prop_lut6_I5_O)        0.043     5.542 r  u_shared_loader/memory_reg_52_i_22/O
+                         net (fo=1, routed)           0.000     5.542    u_shared_loader/memory_reg_52_i_22_n_0
+    SLICE_X76Y190        MUXF7 (Prop_muxf7_I0_O)      0.107     5.649 r  u_shared_loader/memory_reg_i_50/O
+                         net (fo=23, routed)          1.242     6.891    u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/D[54]
+    RAMB36_X6Y47         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/memory_reg/DIBDI[22]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X6Y47         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X6Y47         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIBDI[22])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.891    
+  -------------------------------------------------------------------
+                         slack                                 -1.879    
+
+Slack (VIOLATED) :        -1.879ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[1].memory_reg_0_18/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/DIADI[18]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.353ns  (logic 1.950ns (30.693%)  route 4.403ns (69.307%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X6Y0          RAMB36E1                                     r  u_shared_loader/g_stripe[1].memory_reg_0_18/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X6Y0          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[1].memory_reg_0_18/DOBDO[0]
+                         net (fo=2, routed)           3.090     5.427    u_shared_loader/g_stripe[1].data_q[18]
+    SLICE_X79Y196        LUT6 (Prop_lut6_I3_O)        0.043     5.470 r  u_shared_loader/memory_reg_50_i_22/O
+                         net (fo=2, routed)           0.000     5.470    u_shared_loader/memory_reg_50_i_22_n_0
+    SLICE_X79Y196        MUXF7 (Prop_muxf7_I0_O)      0.107     5.577 r  u_shared_loader/memory_reg_i_22/O
+                         net (fo=23, routed)          1.313     6.890    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/D[18]
+    RAMB36_X5Y50         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/DIADI[18]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X5Y50         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X5Y50         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIADI[18])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.890    
+  -------------------------------------------------------------------
+                         slack                                 -1.879    
+
+Slack (VIOLATED) :        -1.868ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[0].memory_reg_0_30/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg/DIADI[30]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.342ns  (logic 1.950ns (30.746%)  route 4.392ns (69.254%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X2Y12         RAMB36E1                                     r  u_shared_loader/g_stripe[0].memory_reg_0_30/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X2Y12         RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[0].memory_reg_0_30/DOBDO[0]
+                         net (fo=2, routed)           2.825     5.162    u_shared_loader/g_stripe[0].data_q[30]
+    SLICE_X76Y181        LUT6 (Prop_lut6_I5_O)        0.043     5.205 r  u_shared_loader/memory_reg_51_i_34/O
+                         net (fo=2, routed)           0.000     5.205    u_shared_loader/memory_reg_51_i_34_n_0
+    SLICE_X76Y181        MUXF7 (Prop_muxf7_I0_O)      0.107     5.312 r  u_shared_loader/memory_reg_i_10/O
+                         net (fo=23, routed)          1.567     6.879    u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/D[30]
+    RAMB36_X4Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg/DIADI[30]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X4Y48         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X4Y48         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIADI[30])
+                                                     -0.263     5.012    u_core/u_mm_tile_frontend/g_lane[12].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.012    
+                         arrival time                          -6.879    
+  -------------------------------------------------------------------
+                         slack                                 -1.868    
+
+Slack (VIOLATED) :        -1.866ns  (required time - arrival time)
+  Source:                 u_shared_loader/g_stripe[3].memory_reg_0_28/CLKBWRCLK
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/DIADI[28]
+                            (rising edge-triggered cell RAMB36E1 clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (core_clk rise@5.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        6.342ns  (logic 1.944ns (30.651%)  route 4.398ns (69.349%))
+  Logic Levels:           2  (LUT6=1 MUXF7=1)
+  Clock Path Skew:        -0.027ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    0.510ns = ( 5.510 - 5.000 ) 
+    Source Clock Delay      (SCD):    0.537ns
+    Clock Pessimism Removal (CPR):    0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=40800, unset)        0.537     0.537    u_shared_loader/clk
+    RAMB36_X4Y0          RAMB36E1                                     r  u_shared_loader/g_stripe[3].memory_reg_0_28/CLKBWRCLK
+  -------------------------------------------------------------------    -------------------
+    RAMB36_X4Y0          RAMB36E1 (Prop_ramb36e1_CLKBWRCLK_DOBDO[0])
+                                                      1.800     2.337 r  u_shared_loader/g_stripe[3].memory_reg_0_28/DOBDO[0]
+                         net (fo=2, routed)           2.877     5.214    u_shared_loader/g_stripe[3].data_q[28]
+    SLICE_X72Y182        LUT6 (Prop_lut6_I0_O)        0.043     5.257 r  u_shared_loader/memory_reg_51_i_38/O
+                         net (fo=2, routed)           0.000     5.257    u_shared_loader/memory_reg_51_i_38_n_0
+    SLICE_X72Y182        MUXF7 (Prop_muxf7_I0_O)      0.101     5.358 r  u_shared_loader/memory_reg_i_12/O
+                         net (fo=23, routed)          1.521     6.879    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/D[28]
+    RAMB36_X5Y50         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/DIADI[28]
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      5.000     5.000 r  
+                                                      0.000     5.000 r  clk (IN)
+                         net (fo=40800, unset)        0.510     5.510    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/clk
+    RAMB36_X5Y50         RAMB36E1                                     r  u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg/CLKBWRCLK
+                         clock pessimism              0.000     5.510    
+                         clock uncertainty           -0.235     5.275    
+    RAMB36_X5Y50         RAMB36E1 (Setup_ramb36e1_CLKBWRCLK_DIADI[28])
+                                                     -0.262     5.013    u_core/u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/memory_reg
+  -------------------------------------------------------------------
+                         required time                          5.013    
+                         arrival time                          -6.879    
+  -------------------------------------------------------------------
+                         slack                                 -1.866    
+
+
+
+
