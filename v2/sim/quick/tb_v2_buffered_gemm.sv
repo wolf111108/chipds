@@ -44,6 +44,17 @@ module tb_v2_buffered_gemm;
         weight_value = ((group_id*5 + k*3 + col_id + (col_id/32)*7) % 16) - 8;
     endfunction
 
+    function automatic [127:0] weight_word(input integer group_id, k, w);
+        integer lane, col;
+        begin
+            weight_word = '1;
+            for (lane=0; lane<32; lane=lane+1) begin
+                col = 32*w+lane;
+                if (col<C) weight_word[4*lane+:4] = 4'(weight_value(group_id,k,col));
+            end
+        end
+    endfunction
+
     function automatic integer retained_rows(input integer ag);
         integer k, p;
         reg keep;
@@ -88,10 +99,7 @@ module tb_v2_buffered_gemm;
                 for (w=0; w<words; w=w+1) begin
                     bits = '1; // Padding must never become an operand.
                     if (is_weight) begin
-                        for (lane=0; lane<32; lane=lane+1) begin
-                            idx = 32*w+lane;
-                            if (idx<C) bits[4*lane+:4] = 4'(weight_value(group_id,k,idx));
-                        end
+                        bits = weight_word(group_id,k,w);
                     end else begin
                         for (lane=0; lane<16; lane=lane+1) begin
                             idx = 16*w+lane;
@@ -168,7 +176,8 @@ module tb_v2_buffered_gemm;
         end
     endtask
 
-    integer col, cycle = 0, load_start, fast_load_cycles;
+    integer col, w, cycle = 0, load_start, fast_load_cycles;
+    reg [127:0] first_act_word;
     always @(posedge clk) cycle = cycle+1;
     initial begin
         repeat (3) @(negedge clk);
@@ -224,12 +233,60 @@ module tb_v2_buffered_gemm;
         load_start = cycle;
         while (load_done !== 1'b1) @(negedge clk);
         fast_load_cycles = cycle - load_start;
-        if (fast_load_cycles < ROWS || fast_load_cycles > ROWS+3)
+        if (fast_load_cycles != ROWS+6)
             $fatal(1,"aligned W-only load took %0d cycles for %0d rows",fast_load_cycles,ROWS);
         finish_load(0);
         compute_and_check(0,1,1); // Next N group reuses bank 0's activations.
         descriptor(0,1,1,A0,W1+1); finish_load(1); // One word past the final location.
         compute_and_check(0,1,1); // Rejected descriptor left both operands intact.
+
+        // Replace the first aligned W row with consecutive host writes. Its
+        // final word and the W-only load descriptor are accepted on the same
+        // edge. The loader's very first read needs all the new words.
+        descriptor(0,1,0,A0,0); finish_load(0);
+        for (w=0; w<W_WORDS; w=w+1)
+            write_word(W1+w,128'd0);
+        for (w=0; w<W_WORDS-1; w=w+1)
+            write_word(W1+w,weight_word(1,0,w));
+        wr_valid = 1;
+        wr_word_addr = AW'(W1+W_WORDS-1);
+        wr_data = weight_word(1,0,W_WORDS-1);
+        load_valid = 1; load_act = 0; load_weight = 1;
+        load_bank = 0; load_weight_base = AW'(W1);
+        #1;
+        if (wr_ready !== 1'b1 || load_ready !== 1'b1)
+            $fatal(1,"expected concurrent final write and load");
+        @(negedge clk);
+        wr_valid = 0; load_valid = 0;
+        while (load_done !== 1'b1) @(negedge clk);
+        if (load_error || load_busy) $fatal(1,"unexpected concurrent write/load status");
+        compute_and_check(0,0,1); // Accept compute on the first available edge.
+
+        // Abort a 1-row aligned load immediately before its final local write.
+        // The memory contents survive reset, and all in-flight enables and
+        // completion indications must be flushed.
+        write_word(A0,128'd0);
+        load_k_last = 0;
+        descriptor(1,0,1,0,W1);
+        repeat (fast_load_cycles-ROWS-1) @(negedge clk);
+        first_act_word = '1;
+        for (col=0; col<P; col=col+1)
+            first_act_word[8*col+:8] = 8'(activation(0,0,col));
+        // A host write accepted one edge before reset must complete in BRAM.
+        write_word(A0,first_act_word);
+        if (load_busy !== 1'b1 || load_done !== 1'b0) $fatal(1,"abort missed the transfer");
+        rst = 1;
+        @(negedge clk);
+        rst = 0;
+        repeat (fast_load_cycles-ROWS+2) begin
+            #1;
+            if (load_busy || load_done || load_error || dut.act_we || dut.weight_we)
+                $fatal(1,"aborted load generated a late completion or local write");
+            @(negedge clk);
+        end
+        load_k_last = ROWS-1;
+        descriptor(1,1,1,A0,W1); finish_load(0);
+        compute_and_check(1,0,1); // Fresh local load using retained shared RAM.
         $display("PASS buffered GEMM P=%0d C=%0d K_MAX=%0d shared_words=%0d computes=%0d aligned_W_cycles=%0d/%0d_rows",
                  P,C,K_MAX,SHARED_WORDS,computes,fast_load_cycles,ROWS);
         $finish;

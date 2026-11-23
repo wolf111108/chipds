@@ -86,42 +86,67 @@ module v2_shared_tile_loader #(
     wire last_operand_word = last_part && (row_q == last_row_q);
     wire last_command_word = last_operand_word && (weight_q || !copy_weight_q);
 
-    // Consecutive host words reside in consecutive physical banks. Each
-    // bank infers a synchronous 1R1W RAM; the last stripe may be partial.
+    // Accept each host word once at the interface, even on the same edge as
+    // the descriptor that consumes it. A registered write reaches the RAM
+    // one edge before the first physical read of a newly accepted descriptor.
+    reg host_write_q;
+    reg [WORD_AW-1:0] host_addr_q;
+    reg [127:0] host_data_q;
+    always @(posedge clk) begin
+        host_write_q <= wr_valid && wr_ready;
+        host_addr_q <= wr_word_addr;
+        host_data_q <= wr_data;
+    end
+
     wire [STRIPE_W-1:0] read_stripe = STRIPE_W'(read_addr_q & WORD_AW'(STRIPES-1));
-    wire [STRIPE_W-1:0] write_stripe = STRIPE_W'(wr_word_addr & WORD_AW'(STRIPES-1));
+    wire [STRIPE_W-1:0] write_stripe = STRIPE_W'(host_addr_q & WORD_AW'(STRIPES-1));
     wire [128*STRIPES-1:0] stripe_data;
     genvar bank;
     generate for (bank = 0; bank < STRIPES; bank = bank + 1) begin : g_stripe
         localparam integer BANK_DEPTH = (SHARED_WORDS + STRIPES-1-bank) / STRIPES;
-        localparam integer BANK_AW = (BANK_DEPTH > 1) ? $clog2(BANK_DEPTH) : 1;
-        (* ram_style = "block" *) reg [127:0] memory [0:BANK_DEPTH-1];
-        reg [127:0] data_q;
+        localparam integer BANK_AW = BANK_DEPTH > 1 ? $clog2(BANK_DEPTH) : 1;
+        wire select_read = reading_q && (parallel_read || read_stripe == STRIPE_W'(bank));
+        reg bank_read_q;
+        reg [BANK_AW-1:0] bank_addr_q;
         always @(posedge clk) begin
-            if (wr_valid && wr_ready && write_stripe == STRIPE_W'(bank))
-                memory[BANK_AW'(wr_word_addr >> STRIPE_BITS)] <= wr_data;
-            if (reading_q && (parallel_read || read_stripe == STRIPE_W'(bank)))
-                data_q <= memory[BANK_AW'(read_addr_q >> STRIPE_BITS)];
+            bank_read_q <= select_read;
+            if (select_read)
+                bank_addr_q <= BANK_AW'(read_addr_q >> STRIPE_BITS);
         end
-        assign stripe_data[128*bank +: 128] = data_q;
+        v2_shared_stripe_ram #(.DEPTH(BANK_DEPTH)) u_stripe_ram (
+            .clk(clk), .wr_en(host_write_q && write_stripe == STRIPE_W'(bank)),
+            .wr_addr(BANK_AW'(host_addr_q >> STRIPE_BITS)), .wr_data(host_data_q),
+            .rd_en(bank_read_q), .rd_addr(bank_addr_q), .rd_data(stripe_data[128*bank +: 128])
+        );
     end endgenerate
 
-    // Align the destination and end flags with the synchronous RAM response.
-    reg response_q;
-    reg response_weight_q;
-    reg response_row_end_q;
-    reg response_command_end_q;
-    reg response_parallel_q;
-    reg [STRIPE_W-1:0] response_stripe_q;
-    wire [127:0] scalar_word = stripe_data[128*response_stripe_q +: 128];
-    reg [PART_W-1:0] response_part_q;
-    reg [K_AW-1:0] response_row_q;
-    assign act_we = !rst && response_q && response_row_end_q && !response_weight_q;
-    assign weight_we = !rst && response_q && response_row_end_q && response_weight_q;
-    assign tile_addr = response_row_q;
+    // Tags follow the same five stages as the physical read: bank request,
+    // local page controls, BRAM read, page mux, group mux.
+    localparam integer READ_STAGES = 5;
+    localparam integer TAG_BITS = 4 + STRIPE_W + PART_W + K_AW;
+    reg [READ_STAGES-1:0] read_valid_q;
+    reg [TAG_BITS-1:0] tag_q [0:READ_STAGES-1];
+    wire response_q = read_valid_q[READ_STAGES-1];
+    wire response_weight_q, response_row_end_q, response_command_end_q, response_parallel_q;
+    wire [STRIPE_W-1:0] response_stripe_q;
+    wire [PART_W-1:0] response_part_q;
+    wire [K_AW-1:0] response_row_q;
+    assign {response_weight_q, response_row_end_q, response_command_end_q, response_parallel_q,
+            response_stripe_q, response_part_q, response_row_q} = tag_q[READ_STAGES-1];
+    integer stage;
+    always @(posedge clk) begin
+        if (rst)
+            read_valid_q <= '0;
+        else
+            read_valid_q <= {read_valid_q[READ_STAGES-2:0], reading_q};
+        tag_q[0] <= {weight_q, last_part, last_command_word, parallel_read,
+                     read_stripe, part_q, row_q};
+        for (stage = 1; stage < READ_STAGES; stage = stage+1)
+            tag_q[stage] <= tag_q[stage-1];
+    end
 
-    // Hold earlier words of a row. The last word travels straight from the
-    // BRAM read register to the destination write port on the response edge.
+    wire [127:0] scalar_word = stripe_data[128*response_stripe_q +: 128];
+    wire [8*P-1:0] assembled_act;
     wire [4*C-1:0] scalar_weight;
     genvar word_index;
     generate for (word_index = 0; word_index < MAX_WORDS; word_index = word_index + 1) begin : g_word
@@ -131,7 +156,7 @@ module v2_shared_tile_loader #(
                 if (response_q && !response_row_end_q && response_part_q == PART_W'(word_index))
                     data_q <= scalar_word;
             if (word_index+1 < ACT_WORDS) begin : g_act_slice
-                assign act_data[128*word_index +: 128] = data_q;
+                assign assembled_act[128*word_index +: 128] = data_q;
             end
             if (word_index+1 < WEIGHT_WORDS) begin : g_weight_slice
                 assign scalar_weight[128*word_index +: 128] = data_q;
@@ -140,21 +165,37 @@ module v2_shared_tile_loader #(
     end endgenerate
     localparam integer ACT_TAIL = 8*P - 128*(ACT_WORDS-1);
     localparam integer WEIGHT_TAIL = 4*C - 128*(WEIGHT_WORDS-1);
-    assign act_data[8*P-1 -: ACT_TAIL] = scalar_word[ACT_TAIL-1:0];
+    assign assembled_act[8*P-1 -: ACT_TAIL] = scalar_word[ACT_TAIL-1:0];
     assign scalar_weight[4*C-1 -: WEIGHT_TAIL] = scalar_word[WEIGHT_TAIL-1:0];
-    assign weight_data = response_parallel_q ? (4*C)'(stripe_data) : scalar_weight;
+    // Launch every payload and its destination control from registers. This
+    // cuts the old shared-BRAM -> stripe mux -> local IA-BRAM setup path.
+    reg write_act_q, write_weight_q, write_last_q;
+    reg [8*P-1:0] act_payload_q;
+    reg [4*C-1:0] weight_payload_q;
+    reg [K_AW-1:0] write_row_q;
+    always @(posedge clk) begin
+        write_act_q <= !rst && response_q && response_row_end_q && !response_weight_q;
+        write_weight_q <= !rst && response_q && response_row_end_q && response_weight_q;
+        write_last_q <= !rst && response_q && response_command_end_q;
+        write_row_q <= response_row_q;
+        act_payload_q <= assembled_act;
+        weight_payload_q <= response_parallel_q ? (4*C)'(stripe_data) : scalar_weight;
+    end
+    assign act_we = !rst && write_act_q;
+    assign weight_we = !rst && write_weight_q;
+    assign tile_addr = write_row_q;
+    assign act_data = act_payload_q;
+    assign weight_data = weight_payload_q;
 
     always @(posedge clk) begin
         if (rst) begin
             reading_q <= 1'b0;
-            response_q <= 1'b0;
             load_busy <= 1'b0;
             load_done <= 1'b0;
             load_error <= 1'b0;
         end else begin
             load_done <= 1'b0;
             load_error <= 1'b0;
-            response_q <= reading_q;
 
             if (load_valid && load_ready) begin
                 if (valid_descriptor) begin
@@ -179,13 +220,6 @@ module v2_shared_tile_loader #(
             end
 
             if (reading_q) begin
-                response_weight_q <= weight_q;
-                response_parallel_q <= parallel_read;
-                response_stripe_q <= read_stripe;
-                response_row_q <= row_q;
-                response_part_q <= part_q;
-                response_row_end_q <= last_part;
-                response_command_end_q <= last_command_word;
                 read_addr_q <= read_addr_q + (parallel_read ? WORD_AW'(STRIPES) : WORD_AW'(1));
                 if (last_part) begin
                     part_q <= '0;
@@ -203,7 +237,7 @@ module v2_shared_tile_loader #(
                 end
             end
 
-            if (response_q && response_command_end_q) begin
+            if (write_last_q) begin
                 load_busy <= 1'b0;
                 load_done <= 1'b1;
             end

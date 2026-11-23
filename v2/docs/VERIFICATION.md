@@ -2,14 +2,30 @@
 
 ## 3 MiB 共享缓冲系统
 
+### Vivado 2018.3 的 5 ns 基线
+
+目标配置 P8/C256/K768 的首次整机 OOC 报告对应 RTL `45a5fc9`。131,926 个可布网络全部布通，路由错误为 0。setup WNS −2.029 ns、TNS −15,585.100 ns（21,540 个失败端点），hold WHS −0.544 ns、THS −9,166.063 ns（17,259 个失败端点）。脉宽裕量 +1.732 ns。Vivado 整机使用 1,097.5 个 BRAM tile（74.66%），其中共享缓冲占 1,024 个 RAMB36E1；DSP48E1 共 2,388 个。[原始报告](evidence/vivado_p8_c256_k768_5ns/README.md)。
+
+| 路径 | 布线后测量 | RTL 调整位置 |
+|---|---|---|
+| 共享 BRAM 读出到本地 IA BRAM 写入 | 最差 setup −2.029 ns。数据路径 6.504 ns，其中布线 4.554 ns。前 20 条内部 setup 路径都从共享 BRAM 到本地操作数 RAM。 | 将共享区划分为页和页组，分级寄存读数据和选择信息，在本地写口前同时寄存整行、地址和写使能。 |
+| 主机 `wr_word_addr[2]` 到共享 BRAM 的使能 | 最差 setup −2.028 ns。写保护比较和写使能处在同一条 5.974 ns 路径中，其中布线 5.298 ns。部分写地址位扇出达 1,034。 | 先在握手沿采样写事务，再按页组和页在本地分发。 |
+| `cfg_exp` 到列指数 RAM | 最差输入 hold −0.544 ns；独立报告的最差内部 hold 为 +0.050 ns。 | 配置写地址、写数据和写使能一起打一拍，指数表读地址同步后移，保持首个输出和反压协议。 |
+
+另一组 P2/C16/K64 报告测的是较早的直连核 `77b90e9`。2,726 条网络全部布通，setup WNS +0.990 ns、hold WHS −0.761 ns。[小阵列报告](evidence/vivado_p2_c16_k64_5ns/README.md)。
+
+### 功能回归与资源映射
+
 集成回归从 128 位共享写口输入矩阵，检查仅更新 IA、仅更新 W、乒乓装载与计算重叠、同 bank 互锁、源范围写保护、共享区末字以及非法描述符的原子拒绝。每个输出和稀疏发射数均由独立参考计算核对。
 
 | 运行入口 | 检查规模 | 结果 |
 |---|---|---|
-| `bash v2/scripts/run_buffered.sh small iverilog` | P2/C33，19 行，128 位字尾部留空与非对齐读取 | 5 个输出 tile，330 组 ACC/FP32 通过。仅 W 的对齐搬运从描述符接受到 done 共 20 拍。 |
-| `bash v2/scripts/run_buffered.sh full verilator` | P8/C256/K768，完整 3 MiB 配置，每块遍历全部 768 行 | 5 个输出 tile，10,240 组 ACC/FP32 通过。仅 W 的对齐搬运共 769 拍。 |
+| `bash v2/scripts/run_buffered.sh small iverilog` | P2/C33，19 行；另对 22,944 字的物理条带查分页、页组、末页及并发读写 | 7 个输出 tile、462 组 ACC/FP32 与 83 个独立条带读响应全部通过。仅 W 的对齐搬运从描述符接受到 done 共 25 拍。 |
+| `bash v2/scripts/run_buffered.sh full verilator` | P8/C256/K768，完整 3 MiB 配置，每块遍历全部 768 行；覆盖写入与描述符同拍、在途复位及保留已接受的写入 | 7 个输出 tile，14,336 组 ACC/FP32 通过。仅 W 的对齐搬运共 774 拍，相对基线增加 5 拍，稳态每拍读出一行。 |
 
-P8/C256/K768、183,552 个共享字的完整 `v2_buffered_gemm` 已用 Yosys 0.52 映射到 XC7，启用真实 DSP48E1 实例。结构检查为 0 项错误。共享 SRAM 使用 720 个 RAMB36E1，本地 W 和 IA 分别使用 57 和 16 个。整核合计 793 个 RAMB36E1、0 个 RAMB18E1、2,388 个 DSP48E1。XC7VX690T 的 BRAM36 使用率为 793/1470 = 53.95%。[完整网表层级统计](evidence/buffered_xc7_stat.json)。
+同一基线 `45a5fc9` 的 Yosys 0.52 XC7 映射为 793 个 RAMB36E1、0 个 RAMB18E1 和 2,388 个 DSP48E1。共享 SRAM 占 720 个，Vivado 2018.3 在该版本上为共享区推断了 1,024 个。实际 VC709 利用率采用上面的 Vivado 报告。[基线 Yosys 网表层级统计](evidence/buffered_xc7_stat.json)。
+
+修订后以相同的 Yosys 0.52、XC7 和完整顶层参数综合，结构检查为 0 项错误。得到 89 个 RAMB36E1 和 1,320 个 RAMB18E1，折合 749 个 36 Kib 块；实际物理 tile 数取决于 Vivado 如何配对半块。共享区折合 676 块，本地操作数折合 73 块。相对 Yosys 基线，FDRE 从 39,600 增至 48,919，LUT1–6 合计从 52,242 增至 54,186，DSP48E1 两次均为 2,388 个。修订后的布线裕量待同约束 Vivado 运行确认。[修订后 Yosys 网表层级统计](evidence/buffered_xc7_timing_fix_stat.json)。
 
 从仓库根目录可用下列命令重做资源映射。Vivado 布局布线命令和相应的资源、时序检查见[实现说明](../impl/README.md)。
 
@@ -31,7 +47,7 @@ yosys -p 'read_verilog -sv v2/rtl/*.sv; synth_xilinx -family xc7 -top v2_buffere
 | UVM | P4/C7/K17，Accellera IEEE UVM 2020.3.1、Verilator，开启断言；3 个种子，计算/排出中复位，交错写口、边界值和随机反压 | 共 4,032 个单平面输出逐项符合参考，三个种子均为零 error/fatal；[各 seed 结果](../sim/uvm/README.md) |
 | 静态展开 | 行为顶层用 Verilator 5.032 的 --lint-only -Wall 检查默认和 P8/C256/K768；UVM 1.2 与 P4/C7/K17 完整 DUT 用 slang 展开 | 顶层两组无 lint 告警，UVM 展开无错误 |
 | 带宽模型 | 3 个独立手算测试，检查双 bank 复用、窄链路、P8/C256/K768 写口上限。用实测 JSON 重算 384 B/cycle | 全部通过，单列模型和 RTL 周期 |
-| Vivado / VCS | Vivado 2018.3 OOC 脚本提供约束、路由状态、分阶段报告和完整布线后 setup/hold；另提供 VCS UVM 1.2 入口 | 本地未运行这两个商业工具。5 ns、实际时序与 LUT/FF/DSP/BRAM 使用量以服务器新报告为准 |
+| Vivado / VCS | 首轮 P8 缓冲系统和 P2 直连核分别采用不同 RTL 版本，详细参数见本页的 Vivado 基线；服务器的 VCS 测试对应 `77b90e9` | [VCS 原始记录](evidence/vcs_sim/README.md)。本轮 RTL 的 5 ns 验收以重新布局布线的报告为准。 |
 
 ## 对照仓库 RTL 规范
 

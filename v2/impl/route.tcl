@@ -145,7 +145,10 @@ proc implement {v2 p c k period {top v2_gemm_core}} {
     write_checkpoint -force ${top}_routed.dcp
     lassign [slack_summary [read_text routed_timing.rpt]] wns tns sf whs ths hf wpws pf
     write_text summary.csv "p,c,k_max,period_ns,dsp48e1_synth,full_nets,route_errors,wns_ns,tns_ns,setup_failing,whs_ns,ths_ns,hold_failing,wpws_ns,pulse_failing\n$p,$c,$k,$period,$dsp_count,$full,$errors,$wns,$tns,$sf,$whs,$ths,$hf,$wpws,$pf"
-    if {$sf || $hf || $pf} {error "Routed, timing missed: WNS=$wns WHS=$whs WPWS=$wpws ns (summary.csv)"}
+    if {$sf || $hf || $pf} {
+        write_text stage.txt routed_timing_failed
+        error "Routed, timing missed: WNS=$wns WHS=$whs WPWS=$wpws ns (summary.csv)"
+    }
     write_text stage.txt complete
 }
 

@@ -13,15 +13,21 @@ trap 'rm -rf "$work"' EXIT
 cd "$repo"
 defines=(-DBG_PE_BEHAVIORAL)
 if [[ $profile == full ]]; then defines+=(-DTB_FULL_BUFFER); fi
-tb=v2/sim/quick/tb_v2_buffered_gemm.sv
-if [[ $sim == iverilog ]]; then
-    iverilog -g2012 -s tb_v2_buffered_gemm "${defines[@]}" -o "$work/test.vvp" -f v2/rtl/files.f "$tb"
-    vvp "$work/test.vvp"
-else
-    verilator --binary --timing -Wno-fatal -j 2 --top-module tb_v2_buffered_gemm \
-        --Mdir "$work/obj" "${defines[@]}" -f v2/rtl/files.f "$tb" >"$work/build.log" 2>&1 || {
-        cat "$work/build.log" >&2
-        exit 1
-    }
-    "$work/obj/Vtb_v2_buffered_gemm"
-fi
+run_tb() {
+    local source=$1
+    local top
+    top=$(basename "$source" .sv)
+    if [[ $sim == iverilog ]]; then
+        iverilog -g2012 -s "$top" "${defines[@]}" -o "$work/test.vvp" -f v2/rtl/files.f "$source"
+        vvp "$work/test.vvp"
+    else
+        verilator --binary --timing -Wno-fatal -j 2 --top-module "$top" \
+            --Mdir "$work/$top" "${defines[@]}" -f v2/rtl/files.f "$source" >"$work/build.log" 2>&1 || {
+            cat "$work/build.log" >&2
+            exit 1
+        }
+        "$work/$top/V$top"
+    fi
+}
+if [[ $profile == small ]]; then run_tb v2/sim/unit/tb_v2_shared_stripe_ram.sv; fi
+run_tb v2/sim/quick/tb_v2_buffered_gemm.sv

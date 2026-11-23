@@ -75,20 +75,30 @@ module v2_result_drain #(
         end
     end
 
+    // Capture the external write before it drives the scale RAM. Delay the
+    // read address by the same edge using tag0_q, keeping PE data and scale
+    // aligned even when the final column write coincides with drain start.
+    reg cfg_we_q;
+    reg [COL_W-1:0] cfg_col_q;
+    reg signed [6:0] cfg_exp_q;
+    always @(posedge clk) begin
+        cfg_we_q <= cfg_we && !rst;
+        cfg_col_q <= cfg_col;
+        cfg_exp_q <= cfg_exp;
+    end
+
     reg signed [6:0] scales [0:C-1];
-    reg signed [6:0] exp0_q;
     reg signed [6:0] exp1_q;
     reg [TAG_W-1:0] tag0_q;
     reg [TAG_W-1:0] tag1_q;
     reg [1:0] read_valid_q;
     always @(posedge clk) begin
-        if (cfg_we)
-            scales[cfg_col] <= cfg_exp;
-        if (launch) begin
-            exp0_q <= scales[read_col];
+        if (cfg_we_q)
+            scales[cfg_col_q] <= cfg_exp_q;
+        if (launch)
             tag0_q <= {last_address, read_row, read_col};
-        end
-        exp1_q <= exp0_q;
+        if (read_valid_q[0])
+            exp1_q <= scales[tag0_q[COL_W-1:0]];
         tag1_q <= tag0_q;
         if (rst)
             read_valid_q <= 2'b0;

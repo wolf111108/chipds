@@ -8,6 +8,8 @@
 
 [修改方案](docs/PLAN.md) · [快速仿真](sim/quick/README.md) · [UVM](sim/uvm/README.md) · [布局布线](impl/README.md) · [带宽模型](model/bandwidth.md)
 
+Vivado 2018.3 的 P8/C256/K768 基线（`45a5fc9`）已全部布通，使用 1,097.5 个 BRAM tile；5 ns 下 setup WNS 为 −2.029 ns，hold WHS 为 −0.544 ns。修订后的流水线和板上实现状态见[验证记录](docs/VERIFICATION.md)。
+
 ## 计算核直连写口的 RTL 周期
 
 P8/C256、两个 K=768 的 tile，输入为同一组合成 A8/W4，所选平面 g=0 在每块恰好保留 384 个 K。以下是单平面运行的 Verilator 行为仿真，输出端一直可接收。

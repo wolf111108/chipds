@@ -26,4 +26,4 @@ bash v2/scripts/run_route.sh --buffered build/v2_route_3mib
 
 共享存储的综合与布线阶段均检查推断出的 BRAM。若整核全部 BRAM 的原始 bit 数尚低于共享存储容量，流程报错。若工具重建层级后只有部分实例名能归属到 `u_shared_loader`，脚本保留整核计数并提示查看层级报告。CSV 的等效块数按 `RAMB36E1 + RAMB18E1/2` 计算，实际占用的物理 tile 还可对照 `routed_util.rpt`。
 
-脚本在布线失败时保留已完成阶段的报告并返回非零；完整布线后，即便时序违例也先保存报告、CSV 和 DCP。仅当所有网络布通且 setup、hold、pulse-width 违例端点均为零时写入 `stage.txt=complete`。判断 200 MHz 是否达标时应查看完整布线结果。区分内部与边界违例时可对照单独的 `internal/input/output` 报告。
+脚本在布线失败时保留已完成阶段的报告并返回非零。所有网络布通后，脚本先保存报告、CSV 和 DCP。若时序违例，`stage.txt` 记为 `routed_timing_failed` 并返回非零；setup、hold、pulse-width 均达标时记为 `complete`。分组的 `internal/input/output` 报告分别给出寄存器之间、输入边界及输出边界的最差路径。

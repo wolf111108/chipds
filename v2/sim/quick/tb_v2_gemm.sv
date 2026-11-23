@@ -197,7 +197,8 @@ module tb_v2_gemm;
         for (j = 0; j < C; j = j+1) begin
             cfg_we = 1;
             cfg_col = CW'(j);
-            cfg_exp = scales[j];
+            // The first column is corrected at the drain boundary below.
+            cfg_exp = (j == 0) ? (scales[j] ^ 7'd1) : scales[j];
             @(negedge clk);
         end
         cfg_we = 0;
@@ -216,10 +217,18 @@ module tb_v2_gemm;
             if (t < TILES-1)
                 load_tile(t+1);
         end
+        cfg_col = '0;
+        cfg_exp = scales[0];
+        cfg_we = !skip_enable;
         while (!cmd_ready) @(negedge clk);
+        // Dense: final write was one edge before drain. Sparse: write and
+        // drain on the same edge. In both cases the first output uses it.
+        cfg_we = skip_enable;
         drain = 1;
         @(negedge clk);
         drain = 0;
+        cfg_we = 0;
+        cfg_exp = ~cfg_exp;
         while (drain_ends == 0) @(negedge clk);
         repeat (4) @(negedge clk);
         if (accepted != TILES || completed != TILES || drain_starts != 1 ||
