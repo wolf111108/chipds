@@ -19,7 +19,8 @@ module bg_pe_tile #(
     parameter [63:0] ACT_OFFSETS = 64'h0c00,
     parameter [63:0] W_OFFSETS = 64'h0600,
     parameter integer GATE_ZERO = 0,
-    parameter integer RESET_DATA = 1
+    parameter integer RESET_DATA = 1,
+    parameter integer SIGN_PIPE_FF = 0
 ) (
     input wire clk, // Rising-edge core clock.
     input wire rst, // Synchronous active-high; aborts pipeline even ce=0.
@@ -36,8 +37,8 @@ module bg_pe_tile #(
     localparam integer PW = WB + 3;
     reg [3*R-1:0] d_q;
     reg [WB*C-1:0] mag_q;
-    reg [R-1:0] sign_q, sign_m, sign_p;
-    reg [C-1:0] neg_q, neg_m, neg_p;
+    wire [R-1:0] sign_p;
+    wire [C-1:0] neg_p;
     // W4 consumes products only under out_valid. Standalone tiles retain
     // the default zero payload on reset for existing callers.
     wire data_rst = (RESET_DATA != 0) && rst;
@@ -45,9 +46,27 @@ module bg_pe_tile #(
     reg active_m, active_p;
     wire [WB*C-1:0] mag_in;
     wire [C-1:0] neg_in;
+    wire [R+C-1:0] input_signs = {token_sign, neg_in};
     wire active_q = (|d_q) && (|mag_q);
     genvar col;
     generate
+        // Delay the row and column signs to match the E3 magnitude. Only
+        // the W4 NPU requests FFs; other tiles retain automatic SRL inference.
+        if (SIGN_PIPE_FF != 0) begin : g_ff_signs
+            (* shreg_extract = "no" *) reg [R+C-1:0] e1, e2, e3;
+            always @(posedge clk) begin
+                if (data_rst) {e3, e2, e1} <= '0;
+                else if (ce)  {e3, e2, e1} <= {e2, e1, input_signs};
+            end
+            assign {sign_p, neg_p} = e3;
+        end else begin : g_auto_signs
+            reg [R+C-1:0] e1, e2, e3;
+            always @(posedge clk) begin
+                if (data_rst) {e3, e2, e1} <= '0;
+                else if (ce)  {e3, e2, e1} <= {e2, e1, input_signs};
+            end
+            assign {sign_p, neg_p} = e3;
+        end
         for (col = 0; col < C; col = col + 1) begin : g_normalize
             wire [WB-1:0] raw = w[col*WB +: WB];
             assign neg_in[col] = w_signed[col] && raw[WB-1];
@@ -67,23 +86,11 @@ module bg_pe_tile #(
         if (data_rst) begin
             d_q <= '0;
             mag_q <= '0;
-            sign_q <= '0;
-            sign_m <= '0;
-            sign_p <= '0;
-            neg_q <= '0;
-            neg_m <= '0;
-            neg_p <= '0;
             active_m <= 1'b0;
             active_p <= 1'b0;
         end else if (ce) begin
             d_q <= d;
             mag_q <= mag_in;
-            sign_q <= token_sign;
-            sign_m <= sign_q;
-            sign_p <= sign_m;
-            neg_q <= neg_in;
-            neg_m <= neg_q;
-            neg_p <= neg_m;
             active_m <= active_q;
             active_p <= active_m;
         end

@@ -81,7 +81,7 @@ module dsp_mac_array_w4 #(
                 bg_pe_tile #(
                     .WB(4), .R(2), .C(NC), .SOFT(NC==1), .ACT_ON_A(NC!=2),
                     .ACT_OFFSETS(NC==2 ? 64'h0c00 : 64'h1200),
-                    .W_OFFSETS(64'h0c0600), .RESET_DATA(0)
+                    .W_OFFSETS(64'h0c0600), .RESET_DATA(0), .SIGN_PIPE_FF(1)
                 ) u_tile (
                     .clk(clk), .rst(clear), .ce(1'b1), .in_valid(fire),
                     .d(d[3*r +: 6]), .token_sign(sign_bits[r +: 2]),
