@@ -86,7 +86,7 @@ module tb_v2_row_stream;
 
     // Monitor one clock domain. Handle completion before acceptance: a
     // drain_done/compute or a compute_done/next command can share an edge.
-    integer g, lane, base;
+    integer g, lane, slot, channel;
     always @(posedge clk) begin
         cycle = cycle+1;
         if (!rst) begin
@@ -170,16 +170,19 @@ module tb_v2_row_stream;
                 pe_stalls = pe_stalls+1;
 
             if (out_valid) begin // out_ready is tied high throughout this workload.
-                base = (beats/P)*L;
-                if (drain_start == 0 || beats >= BEATS || out_col !== CW'(base) ||
+                slot = beats/P;
+                if (drain_start == 0 || beats >= BEATS || out_col !== CW'(slot) ||
                     out_row !== RW'(P-1-beats%P) || out_last !== (beats==BEATS-1))
                     $fatal(1, "invalid drain token tile %0d beat %0d", active_tile, beats);
                 for (lane=0; lane<L; lane=lane+1) begin
-                    if (out_lane_mask[lane] !== (base+lane<C))
+                    channel = lane*GROUPS + slot;
+                    if (out_lane_mask[lane] !== (channel < C))
                         $fatal(1, "bad lane mask tile %0d beat %0d lane %0d", active_tile, beats, lane);
                     if (out_lane_mask[lane])
                         $fdisplay(result_fd, "%0d %0d %0d %08h %08h", active_tile, out_row,
-                                  base+lane, out_acc_vec[32*lane+:32], out_fp32_vec[32*lane+:32]);
+                                  channel, out_acc_vec[32*lane+:32], out_fp32_vec[32*lane+:32]);
+                    else if ({out_acc_vec[32*lane+:32], out_fp32_vec[32*lane+:32]} !== 64'b0)
+                        $fatal(1, "nonzero padding tile %0d beat %0d lane %0d", active_tile, beats, lane);
                 end
                 beats = beats+1;
                 last_out = cycle;

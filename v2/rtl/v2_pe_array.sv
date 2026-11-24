@@ -28,7 +28,7 @@ module v2_pe_array #(
     input  wire [1:0]               issue_weight_code, // Vector mode: product weight is 4^code.
     input  wire                     shift_reserve, // Schedule a shift for the following edge.
     input  wire [DRAIN_GROUP_W-1:0] reserve_group, // Group whose next bottom row has a FIFO slot.
-    input  wire [DRAIN_GROUP_W-1:0] drain_group,  // Group of contiguous bottom-row columns.
+    input  wire [DRAIN_GROUP_W-1:0] drain_group,  // Channel offset within each lane's block.
     output wire [32*DRAIN_LANES-1:0] drain_sums,   // Combinational; lane 0 is the low word.
     output wire                     pipe_busy,    // Current input or an uncommitted beat.
     output wire                     retire,       // Sample on E6, when sums update.
@@ -57,7 +57,7 @@ module v2_pe_array #(
                 // identical group decodes from merging across physical columns.
                 (* keep = "true", DONT_TOUCH = "yes" *) v2_drain_enable_ff u_shift (
                     .clk(clk),
-                    .enable_d(shift_reserve && reserve_group == DRAIN_GROUP_W'(col / DRAIN_LANES)),
+                    .enable_d(shift_reserve && reserve_group == DRAIN_GROUP_W'(col % DRAIN_GROUPS)),
                     .enable_q(column_shift[col])
                 );
             end
@@ -101,12 +101,11 @@ module v2_pe_array #(
             end
         end
         if (DRAIN_LANES > 1) begin : g_vector_read
-            // For C=256 and 32 lanes, each lane selects one of eight bottom-row words.
-            // A short final group presents zero on its unused lanes.
+            // For C=256 and 32 lanes, each lane selects one of eight adjacent columns.
             for (drain_lane = 0; drain_lane < DRAIN_LANES; drain_lane = drain_lane + 1) begin : g_lane
                 wire [31:0] candidates [0:DRAIN_GROUPS-1];
                 for (group_index = 0; group_index < DRAIN_GROUPS; group_index = group_index + 1) begin : g_group
-                    localparam integer COL = group_index*DRAIN_LANES + drain_lane;
+                    localparam integer COL = drain_lane*DRAIN_GROUPS + group_index;
                     if (COL < C) begin : g_word
                         assign candidates[group_index] = lane_sum[P-1][COL];
                     end else begin : g_pad

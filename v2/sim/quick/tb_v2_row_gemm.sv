@@ -62,7 +62,8 @@ module tb_v2_row_gemm;
     wire [GW+RW+32*L-1:0] pe_payload = {dut.drain_group, issue_row, dut.drain_sums};
     reg [GW+RW+32*L-1:0] held_pe;
     reg pe_stalled_q = 0;
-    integer r, base, lane, idx;
+    integer r, slot, lane, channel, idx;
+    reg [P*C-1:0] observed = '0;
 
     // Compare every physical ACC against the state after all preceding shifts.
     // This catches an unselected column moving, including inside a 3-wide PE pack.
@@ -71,7 +72,7 @@ module tb_v2_row_gemm;
         reg [31:0] expected;
         begin
             for (c = 0; c < C; c = c+1) begin
-                group_id = c/L;
+                group_id = c%GROUPS;
                 if (group_id < shift_count/P) shifted = P;
                 else if (group_id == shift_count/P) shifted = shift_count%P;
                 else shifted = 0;
@@ -126,15 +127,17 @@ module tb_v2_row_gemm;
             end
             if (dut.row_shift) begin
                 r = P - 1 - shifts%P;
-                base = (shifts/P)*L;
+                slot = shifts/P;
                 if (!stall && cycle != ((shifts == 0) ? start_drain+1 : last_in+1))
                     $fatal(1, "PE input bubble at vector %0d with continuously ready output", shifts);
                 if (start_drain == 0 || shifts >= BEATS || dut.drain_group !== GW'(shifts/P) ||
                     issue_row !== RW'(r))
                     $fatal(1, "unexpected PE input at beat %0d", shifts);
-                for (lane = 0; lane < L && base+lane < C; lane = lane+1)
-                    if (dut.drain_sums[lane*32+:32] !== expected_acc[r*C+base+lane])
-                        $fatal(1, "wrong bottom-row input [%0d,%0d] at beat %0d", r, base+lane, shifts);
+                for (lane = 0; lane < L; lane = lane+1) begin
+                    channel = lane*GROUPS + slot;
+                    if (channel < C && dut.drain_sums[lane*32+:32] !== expected_acc[r*C+channel])
+                        $fatal(1, "wrong bottom-row input [%0d,%0d] at beat %0d", r, channel, shifts);
+                end
                 if (shifts == 0) first_in = cycle;
                 last_in = cycle;
                 shifts = shifts + 1;
@@ -150,25 +153,28 @@ module tb_v2_row_gemm;
             end
             if (out_valid && out_ready) begin
                 r = P - 1 - beat%P;
-                base = (beat/P)*L;
+                slot = beat/P;
                 if (!stall && beat != 0 && cycle != last_out+1)
                     $fatal(1, "output bubble after vector %0d while continuously ready", beat);
-                if (start_drain == 0 || beat >= BEATS || out_col !== CW'(base) ||
+                if (start_drain == 0 || beat >= BEATS || out_col !== CW'(slot) ||
                     out_row !== RW'(r) || out_last !== (beat == BEATS-1))
-                    $fatal(1, "unexpected beat %0d: row=%0d base=%0d last=%b", beat, out_row, out_col, out_last);
+                    $fatal(1, "unexpected beat %0d: row=%0d slot=%0d last=%b", beat, out_row, out_col, out_last);
                 for (lane = 0; lane < L; lane = lane+1) begin
-                    if (out_keep[lane] !== (base+lane < C))
+                    channel = lane*GROUPS + slot;
+                    if (out_keep[lane] !== (channel < C))
                         $fatal(1, "wrong lane mask at beat %0d lane %0d", beat, lane);
-                    if (base+lane < C) begin
-                        idx = r*C + base + lane;
+                    if (channel < C) begin
+                        idx = r*C + channel;
+                        if (observed[idx]) $fatal(1, "duplicate output [%0d,%0d]", r, channel);
+                        observed[idx] = 1;
                         if ((^expected_acc[idx] === 1'bx) || (^expected_fp[idx] === 1'bx) ||
                             out_acc[32*lane+:32] !== expected_acc[idx] ||
                             out_fp32[32*lane+:32] !== expected_fp[idx])
                             $fatal(1, "[%0d,%0d] ACC=%h expected=%h FP=%h expected=%h",
-                                   r, base+lane, out_acc[32*lane+:32], expected_acc[idx],
+                                   r, channel, out_acc[32*lane+:32], expected_acc[idx],
                                    out_fp32[32*lane+:32], expected_fp[idx]);
                         if (capture_fd != 0)
-                            $fdisplay(capture_fd, "%0d %0d %08h %08h", out_row, out_col+lane,
+                            $fdisplay(capture_fd, "%0d %0d %08h %08h", out_row, channel,
                                       out_acc[32*lane+:32], out_fp32[32*lane+:32]);
                     end else if ({out_acc[32*lane+:32], out_fp32[32*lane+:32]} !== 64'b0)
                         $fatal(1, "nonzero padding at beat %0d lane %0d", beat, lane);
@@ -179,7 +185,8 @@ module tb_v2_row_gemm;
                 last_out = cycle;
             end
             if (drain_done) begin
-                if (done_drain != 0 || beat != BEATS || shifts != BEATS || scale_loads != GROUPS || last_out != cycle-1)
+                if (done_drain != 0 || beat != BEATS || shifts != BEATS || !(&observed) ||
+                    scale_loads != GROUPS || last_out != cycle-1)
                     $fatal(1, "drain_done mismatch: beats=%0d shifts=%0d", beat, shifts);
                 done_drain = cycle;
             end
@@ -258,13 +265,19 @@ module tb_v2_row_gemm;
         end
     endtask
 
+    // Alternate the collision between the highest active lane and lane zero.
+    function automatic integer probe_channel(input integer s);
+        probe_channel = (s%2 == 0) ? ((C-1-s)/GROUPS)*GROUPS + s : s;
+    endfunction
+
     task automatic collide_scale_writes;
-        integer col;
+        integer s, col;
         begin
-            for (col = 0; col < C; col = col+L) begin
+            for (s = 0; s < GROUPS; s = s+1) begin
+                col = probe_channel(s);
                 // Only the first accepted token samples the scale. Set its
                 // golden value on that exact edge, then overwrite the table.
-                while (!(dut.row_shift && shifts == P*(col/L))) @(negedge clk);
+                while (!(dut.row_shift && shifts == P*s)) @(negedge clk);
                 cfg_we = 1;
                 cfg_col = CW'(col);
                 cfg_exp = scales[col];
@@ -315,7 +328,7 @@ module tb_v2_row_gemm;
         for (i = 0; i < C; i = i+1) begin
             cfg_we = 1;
             cfg_col = CW'(i);
-            cfg_exp = ($test$plusargs("scale_probe") && i%L == 0) ? ~scales[i] : scales[i];
+            cfg_exp = ($test$plusargs("scale_probe") && i == probe_channel(i%GROUPS)) ? ~scales[i] : scales[i];
             @(negedge clk);
         end
         cfg_we = 0;

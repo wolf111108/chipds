@@ -20,4 +20,13 @@ bash v2/scripts/run_quick.sh --p 2 --c 1 --k 1 --pattern zero --out build/v2-emp
 
 同一套整核检查也支持厂商 DSP48E1 模型。Icarus 或 VCS 运行时指定 `--unisim-src "$XILINX_VIVADO/data/verilog/src"`，脚本将在测试台的同步复位区间内释放器件 GSR；VCS 下 `glbl` 作为第二顶层。全尺寸性能采样建议使用 `--sim verilator` 和默认行为模型。
 
+## 通道优先的向量排出
+
+```bash
+python3 v2/sim/quick/row_profile.py --p 8 --c 256 --lanes 32 --k 17 --tiles 2 --last-k 3 --out build/v2-row32
+python3 v2/sim/quick/row_profile.py --p 4 --c 10 --lanes 4 --k 17 --out build/v2-row-tail
+```
+
+第一组检查每路连续 8 个通道的 ACC32、逐通道反量化 FP32、输出顺序和反压。第二组覆盖末路仅有一个有效通道的情形。4 路的首组通道为 0、3、6、9，后三个 token 依次从同样四列读出。下一组选择 1、4、7，lane 3 的掩码清零。该测试的 `metrics.json` 记录向量传输次数和排出周期。
+
 更细的前端数据检查见 `v2/sim/unit/run_frontend.sh`，DSP48E1 厂商模型对照见 `v2/sim/unit/run_pe.py --help`。

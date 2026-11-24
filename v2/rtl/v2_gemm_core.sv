@@ -51,7 +51,7 @@ module v2_gemm_core #(
     output wire                    out_valid,   // Output holds until accepted.
     input  wire                    out_ready,   // High to accept a valid beat.
     output wire [ROW_W-1:0]        out_row,     // Original logical token coordinate.
-    output wire [COL_W-1:0]        out_col,     // Base output column of this beat.
+    output wire [COL_W-1:0]        out_col,     // Lane 0 column; vector lane j adds j*ceil(C/OUT_LANES).
     output wire signed [31:0]      out_acc,     // Signed pre-scale ACC for lane zero.
     output wire [31:0]             out_fp32,    // Dequantized IEEE 754 bits.
     output wire                    out_last,    // Final beat of the tile.

@@ -154,14 +154,14 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(summary["sram_loads_per_mode"], 2)
         self.assertEqual(summary["drains_per_mode"], 2)
         out = self.root / "full"
-        # The last tile has one live token. Both groups start at the padded bottom
-        # token, and the final group has only one valid channel. Check the raw handshakes.
+        # Lane 0 drains channels 0 and 1; lane 1 owns only channel 2.
+        # Each slot starts with the padded bottom token of the last tile.
         with (out / "sim/rtl_outputs.mem").open() as f:
             captured = [line.split() for line in f]
         coords_acc = [(int(r), int(c), int.from_bytes(bytes.fromhex(acc), "big", signed=True))
                       for r, c, acc, fp in captured]
-        self.assertEqual(coords_acc, [(1, 0, 0), (1, 1, 0), (0, 0, -1), (0, 1, -4),
-                                      (1, 2, 0), (0, 2, -2)])
+        self.assertEqual(coords_acc, [(1, 0, 0), (1, 2, 0), (0, 0, -1), (0, 2, -2),
+                                      (1, 1, 0), (0, 1, -4)])
         with (out / "rtl_cycles.csv").open() as f, (out / "rtl_plane_cycles.csv").open() as pf:
             tiles, planes = list(csv.DictReader(f)), list(csv.DictReader(pf))
         self.assertEqual(len(tiles), 4)
@@ -301,13 +301,19 @@ class ReplayTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("iverilog") and shutil.which("vvp"), "requires Icarus and vvp")
     def test_single_tile_counts_both_cold_load_and_final_drain(self):
-        args = ("--sim", "iverilog", "--architecture", "row32", "--p", "4", "--c", "4",
-                "--lanes", "2")
+        args = ("--sim", "iverilog", "--architecture", "row32", "--p", "4", "--c", "10",
+                "--lanes", "4")
         # smoke deduplicates the first/last tile when the workload fits in one tile.
         stream = self.result("smoke", *args, "--schedule", "streaming", output="stream")
         serial = self.result("smoke", *args, "--schedule", "serialized", output="serial")
         self.assertEqual(stream["output_tiles"], 1)
+        # Lane 3 owns only channel 9. Its slot 1 and 2 mask bits must both be clear.
+        self.assertEqual(stream["channels_per_lane"], 3)
+        slots = [(0, 3, 6, 9), (1, 4, 7), (2, 5, 8)]
+        coords = [(0, row, channel) for beat in slots for row in (3, 2, 1, 0) for channel in beat]
         for mode in ("dense", "skip"):
+            with (self.root / "stream/sim" / mode / "rtl_outputs.mem").open() as capture:
+                self.assertEqual([tuple(map(int, line.split()[:3])) for line in capture], coords)
             measured = stream["totals"][mode]
             self.assertEqual(measured["end_to_end_cycles"], serial["totals"][mode]["end_to_end_cycles"])
             self.assertEqual(measured["load_compute_overlap_cycles"], 0)

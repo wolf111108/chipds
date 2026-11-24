@@ -36,8 +36,6 @@ module v2_row_drain #(
 );
     localparam integer GROUPS = (C+LANES-1)/LANES;
     localparam [GROUP_W-1:0] LAST_GROUP = GROUP_W'(GROUPS-1);
-    localparam integer LAST_LANES = C - (GROUPS-1)*LANES;
-    localparam [LANES-1:0] TAIL_MASK = {LANES{1'b1}} >> (LANES-LAST_LANES);
 
     // One mux register, four converter stages and one FIFO enqueue stage.
     // Eight reservations sustain one vector per clock across group boundaries.
@@ -69,8 +67,7 @@ module v2_row_drain #(
     wire pop = out_valid && out_ready;
     wire last_group_out = (emit_group_q == LAST_GROUP);
     assign out_last = out_valid && last_group_out && (out_row == 0);
-    assign out_col = COL_W'(emit_group_q * LANES);
-    assign out_mask = last_group_out ? TAIL_MASK : {LANES{1'b1}};
+    assign out_col = COL_W'(emit_group_q);
 
     // The reservation cursor wraps to group 0/bottom at the final dispatch.
     // The output cursor advances only when the consumer accepts a result.
@@ -123,14 +120,24 @@ module v2_row_drain #(
         end
     end
 
-    wire [GROUP_W-1:0] cfg_group = GROUP_W'(cfg_col / LANES);
+    // Lane j owns the contiguous block starting at column j*GROUPS.
+    wire [GROUP_W-1:0] cfg_group = GROUP_W'(cfg_col % GROUPS);
     localparam integer LANE_W = (LANES > 1) ? $clog2(LANES) : 1;
-    wire [LANE_W-1:0] cfg_lane = LANE_W'(cfg_col % LANES);
+    wire [LANE_W-1:0] cfg_lane = LANE_W'(cfg_col / GROUPS);
     wire [LANES-1:0] converted_valid;
     wire push = converted_valid[0]; // Every lane shares read_valid_q and rst.
 
     genvar lane;
     generate for (lane = 0; lane < LANES; lane = lane + 1) begin : g_lane
+        localparam integer CHANNELS_LEFT = C - lane*GROUPS;
+        if (CHANNELS_LEFT >= GROUPS) begin : g_full_lane
+            assign out_mask[lane] = 1'b1;
+        end else if (CHANNELS_LEFT > 0) begin : g_partial_lane
+            assign out_mask[lane] = emit_group_q < GROUP_W'(CHANNELS_LEFT);
+        end else begin : g_unused_lane
+            assign out_mask[lane] = 1'b0;
+        end
+
         reg signed [6:0] scales [0:GROUPS-1];
         wire write_lane = !rst && cfg_we && (cfg_col < C) && (cfg_lane == LANE_W'(lane));
         reg signed [6:0] exp_q;

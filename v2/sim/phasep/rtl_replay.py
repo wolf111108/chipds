@@ -21,9 +21,11 @@ def read_channel_output(stream, expected, lanes, tile_id=None):
     p, c = expected.shape
     words = np.empty((p, c, 2), dtype=np.uint32)
     prefix = () if tile_id is None else (tile_id,)
-    for base in range(0, c, lanes):
+    channels_per_lane = (c + lanes - 1) // lanes
+    for slot in range(channels_per_lane):
         for token in reversed(range(p)):
-            for channel in range(base, min(c, base+lanes)):
+            # In lane order, each beat carries the same slot from successive lane blocks.
+            for channel in range(slot, c, channels_per_lane):
                 coord = prefix + (token, channel)
                 record = stream.readline().split()
                 if len(record) != len(coord)+2 or tuple(map(int, record[:-2])) != coord:

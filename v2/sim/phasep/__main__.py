@@ -229,7 +229,9 @@ def simulate(trace, args, steps, coords, out):
     if row32:
         metadata.update(sram_loads_per_mode=tiles, drains_per_mode=tiles,
                         dequant_exponent=0, output_positions_per_mode=tiles*args.p*args.c,
-                        drain_order="ascending channel group, descending token within each group",
+                        channels_per_lane=(args.c + args.lanes - 1) // args.lanes,
+                        drain_order="ascending slot, descending token within each slot; "
+                                    "channel = lane * channels_per_lane + slot, valid when channel < C",
                         pe_shift_event="pe_valid && dequant_ready shifts only the selected channel group",
                         output_beat_event="out_valid && out_ready",
                         scale_reuse="latch per-channel exponents on the first accepted token of each group "

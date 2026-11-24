@@ -37,7 +37,7 @@ bash v2/scripts/run_route.sh --buffered-registered --row32 build/v2_registered_r
 
 该模式的 `routed_{setup,hold}_{internal,input,output,through}.rpt` 分别覆盖核内、发射寄存器到核内、核内到采样寄存器，以及经核心组合逻辑直达采样寄存器的路径。缺少任一组路径会报错。全局 `routed_timing.rpt` 和 `summary.csv` 同时计入验证顶层自身的反馈路径。与 OOC 对照时分别记录两次运行的结果。
 
-加上 `--row32` 选择 `ROW_DRAIN_LANES=32`。默认 P8/C256/K768，使用同一块 VC709 的 5 ns 时钟约束和 3 MiB 操作数缓冲。一个列组覆盖 32 个相邻通道。32 路接口先排出该列组第 7 至第 0 行，再切换到下一列组。每个有效拍带 32 个 ACC32、32 个 FP32、列掩码和坐标，所有数据在片内寄存。使用 `--buffered --row32` 可对同一缓冲核运行 OOC。`synth_hierarchy.rpt` 与 `routed_hierarchy.rpt` 分别保留综合、布线后的分层资源。比较两种模式时取寄存顶层的 `u_dut` 子树，整片指标还包括宽接口的采样触发器与反馈逻辑。
+加上 `--row32` 选择 `ROW_DRAIN_LANES=32`。默认 P8/C256/K768，使用同一块 VC709 的 5 ns 时钟约束和 3 MiB 操作数缓冲。每个反量化器从相邻 8 列的底行 ACC 中选取一个通道，例如 lane 16 连接列 128 至 135。32 路并行排出各自通道的第 7 至第 0 行，再各自切换到下一列。同一拍各路的逻辑列号相隔 8。每个有效拍带 32 个 ACC32、32 个 FP32、列掩码和坐标，所有数据在片内寄存。使用 `--buffered --row32` 可对同一缓冲核运行 OOC。`synth_hierarchy.rpt` 与 `routed_hierarchy.rpt` 分别保留综合、布线后的分层资源。比较两种模式时取寄存顶层的 `u_dut` 子树，整片指标还包括宽接口的采样触发器与反馈逻辑。
 
 ## row32 同列 ACC 相邻布局对照
 
