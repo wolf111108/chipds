@@ -6,7 +6,7 @@ P8/C256/L32 下，每个反量化 lane 负责连续 8 个通道。按握手顺�
 
 Icarus 整核回归检查了全部 2,048 个位置的 ACC32 和逐通道反量化 FP32，覆盖持续就绪、反压与同拍更新 scale。持续就绪时，每块 64 次输出握手，从接受 drain 到采样 `drain_done` 共 71 拍。P4/C10/L4 和 P4/C3/L7 另行覆盖尾 lane 与整路无效的掩码，P4/C13/L5 通过 Xilinx DSP48E1 UNISIM 模型回归。Phase P 的串行和双缓冲流式回放均按新列坐标逐项核对。
 
-按上一版固定的底行 ACC 站点重新分组，lane 16 的候选输入从 8 个时钟区收至 X1Y1、X1Y2。32 路中有 16 路的输入各在一个区，其余 16 路各跨两个区。该统计描述已有 DSP 站点的分布。实际布线把 WNS 由旧映射 `874716a` 的 −1.288 ns 改善到连续映射的 −0.597 ns，失败端点由 5,579 降到 247，内部 setup 的违例全部集中在唯一横跨站点分带的 lane 12（见下文"row32 lane 连续通道映射后的布线时序"）。[底行 ACC 站点来源](evidence/vivado_p8_c256_k768_5ns_row32_lane_1722bbf/acc_placement_plan.csv)
+按上一版固定的底行 ACC 站点重新分组，lane 16 的候选输入从 8 个时钟区收至 X1Y1、X1Y2。32 路中有 16 路的输入各在一个区，其余 16 路各跨两个区。该统计描述已有 DSP 站点的分布。实际布线把 WNS 由旧映射 `874716a` 的 −1.288 ns 改善到连续映射的 −0.597 ns，失败端点由 5,579 降到 247，内部 setup 的违例全部集中在唯一横跨站点分带的 lane 12。后续 `908528d` 调整逻辑列到 DSP 栈的分配顺序后，lane 12 的底行跨度降到 10，row32 的 5 ns 约束首次通过（见下文“row32 serpentine 站点顺序后的 5 ns 布线：通过”）。[底行 ACC 站点来源](evidence/vivado_p8_c256_k768_5ns_row32_serpentine_908528d/acc_placement_plan.csv)
 
 ## 32 路通道优先排出
 
@@ -45,7 +45,7 @@ Congested clusters found at Level 6  (Direction: North, South)
 
 `placed_congestion.rpt` 中两个 6 级窗口都横跨约 60 个以上 CLB 行或列，主体是 `u_dut/u_core/u_v2_pe_array`；North 窗口的 RAMB 占 90%、DSP 占 100%，几乎没有可用布线资源。布局后的估算时序已显示问题：`opt_timing.rpt` 的 setup WNS 为 +0.733 ns，布局后降到 −1.262 ns（10,730 个失败端点），phys_opt 后仍为 −1.218 ns。资源为 42,211 个 LUT、65,032 个触发器、749 个 BRAM tile、2,388 个 DSP48E1，其中触发器比 scalar 片内寄存器版本（`fb080fe`）多 42%。[失败原始报告](evidence/vivado_p8_c256_k768_5ns_row32_ed08666/README.md)
 
-因此 **row32 的功能与周期证据有效，200 MHz 物理验收尚未取得**；scalar 排出通路仍是目前唯一完成 5 ns 布线的配置（见下节）。
+因此 **row32 的功能与周期证据有效，但该版本未通过 200 MHz 物理验收**；此时 scalar 排出通路仍是唯一完成 5 ns 布线的配置（见下节）。本节保留为零布通的原始记录，row32 在后续版本逐步收敛，最终由 `908528d` 取得 5 ns。
 
 ### row32 ACC 列布局后的 5 ns 布线：布通但 setup 未收敛
 
@@ -69,7 +69,8 @@ u_core/g_row_drain.u_row_drain/issuing_q_reg/C
 | `ed08666` row32 | 165,424 | 0 条 | 未产生 | 未产生 | 未产生 | 未产生 |
 | `33a986b` row32 + ACC 列布局 | 165,306 | 全通 | −2.567 | 27,474 | 0.000 | 0 |
 | `874716a` + 移位控制寄存器 | 166,402 | 全通 | −1.288 | 5,579 | 0.000 | 0 |
-| `1722bbf` + lane 连续映射 | 166,304 | 全通 | **−0.597** | **247** | 0.000 | 0 |
+| `1722bbf` + lane 连续映射 | 166,304 | 全通 | −0.597 | 247 | 0.000 | 0 |
+| `908528d` + serpentine | 166,297 | 全通 | **+0.005** | **0** | 0.000 | 0 |
 
 ### row32 排空控制分发回归
 
@@ -111,7 +112,50 @@ u_v2_pe_array/…/u_acc_dsp/CLK（DSP48_X9Y8）
 
 功能与周期同样未变：同一 50% 派生输入的 streaming 回放给出与 `874716a` 逐字段相同的三指标，`totals` 的 24 个字段全部一致。[回放原始结果](evidence/phasep_row32_bg50_1722bbf/README.md)
 
-**row32 的 200 MHz 验收仍未取得**：当前差距 −0.597 ns，内部组只剩 lane 12 一路的读回树；全部 hold 与脉宽检查均已满足。
+**row32 在本版仍差 −0.597 ns**，内部组只剩 lane 12 一路的读回树；全部 hold 与脉宽检查均已满足。单纯的 lane 到通道映射已不足以继续收敛，需要改变逻辑列到 DSP 站点的分配顺序（见下节）。
+
+### row32 serpentine 站点顺序后的 5 ns 布线：通过
+
+`908528d` 保留 lane 负责连续 8 个通道的映射，只改变逻辑列到 DSP 栈的分配顺序：先用原分位点选出存放 ACC 的 DSP 栈，再按时钟区域分配逻辑列，`X0` 带从 Y0 走到 Y9，进入 `X1` 后从 Y9 走回 Y0，各区域内部保留原有站点顺序，已有 LOC 的列沿用其站点。这样通道 99 与 100 从 `X0Y9` 直接接到 `X1Y9`，不再跨整个分带。`config.txt` 记录 `acc_stack_order=serpentine_after_quantiles`。
+
+用上一版站点表复算，取第 7 行（底行，排空读出的那一行）的 DSP Y 坐标：
+
+| 项 | `1722bbf` 顺序分配 | `908528d` serpentine |
+| --- | ---: | ---: |
+| lane 12 底行 Y 跨度 | 190 | **10** |
+| 32 路最大底行 Y 跨度 | 190（lane 12） | **30**（lane 30） |
+| 32 路底行 Y 跨度中位数 | 15 | 15 |
+| 全部 8 行合计的最大跨度 | 197 | 37 |
+
+底行中位数保持 15，说明改动只削掉异常值。`acc_adjacency_physopt_summary.csv` 仍记录 `adjacent_edges=1792`、`adjacent_percent=100.000`、`max_abs_dx=0`、`max_abs_dy=1`、`planned_cells=2048`、`loc_mismatches=0`，1,792 条列内连接仍全部纵向相邻。
+
+5 ns 实现完整布通（166,297 / 166,297，0 路由错误），**setup、hold、脉宽三项全部通过**：
+
+| 阶段 | WNS | TNS | setup 失败 | WHS | hold 失败 | WPWS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `opt_timing.rpt` | +0.733 | 0.000 | 0 | −0.254 | 114,440 | 1.732 |
+| `placed_timing.rpt` | **+0.043** | 0.000 | **0** | −0.424 | 17,261 | 1.732 |
+| `physopt_timing.rpt` | +0.043 | 0.000 | 0 | −0.424 | 17,261 | 1.732 |
+| `routed_timing.rpt` | **+0.005** | 0.000 | **0** | **0.000** | **0** | 1.732 |
+
+关键变化是 **setup 在布局阶段就已收敛**（+0.043 / 0 个失败端点），布线只消耗 0.038 ns。上一版布局是 −0.952 / 47、布线恶化到 −0.597 / 247；本版反过来，布局给足裕量后布线不再产生新违例。八组分组报告全部零违例（首条 slack 分别为 setup internal +0.005、input +0.204、output +0.863、through +1.347；hold internal +0.049、input +0.056、output +0.000、through +0.165）。`stage.txt` 为 `complete`。
+
+新增的 `routed_setup_endpoints.tsv` 按负 setup 端点列出各自最差路径，用于区分底行读出与同步复位两类违例；本版该文件只有表头，没有任何负 slack 端点。
+
+最差内部 setup 路径已与排空通路无关，回到共享操作数 BRAM 的读出：
+
+```
+u_core/u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/memory_reg/CLKARDCLK（RAMB36E1）
+  → u_core/u_mm_tile_frontend/remaining_q_reg[10]/D（FDRE）
+数据路径 4.700 ns：逻辑 2.077 ns（4 级：LUT4 + 3×LUT6）+ 布线 2.623 ns（55.8%）
+时钟偏斜 −0.126 ns
+```
+
+上一版的两条失败路径族（`u_acc_dsp/CLK → g_lane[12].sum_q_reg` 与夹具复位到 `clear_e5_reg/S`）都已不在最差列表中。资源为 42,556 个 LUT、65,464 个触发器、749 个 BRAM tile、2,388 个 DSP48E1；各阶段耗时 opt 1 分 14 秒、place 4 分 56 秒、phys_opt 0 分 15 秒、route 7 分 45 秒。[布线原始报告](evidence/vivado_p8_c256_k768_5ns_row32_serpentine_908528d/README.md)
+
+本版只修改 `v2/impl/*.tcl`，未触及 RTL，因此功能与周期与 `1722bbf` 完全相同，无需重跑 Phase P 回放。**row32 的 200 MHz 物理验收在 `908528d` 取得**，这是行并行排出通路首次通过 5 ns；scalar 排出通路（`fb080fe`）此前以 +0.009 ns 通过。
+
+剩余裕量仅 +0.005 ns，工程上偏薄：换布线 seed 或电压温度档位后可能翻负。若需裕量，可对现有 `v2_buffered_registered_routed.dcp` 跑 post-route `phys_opt_design`（`v2/impl/physopt_postroute.tcl` 支持 report-only 模式），或对最差路径（`mm_tile_ram_act` RAMB36E1 → `remaining_q`，4 级 LUT）加一级流水。
 
 ## 3 MiB 共享缓冲系统
 
