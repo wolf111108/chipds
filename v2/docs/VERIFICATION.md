@@ -6,7 +6,7 @@ P8/C256/L32 下，每个反量化 lane 负责连续 8 个通道。按握手顺�
 
 Icarus 整核回归检查了全部 2,048 个位置的 ACC32 和逐通道反量化 FP32，覆盖持续就绪、反压与同拍更新 scale。持续就绪时，每块 64 次输出握手，从接受 drain 到采样 `drain_done` 共 71 拍。P4/C10/L4 和 P4/C3/L7 另行覆盖尾 lane 与整路无效的掩码，P4/C13/L5 通过 Xilinx DSP48E1 UNISIM 模型回归。Phase P 的串行和双缓冲流式回放均按新列坐标逐项核对。
 
-按上一版固定的底行 ACC 站点重新分组，lane 16 的候选输入从 8 个时钟区收至 X1Y1、X1Y2。32 路中有 16 路的输入各在一个区，其余 16 路各跨两个区。该统计描述已有 DSP 站点的分布。下文的 −1.288 ns 对应旧映射 `874716a`，新映射的 5 ns 裕量需重新布线测量。[底行 ACC 站点来源](evidence/vivado_p8_c256_k768_5ns_row32_shift_874716a/acc_placement_plan.csv)
+按上一版固定的底行 ACC 站点重新分组，lane 16 的候选输入从 8 个时钟区收至 X1Y1、X1Y2。32 路中有 16 路的输入各在一个区，其余 16 路各跨两个区。该统计描述已有 DSP 站点的分布。实际布线把 WNS 由旧映射 `874716a` 的 −1.288 ns 改善到连续映射的 −0.597 ns，失败端点由 5,579 降到 247，内部 setup 的违例全部集中在唯一横跨站点分带的 lane 12（见下文"row32 lane 连续通道映射后的布线时序"）。[底行 ACC 站点来源](evidence/vivado_p8_c256_k768_5ns_row32_lane_1722bbf/acc_placement_plan.csv)
 
 ## 32 路通道优先排出
 
@@ -68,7 +68,8 @@ u_core/g_row_drain.u_row_drain/issuing_q_reg/C
 | `fb080fe` scalar | 151,652 | 全通 | +0.009 | 0 | 0.000 | 0 |
 | `ed08666` row32 | 165,424 | 0 条 | 未产生 | 未产生 | 未产生 | 未产生 |
 | `33a986b` row32 + ACC 列布局 | 165,306 | 全通 | −2.567 | 27,474 | 0.000 | 0 |
-| `874716a` + 移位控制寄存器 | 166,402 | 全通 | **−1.288** | **5,579** | 0.000 | 0 |
+| `874716a` + 移位控制寄存器 | 166,402 | 全通 | −1.288 | 5,579 | 0.000 | 0 |
+| `1722bbf` + lane 连续映射 | 166,304 | 全通 | **−0.597** | **247** | 0.000 | 0 |
 
 ### row32 排空控制分发回归
 
@@ -91,7 +92,26 @@ u_v2_pe_array/…/u_acc_dsp/CLK → u_core/g_row_drain.u_row_drain/g_lane[16].su
 
 功能与周期未受该改动影响：同一 50% 派生输入的 streaming 回放给出与 `33a986b` 逐字段相同的 `measured_skip_fraction=0.500000`、`compute_speedup=1.942483`、`streaming_core_speedup=1.899184`，`totals` 全部字段一致。[回放原始结果](evidence/phasep_row32_bg50_874716a/README.md)
 
-**row32 的 200 MHz 验收仍未取得**：当前差距 −1.288 ns，瓶颈已从排出控制转向 ACC 读回。
+### row32 lane 连续通道映射后的布线时序
+
+`1722bbf` 让 lane j 只负责通道 `8*j` 至 `8*j+7`。由于 ACC 列布局把同一通道的 8 颗 DSP 固定在同一 DSP 列的连续 Y 站点，这一改动等价于收窄每个 lane 的站点跨度：按 `acc_placement_plan.csv` 计算，每 lane 的 ACC 覆盖范围从旧交错映射的 X 平均 12.4 / Y 平均 173.2 个站点降为 6.5 / 30.4，32 路 Y 跨度中位数由 167 降到 22。
+
+5 ns 实现仍完整布通（166,304 / 166,304，0 路由错误），hold 全部通过（WHS 0.000、0 个失败端点）。setup 由 `874716a` 的 −1.288 ns 改善到 **−0.597 ns**，失败端点由 5,579 降到 247（−95.6%）；布局阶段的收效更大，`placed_timing.rpt` 的 setup 失败端点从 1,365 降到 **47**（−96.6%）。
+
+剩余违例分为两条路径族。`routed_setup_internal.rpt` 的 20 条违例目的端全部是 `u_core/g_row_drain.u_row_drain/g_lane[12].sum_q_reg[*]`（slack −0.597 至 −0.371），没有其他 lane：
+
+```
+u_v2_pe_array/…/u_acc_dsp/CLK（DSP48_X9Y8）
+  → u_core/g_row_drain.u_row_drain/g_lane[12].sum_q_reg[5]/D（SLICE_X96Y268）
+数据路径 4.560 ns：逻辑 0.508 ns（LUT6 + MUXF7）+ 布线 4.052 ns（88.9%）
+时钟偏斜 −0.878 ns
+```
+
+原因是底行 ACC 站点存在两条纵向分带，切换点在 col 99→100（Y 从 191 跳到 11）。lane 12 负责的通道 96–103 恰好横跨该边界，Y 跨度 197，而第二大的 lane 24 只有 37、中位数 22，因此内部组只有 lane 12 失败。另一族是 `routed_setup_input.rpt` 的 −0.108 ns 量级违例，目的端是 `launch_q_reg[rst]` 驱动的各 cluster `clear_e5_reg/S` 与 `valid_e5_reg/R`（寄存器夹具的复位/控制分发，受 `DONT_TOUCH` 固定）。247 个失败端点全部位于 `core_clk` 域内，无跨时钟组。`acc_adjacency_physopt_summary.csv` 仍记录 `adjacent_percent=100.000`、`loc_mismatches=0`。资源为 42,550 个 LUT、65,407 个触发器、749 个 BRAM tile、2,388 个 DSP48E1。[布线原始报告](evidence/vivado_p8_c256_k768_5ns_row32_lane_1722bbf/README.md)
+
+功能与周期同样未变：同一 50% 派生输入的 streaming 回放给出与 `874716a` 逐字段相同的三指标，`totals` 的 24 个字段全部一致。[回放原始结果](evidence/phasep_row32_bg50_1722bbf/README.md)
+
+**row32 的 200 MHz 验收仍未取得**：当前差距 −0.597 ns，内部组只剩 lane 12 一路的读回树；全部 hold 与脉宽检查均已满足。
 
 ## 3 MiB 共享缓冲系统
 
