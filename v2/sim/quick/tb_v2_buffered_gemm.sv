@@ -30,7 +30,9 @@ module tb_v2_buffered_gemm;
     wire [$clog2(C)-1:0] out_col;
     wire signed [31:0] out_acc;
     wire [31:0] out_fp32;
-    v2_buffered_gemm #(.P(P), .C(C), .K_MAX(K_MAX), .SHARED_WORDS(SHARED_WORDS)) dut (.*);
+    v2_buffered_gemm #(.P(P), .C(C), .K_MAX(K_MAX), .SHARED_WORDS(SHARED_WORDS)) dut (
+        .weight_code(2'd0), .out_acc_vec(), .out_fp32_vec(), .out_lane_mask(), .*
+    );
 
     // Signed A values in [-3,3] fit the selected low digit exactly.
     function automatic integer activation(input integer group_id, k, row_id);

@@ -2,8 +2,8 @@
 // File: v2_pe_acc.sv                       Author: wolf111108
 // Contact: github.com/wolf111108/chipds/issues; 2026-11-23; revision: git log.
 // EN: One local accumulator, modulo 2^32. Synchronous clear has priority over
-//     enable. No parameters. FPGA implementation uses one DSP48E1 ALU/PREG.
-// 中文：单路 ACC，返回累加值低 32 位。同步清零优先于写入使能，无参数。
+//     row shift, then accumulation. FPGA uses one DSP48E1 ALU/PREG.
+// 中文：单路 ACC，返回累加值低 32 位。同步清零、下移装入、计算累加依次优先。
 //     FPGA 配置使用一颗 DSP48E1 的加法器及反馈寄存器。
 // ============================================================================
 `timescale 1ns/1ps
@@ -12,22 +12,28 @@ module v2_pe_acc (
     input  wire                 clk,     // Rising-edge clock.
     input  wire                 clear,   // Synchronous zero at this edge.
     input  wire                 enable,  // Add on the active edge.
-    input  wire signed [6:0]    term,    // Signed digit product in [-32,32].
+    input  wire signed [12:0]   term,    // Signed weighted digit product in [-2048,2048].
+    input  wire                 row_shift,
+    input  wire [31:0]          from_above,
     output wire [31:0]          sum      // ACC32 holds between writes.
 );
 `ifdef BG_PE_BEHAVIORAL
     reg [31:0] acc_q;
-    wire [31:0] extended = {{25{term[6]}}, term};
+    wire [31:0] extended = {{19{term[12]}}, term};
     always @(posedge clk) begin
         if (clear)
             acc_q <= 32'b0;
+        else if (row_shift)
+            acc_q <= from_above;
         else if (enable)
             acc_q <= acc_q + extended;
     end
     assign sum = acc_q;
 `else
     wire [47:0] p;
-    // X=0, Y=C, Z=P. Only the low 32 bits of P leave the cluster.
+    // Compute P+C or load A:B through the DSP's internal operand muxes.
+    // A:B carries the neighboring PREG directly, without a fabric data mux.
+    wire [47:0] shift_value = {{16{from_above[31]}}, from_above};
     DSP48E1 #(
         .AREG(0),
         .ACASCREG(0),
@@ -48,15 +54,15 @@ module v2_pe_acc (
         .USE_SIMD("ONE48")
     ) u_acc_dsp (
         .CLK(clk),
-        .A(30'b0),
-        .B(18'b0),
-        .C({{41{term[6]}}, term}),
+        .A(shift_value[47:18]),
+        .B(shift_value[17:0]),
+        .C({{35{term[12]}}, term}),
         .D(25'b0),
         .ACIN(30'b0),
         .BCIN(18'b0),
         .PCIN(48'b0),
         .INMODE(5'b0),
-        .OPMODE(7'b0101100),
+        .OPMODE(row_shift ? 7'b0000011 : 7'b0101100),
         .ALUMODE(4'b0),
         .CARRYINSEL(3'b0),
         .CARRYIN(1'b0),
@@ -70,7 +76,7 @@ module v2_pe_acc (
         .CED(1'b0),
         .CEAD(1'b0),
         .CEM(1'b0),
-        .CEP(enable),
+        .CEP(row_shift || enable),
         .CECTRL(1'b0),
         .CEINMODE(1'b0),
         .CEALUMODE(1'b0),

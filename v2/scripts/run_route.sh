@@ -5,31 +5,39 @@
 set -euo pipefail
 v2_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 mode=core
-case ${1:-} in
-    --buffered) mode=buffered; shift ;;
-    --buffered-registered) mode=registered; shift ;;
-esac
-if [[ ${1:-} == --help || $# -gt 5 ]]; then
-    echo "Usage: bash v2/scripts/run_route.sh [--buffered | --buffered-registered] [out_dir [P [C [K_MAX [period_ns]]]]]"
-    if [[ ${1:-} == --help ]]; then exit 0; fi
-    exit 2
-fi
-if [[ $mode != core ]]; then
-    p=${2:-8}
-    c=${3:-256}
-    k=${4:-768}
-    profile=v2_buffered_route
-    top_arg=(v2_buffered_gemm)
-    if [[ $mode == registered ]]; then
-        profile=v2_buffered_registered_route
-        top_arg=(v2_buffered_registered)
-    fi
-else
+row32=0
+usage() {
+    echo "Usage: bash v2/scripts/run_route.sh [--buffered | --buffered-registered] [--row32] [out_dir [P [C [K_MAX [period_ns]]]]]"
+}
+while [[ ${1:-} == --* ]]; do
+    case $1 in
+        --buffered|--buffered-registered)
+            if [[ $mode != core ]]; then usage >&2; exit 2; fi
+            if [[ $1 == --buffered ]]; then mode=buffered; else mode=registered; fi ;;
+        --row32) row32=1 ;;
+        --help) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    shift
+done
+if [[ $# -gt 5 ]]; then usage >&2; exit 2; fi
+if [[ $mode == core && $row32 == 0 ]]; then
     p=${2:-2}
     c=${3:-16}
     k=${4:-64}
-    profile=v2_route
-    top_arg=()
+else
+    p=${2:-8}
+    c=${3:-256}
+    k=${4:-768}
+fi
+case $mode in
+    core) profile=v2_route; top_arg=(v2_gemm_core) ;;
+    buffered) profile=v2_buffered_route; top_arg=(v2_buffered_gemm) ;;
+    registered) profile=v2_buffered_registered_route; top_arg=(v2_buffered_registered) ;;
+esac
+if (( row32 )); then
+    profile=${profile}_row32
+    top_arg+=(32)
 fi
 period=${5:-5.000}
 out=${1:-"$v2_dir/../build/${profile}_p${p}_c${c}_k${k}_$(date +%Y%m%d_%H%M%S)"}

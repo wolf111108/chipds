@@ -1,5 +1,6 @@
 """Run a Phase P trace through the chipds direct-SRAM core on the machine holding the data."""
 import argparse
+from contextlib import ExitStack
 import csv
 import hashlib
 import json
@@ -13,10 +14,12 @@ from operands import Trace, issue_count, signed_digits, tile_inputs
 from rtl_replay import Replay
 
 
-def artifacts(root):
+def artifacts(root, bench):
     """Fingerprint the actual local TB, simulator driver and RTL, including local edits."""
     filelist = root / "v2/rtl/files.f"
-    names = ["v2/rtl/files.f", "v2/sim/quick/tb_v2_gemm.sv", "v2/sim/quick/profile.py"]
+    names = ["v2/rtl/files.f", f"v2/sim/quick/{bench}.sv", "v2/sim/quick/profile.py"]
+    if bench == "tb_v2_row_gemm":
+        names.append("v2/sim/quick/row_profile.py")
     names.extend(line.strip() for line in filelist.read_text().splitlines()
                  if line.strip() and not line.lstrip().startswith(("#", "//")))
     return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
@@ -60,31 +63,52 @@ def origins(stage, m, n, p, c):
 
 def simulate(trace, args, selected, out):
     repo = args.repo.resolve()
-    sources = artifacts(repo)
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
                           capture_output=True, text=True)
-    runner = Replay(repo, out / "sim", args.sim, args.p, args.c, args.k_max)
+    runner = Replay(repo, out / "sim", args.sim, args.p, args.c, args.k_max, args.lanes)
+    sources = artifacts(repo, runner.top)
+    row32 = args.architecture == "row32"
     modes = ("dense", "skip")
     fields = ("issued_groups", "compute_cycles", "local_load_cycles",
               "drain_cycles", "end_to_end_cycles", "output_beats")
+    if row32:
+        fields += ("pe_group_shifts", "scale_loads", "pe_stall_cycles")
     totals = {mode: dict.fromkeys(fields, 0) for mode in modes}
     coords = origins(args.stage, trace.m, trace.n, args.p, args.c)
     valid_outputs = 0
     tiles = 0
     writer = None
-    with (out / "rtl_cycles.csv").open("w", newline="") as f:
+    with ExitStack() as files:
+        f = files.enter_context((out / "rtl_cycles.csv").open("w", newline=""))
+        if row32:
+            pf = files.enter_context((out / "rtl_plane_cycles.csv").open("w", newline=""))
+            plane_writer = None
         for step in trace.iter_steps(selected):
             for m0, n0 in coords:
                 tile = tile_inputs(step, m0, n0, args.p, args.c)
-                sums, kept = zip(*(tile.plane(g) for g in range(4)))
-                records = runner.run_tile(tile.a, tile.w, sums, kept)
-                combined = {mode: np.zeros((args.p, args.c), dtype=np.int64) for mode in modes}
+                coord = dict(step=step.index, m0=m0, n0=n0, valid_m=tile.valid_m, valid_n=tile.valid_n)
+                if row32:
+                    records = runner.run_resident_tile(tile.a, tile.w)
+                    combined = {}
+                else:
+                    sums, kept = zip(*(tile.plane(g) for g in range(4)))
+                    records = runner.run_tile(tile.a, tile.w, sums, kept)
+                    combined = {mode: np.zeros((args.p, args.c), dtype=np.int64) for mode in modes}
                 for record in records:
-                    mode, g = record["mode"], record["plane"]
-                    combined[mode] += record["acc"].astype(np.int64) << (2*g)
+                    mode = record["mode"]
                     metrics = {key: record[key] for key in fields}
-                    row = dict(step=step.index, m0=m0, n0=n0, valid_m=tile.valid_m,
-                               valid_n=tile.valid_n, plane=g, mode=mode, **metrics)
+                    if row32:
+                        combined[mode] = record["acc"].astype(np.int64)
+                        for command in record["planes"]:
+                            plane_row = dict(**coord, mode=mode, plane=command["plane"],
+                                             issued_groups=command["issued_groups"],
+                                             compute_cycles=command["compute_cycles"])
+                            plane_writer = write_row(plane_writer, pf, plane_row)
+                        row = dict(**coord, mode=mode, **metrics)
+                    else:
+                        g = record["plane"]
+                        combined[mode] += record["acc"].astype(np.int64) << (2*g)
+                        row = dict(**coord, plane=g, mode=mode, **metrics)
                     writer = write_row(writer, f, row)
                     for key, value in metrics.items():
                         totals[mode][key] += value
@@ -97,8 +121,19 @@ def simulate(trace, args, selected, out):
                 valid_outputs += tile.valid_m * tile.valid_n
                 tiles += 1
                 f.flush()
+                if row32:
+                    pf.flush()
             print(f"step {step.index}: {len(coords)} output tile(s) passed in both modes", flush=True)
-    return dict(simulator=args.sim, dut="v2_gemm_core/direct local SRAM",
+    metadata = {}
+    if row32:
+        metadata.update(sram_loads_per_mode=tiles, drains_per_mode=tiles,
+                        dequant_exponent=0, output_positions_per_mode=tiles*args.p*args.c,
+                        drain_order="ascending channel group, descending token within each group",
+                        pe_shift_event="pe_valid && dequant_ready shifts only the selected channel group",
+                        output_beat_event="out_valid && out_ready",
+                        scale_reuse="latch per-channel exponents on the first accepted token of each group "
+                                    "and reuse them for all tokens in that group")
+    return dict(simulator=args.sim, dut="v2_gemm_core/direct local SRAM", **metadata,
                 dsp_model="behavioral", output_backpressure=False, local_git_head=head.stdout.strip(),
                 source_sha256=sources, k_max=args.k_max, output_tiles=tiles,
                 unique_outputs_checked_per_mode=valid_outputs, plane_commands_per_mode=4*tiles,
@@ -114,6 +149,9 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="local chipds checkout")
     parser.add_argument("--trace", type=Path, help="trace directory (default: Phase P trace under --repo/data)")
     parser.add_argument("--sim", choices=("vcs", "verilator", "iverilog"), default="vcs")
+    parser.add_argument("--architecture", choices=("scalar", "row32"), default="scalar",
+                        help="scalar baseline, or in-core four-plane accumulation and vector drain")
+    parser.add_argument("--lanes", type=int, help="row32 dequantizers and results per beat (default: 32)")
     parser.add_argument("--p", type=int, default=8)
     parser.add_argument("--c", type=int, default=256)
     parser.add_argument("--k-max", type=int, default=768)
@@ -122,6 +160,10 @@ def main():
     args = parser.parse_args()
     if args.p < 2 or args.p % 2 or args.c < 1 or not 1 <= args.k_max <= 768:
         parser.error("Expected even P >= 2, positive C, and 1 <= K_MAX <= 768")
+    if args.architecture == "row32" and args.lanes is None:
+        args.lanes = 32
+    if args.lanes is not None and (args.architecture != "row32" or args.lanes < 2):
+        parser.error("--lanes requires --architecture row32 and at least two lanes")
     default_trace = args.repo / "data/2026-11-24_phaseP_expert-gate-inputs/trace"
     trace_dir = (args.trace or default_trace).resolve()
     trace = Trace(trace_dir)
@@ -140,6 +182,9 @@ def main():
     print(f"{args.stage} output: {out}", flush=True)
     report = dict(stage=args.stage, steps=selected, shape_M_K_N=[trace.m, trace.k, trace.n],
                   p=args.p, c=args.c, manifest_sha256=hashlib.sha256((trace_dir/"manifest.json").read_bytes()).hexdigest())
+    report["architecture"] = args.architecture
+    if args.architecture == "row32":
+        report["lanes"] = args.lanes
     if args.stage == "survey":
         report.update(survey(trace, args.p, args.c, selected, out))
     else:

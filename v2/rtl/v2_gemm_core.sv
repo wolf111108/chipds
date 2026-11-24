@@ -2,10 +2,9 @@
 // File / 文件: v2_gemm_core.sv
 // Author: wolf111108 | Contact / 联系: github.com/wolf111108/chipds/issues
 // Revision / 版本: 1.0, 2026-11-23
-// EN: One A8 digit plane times W4 per command. Accumulate over K tiles
-//     of the same plane, then drain unweighted ACC32 and scaled FP32.
-// CN: 乒乓 SRAM 接收 A8/W4；每次启动处理一个平面的 K 块，跨块保留该平面的部分和；
-//     排出命令触发逐行反量化。时钟上升沿，同步高复位中止当前操作。
+// EN: One selected A8 digit plane times W4 per compute. Row drain supports
+//     weighted accumulation across planes and K tiles, then channel-major readout.
+// CN: 每个命令计算一个平面。并行模式按命令位权累加，完成后按通道从底行连续排出各 token。
 // Parameters: even P >= 2 (2), C >= 1 (16), K_MAX >= 1 (64).
 // 参数为 token 数、输出通道数与每个 bank 的有效 K 深度。
 // See v2/docs/INTERFACE.md for ownership, bit order and cycle timing.
@@ -17,6 +16,10 @@ module v2_gemm_core #(
     parameter integer P = 2,
     parameter integer C = 16,
     parameter integer K_MAX = 64,
+    parameter integer ROW_DRAIN_LANES = 0, // 0/1: legacy scalar; >=2: channel-major.
+    localparam integer OUT_LANES = (ROW_DRAIN_LANES > 1) ? ROW_DRAIN_LANES : 1,
+    localparam integer GROUPS = (C + OUT_LANES - 1) / OUT_LANES,
+    localparam integer GROUP_W = (GROUPS > 1) ? $clog2(GROUPS) : 1,
     localparam integer K_AW = (K_MAX > 1) ? $clog2(K_MAX) : 1,
     localparam integer ROW_W = (P > 1) ? $clog2(P) : 1,
     localparam integer COL_W = (C > 1) ? $clog2(C) : 1
@@ -33,7 +36,7 @@ module v2_gemm_core #(
     input  wire [4*C-1:0]          weight_data, // Low nibble is output column 0.
     input  wire                    cfg_we,      // Write exponent before drain.
     input  wire [COL_W-1:0]        cfg_col,     // Output column to configure.
-    input  wire signed [6:0]       cfg_exp,     // Requested PoT scale of the plane sum.
+    input  wire signed [6:0]       cfg_exp,     // PoT exponent of this column.
     input  wire                    compute,     // Command sampled when ready.
     input  wire                    compute_bank,// Bank containing this tile.
     input  wire                    first_tile,  // Clear ACC before this K tile.
@@ -47,11 +50,15 @@ module v2_gemm_core #(
     output wire                    issue_valid, // One K of the selected plane accepted by PE.
     output wire                    out_valid,   // Output holds until accepted.
     input  wire                    out_ready,   // High to accept a valid beat.
-    output wire [ROW_W-1:0]        out_row,     // Row-major token coordinate.
-    output wire [COL_W-1:0]        out_col,     // Output channel coordinate.
-    output wire signed [31:0]      out_acc,     // Signed plane sum, before any scale or 4^g.
+    output wire [ROW_W-1:0]        out_row,     // Original logical token coordinate.
+    output wire [COL_W-1:0]        out_col,     // Base output column of this beat.
+    output wire signed [31:0]      out_acc,     // Signed pre-scale ACC for lane zero.
     output wire [31:0]             out_fp32,    // Dequantized IEEE 754 bits.
-    output wire                    out_last     // High for last row, last column.
+    output wire                    out_last,    // Final beat of the tile.
+    input  wire [1:0]              weight_code, // New row mode: multiply products by 4^code.
+    output wire [OUT_LANES-1:0]    out_lane_mask,
+    output wire [32*OUT_LANES-1:0] out_acc_vec,
+    output wire [32*OUT_LANES-1:0] out_fp32_vec
 );
     localparam [1:0] ST_IDLE = 2'd0;
     localparam [1:0] ST_ISSUE = 2'd1;
@@ -69,6 +76,13 @@ module v2_gemm_core #(
     reg clear_acc_q;
     always @(posedge clk)
         clear_acc_q <= compute_start && first_tile;
+    reg [1:0] weight_code_q;
+    always @(posedge clk) begin
+        if (rst)
+            weight_code_q <= 2'b0;
+        else if (compute_start)
+            weight_code_q <= weight_code;
+    end
     wire last_transfer = out_valid && out_ready && out_last;
     assign cmd_ready = (core_cs == ST_IDLE) && !rst;
 
@@ -141,7 +155,10 @@ module v2_gemm_core #(
     wire [ROW_W-1:0] read_row;
     wire [COL_W-1:0] read_col;
     wire signed [31:0] read_sum;
-    v2_pe_array #(.P(P), .C(C)) u_v2_pe_array (
+    wire row_shift; // PE-to-dequant acceptance; only the selected columns advance.
+    wire [GROUP_W-1:0] drain_group;
+    wire [OUT_LANES*32-1:0] drain_sums;
+    v2_pe_array #(.P(P), .C(C), .DRAIN_LANES(OUT_LANES)) u_v2_pe_array (
         .clk(clk),
         .rst(rst),
         .acc_clear(clear_acc_q),
@@ -149,6 +166,10 @@ module v2_gemm_core #(
         .issue_digit(issue_digit),
         .issue_sign(issue_sign),
         .issue_weight(issue_weight),
+        .issue_weight_code((ROW_DRAIN_LANES > 1) ? weight_code_q : 2'b0),
+        .row_shift(row_shift),
+        .drain_group(drain_group),
+        .drain_sums(drain_sums),
         .pipe_busy(pipe_busy),
         .retire(unused_retire),
         .read_row(read_row),
@@ -156,24 +177,46 @@ module v2_gemm_core #(
         .read_sum(read_sum)
     );
 
-    v2_result_drain #(.P(P), .C(C)) u_v2_result_drain (
-        .clk(clk),
-        .rst(rst),
-        .start(drain_start),
-        .cfg_we(cfg_we),
-        .cfg_col(cfg_col),
-        .cfg_exp(cfg_exp),
-        .read_row(read_row),
-        .read_col(read_col),
-        .read_sum(read_sum),
-        .out_valid(out_valid),
-        .out_ready(out_ready),
-        .out_row(out_row),
-        .out_col(out_col),
-        .out_acc(out_acc),
-        .out_fp32(out_fp32),
-        .out_last(out_last)
-    );
+    generate
+        if (ROW_DRAIN_LANES > 1) begin : g_row_drain
+            assign read_row = '0;
+            assign read_col = '0;
+            assign out_acc = out_acc_vec[31:0];
+            assign out_fp32 = out_fp32_vec[31:0];
+            v2_row_drain #(.P(P), .C(C), .LANES(OUT_LANES)) u_row_drain (
+                .clk(clk), .rst(rst), .start(drain_start),
+                .cfg_we(cfg_we), .cfg_col(cfg_col), .cfg_exp(cfg_exp),
+                .read_en(), .read_group(drain_group), .read_sums(drain_sums),
+                .row_shift(row_shift), .out_valid(out_valid), .out_ready(out_ready),
+                .out_row(out_row), .out_col(out_col), .out_mask(out_lane_mask),
+                .out_acc(out_acc_vec), .out_fp32(out_fp32_vec), .out_last(out_last)
+            );
+        end else begin : g_scalar_drain
+            assign row_shift = 1'b0;
+            assign drain_group = '0;
+            assign out_acc_vec = out_acc;
+            assign out_fp32_vec = out_fp32;
+            assign out_lane_mask = 1'b1;
+            v2_result_drain #(.P(P), .C(C)) u_v2_result_drain (
+                .clk(clk),
+                .rst(rst),
+                .start(drain_start),
+                .cfg_we(cfg_we),
+                .cfg_col(cfg_col),
+                .cfg_exp(cfg_exp),
+                .read_row(read_row),
+                .read_col(read_col),
+                .read_sum(read_sum),
+                .out_valid(out_valid),
+                .out_ready(out_ready),
+                .out_row(out_row),
+                .out_col(out_col),
+                .out_acc(out_acc),
+                .out_fp32(out_fp32),
+                .out_last(out_last)
+            );
+        end
+    endgenerate
 endmodule
 
 `default_nettype wire

@@ -1,5 +1,31 @@
 # 验证记录
 
+## 32 路通道优先排出
+
+P8/C256/L32 的每个向量含 32 列同一个 token 的 ACC32 与 FP32；连续 8 个向量访问同一批列。测试按原始坐标与直接整数 GEMM、逐通道指数和 FP32 位模式对照。持续就绪时，64 次 PE 输入握手引起 64 次列组局部移位，8 个通道组各触发一次指数装入，每个反量化器合计装入 8 个指数。核心测试的 `drain_cycles` 从命令握手到采样 `drain_done`；单独的末结果接收沿比 `drain_done` 早一拍。历史标量回放的同口径指标为单平面 2,056 拍、四平面共 8,224 拍。
+
+Icarus 整核测试以 K=19+7 两块连续累加后排出。在 P8/C256/L32 上，dense、skip、单独重映射 `weight_code` 均为 64 次连续结果握手，从 drain 命令到最后一次输出相隔 70 拍，到采样 `drain_done` 相隔 **71 拍**。在通道中段与末 token 定向插入反压后，输出共停 65 拍，排出增至 136 拍。每种工况核对全部 2,048 个 ACC 与 FP32，逐拍检查选中列移动和其余列保持。另用 Xilinx UNISIM DSP48E1 模型通过 P4/C9/L4、K=17+17+3 的整核校验。[目标阵列快速回归的完整计数](evidence/channel32_quick_p8c256.json)
+
+```bash
+python3 v2/sim/quick/row_profile.py --p 8 --c 256 --lanes 32 --k 19 --tiles 2 --last-k 7
+```
+
+下表是 Yosys 0.52 对 P8/C256 的 XC7 模块级资源映射。每个 PE 都保留原有的累加 DSP，通过 A:B 输入装入同列上一个 PE 的结果。新旧都使用 2,388 个 PE DSP。LUT 一栏仅计 LUT1…LUT6，FF 计 FDRE/FDSE；分布式 RAM 和移位寄存器单列。两组模块独立综合，VC709 整核利用率及 5 ns 裕量以新配置的 Vivado 布线报告为准。
+
+| 模块 | LUT1…6 | FF | DSP48E1 | RAM32M / RAM64M | SRL16E |
+|---|---:|---:|---:|---:|---:|
+| 标量 PE 阵列（含读选择） | 46,626 | 37,707 | 2,388 | 0 / 0 | 1,712 |
+| 32 路 PE 阵列（含位权、列组移位与底行选择） | 47,904 | 47,909 | 2,388 | 0 / 0 | 2,400 |
+| 标量排出模块（含反量化与 FIFO） | 188 | 226 | 0 | 13 / 12 | 44 |
+| 32 路通道优先排出模块（含指数表、反量化与 FIFO） | 4,887 | 6,209 | 0 | 416 / 0 | 1,024 |
+
+排出模块在仓库根目录的资源复现命令如下。标量版将顶层换为 `v2_result_drain`，读取其对应源文件并去掉 LANES 参数。PE 阵列统计使用层次化映射；切换 `DRAIN_LANES=1/32` 分别对应标量和向量读出，历史标量数字取自改动前的 RTL。
+
+```bash
+yosys -p 'read_verilog -sv v2/rtl/v2_dequant.sv v2/rtl/v2_row_drain.sv; chparam -set P 8 -set C 256 -set LANES 32 v2_row_drain; synth_xilinx -family xc7 -top v2_row_drain -flatten -noiopad -noclkbuf; stat'
+yosys -p 'read_verilog -sv v2/rtl/v2_pe*.sv; chparam -set P 8 -set C 256 -set DRAIN_LANES 32 v2_pe_array; synth_xilinx -family xc7 -top v2_pe_array -noiopad -noclkbuf; stat'
+```
+
 ## 3 MiB 共享缓冲系统
 
 ### Vivado 2018.3 的 5 ns 基线

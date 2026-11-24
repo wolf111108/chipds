@@ -2,8 +2,8 @@
 // File: v2_pe_cluster.sv                   Author: wolf111108
 // Contact: github.com/wolf111108/chipds/issues; 2026-11-23; revision: git log.
 // EN: One 2-row cluster, NC=1..3 columns (default 3). E1 normalizes INT4,
-//     E2/E3 multiply, E4 restores sign, E5 stages each term, E6 updates ACC32.
-// 中文：每簇 2 行、1～3 列。E1 取幅值，E2/E3 乘法，E4 恢复符号，E5 寄存单平面乘积，
+//     E2/E3 multiply, E4 restores sign, E5 aligns each term, E6 updates ACC32.
+// 中文：每簇 2 行、1～3 列。E1 取幅值，E2/E3 乘法，E4 恢复符号，E5 按位权对齐，
 //     E6 累加。控制使用同步复位，寄存的数据只在有效拍使用。
 // ============================================================================
 `timescale 1ns/1ps
@@ -15,12 +15,16 @@ module v2_pe_cluster #(
     input  wire                   rst,       // Synchronous clear/flush.
     input  wire                   acc_clear, // Clear between output tiles.
     input  wire                   valid_e4,  // Signed products at E4 are valid.
+    input  wire [1:0]             weight_code, // E1 radix-4 plane weight.
+    input  wire [NC-1:0]          shift_col, // Selected columns load preceding row sums.
+    input  wire [2*NC*32-1:0]     from_above,
     input  wire [5:0]             digit,     // Two unsigned 3-bit magnitudes, 0..4.
     input  wire [1:0]             act_neg,   // Row sign at E1.
     input  wire [4*NC-1:0]        weight,    // Signed W4 columns at E1, LSB first.
     output wire [2*NC*32-1:0]     sums       // Local ACC32 words, row-major.
 );
     reg [5:0] digit_e1;
+    reg [1:0] weight_code_e1, weight_code_e2, weight_code_e3, weight_code_e4;
     reg [4*NC-1:0] magnitude_e1;
     wire [NC-1:0] weight_neg;
     (* shreg_extract = "no" *) reg [NC+1:0] signs_e1, signs_e2, signs_e3;
@@ -39,6 +43,10 @@ module v2_pe_cluster #(
     endgenerate
     always @(posedge clk) begin
         digit_e1 <= digit;
+        weight_code_e1 <= weight_code;
+        weight_code_e2 <= weight_code_e1;
+        weight_code_e3 <= weight_code_e2;
+        weight_code_e4 <= weight_code_e3;
         signs_e1 <= {act_neg, weight_neg};
         signs_e2 <= signs_e1;
         signs_e3 <= signs_e2;
@@ -91,16 +99,19 @@ module v2_pe_cluster #(
                 localparam integer LANE = row*NC+col;
                 wire signed [6:0] magnitude = $signed({1'b0, magnitudes_e3[6*LANE +: 6]});
                 reg signed [6:0] signed_e4;
-                reg signed [6:0] term_e5;
+                wire signed [12:0] extended_e4 = {{6{signed_e4[6]}}, signed_e4};
+                reg signed [12:0] term_e5;
                 always @(posedge clk) begin
                     signed_e4 <= (signs_e3[NC+row] ^ signs_e3[col]) ? -magnitude : magnitude;
-                    term_e5 <= signed_e4;
+                    term_e5 <= extended_e4 <<< {weight_code_e4, 1'b0};
                 end
                 v2_pe_acc u_acc (
                     .clk(clk),
                     .clear(clear_e5),
                     .enable(valid_e5),
                     .term(term_e5),
+                    .row_shift(shift_col[col]),
+                    .from_above(from_above[32*LANE +: 32]),
                     .sum(sums[32*LANE +: 32])
                 );
             end

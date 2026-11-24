@@ -2,8 +2,9 @@
 // File: v2_pe_array.sv                     Author: wolf111108
 // Contact: github.com/wolf111108/chipds/issues; 2026-11-23; revision: git log.
 // EN: One signed digit-by-W4 outer product per retained K. P is even (>=2); C >= 1.
-//     Defaults P=8, C=32. E1 accepts, E6 commits. ACC read takes two edges.
-// 中文：每拍接收一个 BG，2×3 分组乘法并累加到本地 ACC。两级读出每拍取一项。
+//     E1 accepts, E6 commits. Single-lane reads take two edges. With vector drain,
+//     each accepted bottom-row group shifts only its own columns down one row.
+// 中文：每拍接收一个 BG，2×3 分组乘法后按位权累加。并行排出按组读取最底行，选中的列组逐次下移。
 //     P 为偶数，C 为正整数；同步高电平复位，行与列的 0 号元素在最低位。
 // ============================================================================
 `timescale 1ns/1ps
@@ -11,6 +12,9 @@
 module v2_pe_array #(
     parameter integer P = 8,
     parameter integer C = 32,
+    parameter integer DRAIN_LANES = 1,
+    localparam integer DRAIN_GROUPS = (C + DRAIN_LANES - 1) / DRAIN_LANES,
+    localparam integer DRAIN_GROUP_W = (DRAIN_GROUPS > 1) ? $clog2(DRAIN_GROUPS) : 1,
     localparam integer ROW_W = (P > 1) ? $clog2(P) : 1,
     localparam integer COL_W = (C > 1) ? $clog2(C) : 1
 ) (
@@ -21,20 +25,19 @@ module v2_pe_array #(
     input  wire [3*P-1:0]           issue_digit,  // Unsigned magnitude digits in [0,4].
     input  wire [P-1:0]             issue_sign,   // 1 negates the matching row digit.
     input  wire [4*C-1:0]           issue_weight, // One signed INT4 per column.
+    input  wire [1:0]               issue_weight_code, // Vector mode: product weight is 4^code.
+    input  wire                     row_shift,    // Shift the selected column group down at this edge.
+    input  wire [DRAIN_GROUP_W-1:0] drain_group,  // Group of contiguous bottom-row columns.
+    output wire [32*DRAIN_LANES-1:0] drain_sums,   // Combinational; lane 0 is the low word.
     output wire                     pipe_busy,    // Current input or an uncommitted beat.
     output wire                     retire,       // Sample on E6, when sums update.
     input  wire [ROW_W-1:0]         read_row,     // Valid row at first read edge.
     input  wire [COL_W-1:0]         read_col,     // Valid column at first read edge.
-    output reg  signed [31:0]       read_sum      // Its sum after the following edge.
+    output wire signed [31:0]       read_sum      // Its sum after the following edge.
 );
-    localparam integer GROUP_COLS = 32;
-    localparam integer NUM_GROUPS = (C + GROUP_COLS - 1) / GROUP_COLS;
-    localparam integer GROUP_W = (NUM_GROUPS > 1) ? $clog2(NUM_GROUPS) : 1;
     reg [4:0] valid_q;
-    reg [ROW_W-1:0] read_row_q;
-    reg [GROUP_W-1:0] read_group_q;
-    wire [GROUP_W-1:0] read_group;
-    wire [31:0] group_word [0:P-1][0:NUM_GROUPS-1];
+    wire [31:0] lane_sum [0:P-1][0:C-1];
+    wire [DRAIN_GROUPS-1:0] shift_group;
 
     always @(posedge clk) begin
         if (rst)
@@ -45,19 +48,31 @@ module v2_pe_array #(
     assign pipe_busy = issue_valid || (|valid_q);
     assign retire = !rst && valid_q[4];
 
-    genvar pair_index, col_base, pair_row, group_index, offset;
+    genvar pair_index, col_base, pair_row, group_index, offset, row_index, drain_lane;
     generate
+        if (DRAIN_LANES > 1) begin : g_group_enable
+            for (group_index = 0; group_index < DRAIN_GROUPS; group_index = group_index + 1) begin : g_group
+                assign shift_group[group_index] = row_shift && (drain_group == DRAIN_GROUP_W'(group_index));
+            end
+        end else begin : g_disable_shift
+            assign shift_group = '0;
+        end
         for (pair_index = 0; pair_index < P/2; pair_index = pair_index + 1) begin : g_pair
-            // These point-to-point nets terminate in the adjacent row/group selector.
-            wire [31:0] lane_sum [0:1][0:C-1];
             for (col_base = 0; col_base < C; col_base = col_base + 3) begin : g_pack
                 localparam integer NC = (C - col_base < 3) ? C - col_base : 3;
-                wire [2*NC*32-1:0] local_sums;
+                wire [2*NC*32-1:0] local_sums, from_above;
+                wire [NC-1:0] shift_col;
+                for (offset = 0; offset < NC; offset = offset + 1) begin : g_col_enable
+                    assign shift_col[offset] = shift_group[(col_base + offset) / DRAIN_LANES];
+                end
                 v2_pe_cluster #(.NC(NC)) u_cluster (
                     .clk(clk),
                     .rst(rst),
                     .acc_clear(acc_clear),
                     .valid_e4(valid_q[3]),
+                    .weight_code((DRAIN_LANES > 1) ? issue_weight_code : 2'b0),
+                    .shift_col(shift_col),
+                    .from_above(from_above),
                     .digit(issue_digit[6*pair_index +: 6]),
                     .act_neg(issue_sign[2*pair_index +: 2]),
                     .weight(issue_weight[4*col_base +: 4*NC]),
@@ -65,12 +80,44 @@ module v2_pe_array #(
                 );
                 for (pair_row = 0; pair_row < 2; pair_row = pair_row + 1) begin : g_row_wire
                     for (offset = 0; offset < NC; offset = offset + 1) begin : g_col_wire
-                        assign lane_sum[pair_row][col_base+offset] =
-                            local_sums[(pair_row*NC+offset)*32 +: 32];
+                        localparam integer ROW = 2*pair_index + pair_row;
+                        localparam integer COL = col_base + offset;
+                        localparam integer WORD = (pair_row*NC + offset)*32;
+                        assign lane_sum[ROW][COL] = local_sums[WORD +: 32];
+                        if (DRAIN_LANES > 1 && ROW > 0) begin : g_shift
+                            assign from_above[WORD +: 32] = lane_sum[ROW-1][COL];
+                        end else begin : g_zero
+                            assign from_above[WORD +: 32] = 32'b0;
+                        end
                     end
                 end
             end
-            for (pair_row = 0; pair_row < 2; pair_row = pair_row + 1) begin : g_row_read
+        end
+        if (DRAIN_LANES > 1) begin : g_vector_read
+            // For C=256 and 32 lanes, each lane selects one of eight bottom-row words.
+            // A short final group presents zero on its unused lanes.
+            for (drain_lane = 0; drain_lane < DRAIN_LANES; drain_lane = drain_lane + 1) begin : g_lane
+                wire [31:0] candidates [0:DRAIN_GROUPS-1];
+                for (group_index = 0; group_index < DRAIN_GROUPS; group_index = group_index + 1) begin : g_group
+                    localparam integer COL = group_index*DRAIN_LANES + drain_lane;
+                    if (COL < C) begin : g_word
+                        assign candidates[group_index] = lane_sum[P-1][COL];
+                    end else begin : g_pad
+                        assign candidates[group_index] = 32'b0;
+                    end
+                end
+                assign drain_sums[32*drain_lane +: 32] = candidates[drain_group];
+            end
+            assign read_sum = 32'b0;
+        end else begin : g_scalar_read
+            localparam integer GROUP_COLS = 32;
+            localparam integer NUM_GROUPS = (C + GROUP_COLS - 1) / GROUP_COLS;
+            localparam integer GROUP_W = (NUM_GROUPS > 1) ? $clog2(NUM_GROUPS) : 1;
+            reg [ROW_W-1:0] read_row_q;
+            reg [GROUP_W-1:0] read_group_q;
+            reg [31:0] read_sum_q;
+            wire [31:0] group_word [0:P-1][0:NUM_GROUPS-1];
+            for (row_index = 0; row_index < P; row_index = row_index + 1) begin : g_row
                 for (group_index = 0; group_index < NUM_GROUPS; group_index = group_index + 1) begin : g_group
                     localparam integer BASE = group_index * GROUP_COLS;
                     localparam integer WORDS = (C-BASE < GROUP_COLS) ? C-BASE : GROUP_COLS;
@@ -78,30 +125,21 @@ module v2_pe_array #(
                     wire [31:0] candidates [0:WORDS-1];
                     reg [31:0] selected_q;
                     for (offset = 0; offset < WORDS; offset = offset + 1) begin : g_word
-                        assign candidates[offset] = lane_sum[pair_row][BASE+offset];
+                        assign candidates[offset] = lane_sum[row_index][BASE+offset];
                     end
-                    // Out-of-range indices of a short last group are never selected upstream.
                     always @(posedge clk)
                         selected_q <= candidates[read_col[SELECT_W-1:0]];
-                    assign group_word[2*pair_index+pair_row][group_index] = selected_q;
+                    assign group_word[row_index][group_index] = selected_q;
                 end
             end
+            always @(posedge clk) begin
+                read_row_q <= read_row;
+                read_group_q <= read_col >> 5;
+                read_sum_q <= group_word[read_row_q][read_group_q];
+            end
+            assign read_sum = read_sum_q;
+            assign drain_sums = '0;
         end
     endgenerate
-
-    generate
-        if (NUM_GROUPS == 1) begin : g_single_group
-            assign read_group = '0;
-        end else begin : g_many_groups
-            assign read_group = read_col[COL_W-1:5];
-        end
-    endgenerate
-
-    // P8/C256 gives sixty-four local 32:1 stages, then a 64:1 stage.
-    always @(posedge clk) begin
-        read_row_q <= read_row;
-        read_group_q <= read_group;
-        read_sum <= group_word[read_row_q][read_group_q];
-    end
 endmodule
 `default_nettype wire

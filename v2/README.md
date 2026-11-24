@@ -1,10 +1,12 @@
-# 3 MiB 片上操作数缓冲与单 digit 平面稀疏 GEMM
+# 3 MiB 片上缓冲与 digit 平面稀疏 GEMM
 
 `v2_buffered_gemm` 是 VC709 的带缓冲顶层，默认 P=8、C=256、K_MAX=768。3 MiB 逻辑容量包括 2,868 KiB 共享 BRAM、12 KiB IA 双缓冲和 192 KiB W4 双缓冲。主机通过 128 位写口一次装入多个 tile，随后用独立的 IA、权重基址选择要计算的 tile。一次装载可只更新 IA，或只更新权重。共享缓冲的地址布局、bank 仲裁和 SmolVLA 调度示例见[接口说明](docs/INTERFACE.md#共享缓冲顶层)。
 
 `v2_gemm_core` 每次 compute 计算一个二位 digit 平面的 P×C 部分和。外部按 K 写入完整 A8/W4 行，命令 `digit_plane[1:0]` 选择 0…3 中的一个平面。前端按每 16 个 K 建立共享有效掩码，依次选出有效 K，以其绝对地址读取权重 SRAM 并送入 PE。全零窗口在稀疏模式中产生零次权重读和零次 PE 发射；最后窗口屏蔽超过 k_last 的位置。
 
-同一平面可跨 K tile 续加。drain 提供未计入 digit 位权的 ACC32 和逐列 PoT 反量化的 FP32。外围可配置平面指数 a+w+2g，让 FP32 表示该平面对完整点积的贡献，再在核外合并各平面。整数全精度对照、浮点舍入边界及配置示例见 [接口合同](docs/INTERFACE.md)。
+**32 路配置**（`ROW_DRAIN_LANES=32`）支持核内位权累加。一次写入 A8/W4，每个平面发一个 compute，依次令 `weight_code=0,1,2,3` 得到完整整数点积，最后统一反量化。32 个反量化器各选一个通道、各锁存一次指数，连续接收这个通道的 8 个 token。每个反量化输入握手只让当前 32 列各下移一格；8 次握手后切换到下一批通道。P8/C256 共 64 次向量传输。命令、末组掩码与背压语义见[接口说明](docs/INTERFACE.md#32-路位权累加与通道优先排出)。
+
+原标量配置（默认参数 0）下，同一平面可跨 K tile 续加。drain 提供未计入 digit 位权的 ACC32 和逐列 PoT 反量化的 FP32。外围可配置平面指数 a+w+2g，让 FP32 表示该平面对完整点积的贡献，再在核外合并各平面。整数全精度对照、浮点舍入边界及配置示例见 [接口合同](docs/INTERFACE.md)。
 
 [修改方案](docs/PLAN.md) · [快速仿真](sim/quick/README.md) · [Phase P 真实输入回放](sim/phasep/README.md) · [UVM](sim/uvm/README.md) · [布局布线](impl/README.md) · [带宽模型](model/bandwidth.md)
 
@@ -32,6 +34,8 @@ P8/C256、两个 K=768 的 tile，输入为同一组合成 A8/W4，所选平面 
 在 chipds 仓库根目录执行。快速回归需要 Python 3 和 Icarus Verilog（含 vvp），也可选 Verilator 或 Synopsys VCS。
 
 ```bash
+# 32 路整核快速检查：四个 compute、一次排出，覆盖反压及跨 K 块累加
+python3 v2/sim/quick/row_profile.py --p 8 --c 256 --lanes 32 --k 17 --tiles 2 --last-k 3
 # 带缓冲顶层：共享存储、tile 装载、PE 发射与结果回读
 bash v2/scripts/run_buffered.sh
 # 小阵列端到端；包含 PE 与反量化单元测试
@@ -55,6 +59,8 @@ bash v2/scripts/run_route.sh build/v2-route-full  8 256 768 5.0
 bash v2/scripts/run_route.sh --buffered build/v2-route-3mib
 # 同一缓冲核，VC709 差分时钟和片内收发寄存器边界
 bash v2/scripts/run_route.sh --buffered-registered build/v2-route-registered
+# 同一注册边界，核内位权累加与 32 路反量化
+bash v2/scripts/run_route.sh --buffered-registered --row32 build/v2-route-row32
 ```
 
 [验证记录](docs/VERIFICATION.md)标明使用的工具及范围。目标器件为 `xc7vx690tffg1761-2`。5 ns 是约束目标。实际资源见 `routed_util.rpt`，完整布线后的 setup/hold 及路由计数见 `summary.csv`。

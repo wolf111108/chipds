@@ -1,6 +1,6 @@
 // File / 文件: v2_buffered_gemm.sv | Author: wolf111108
 // 共享 BRAM 按描述符复制到本地乒乓 bank；计算和装载可并行占用不同 bank。
-// Shared operand BRAM and the existing double-buffered single-plane GEMM core.
+// Shared operand BRAM feeds the double-buffered scalar or row-shift GEMM core.
 // The default VC709 configuration has 2,868 KiB shared + 204 KiB tile storage.
 `timescale 1ns/1ps
 `default_nettype none
@@ -10,6 +10,8 @@ module v2_buffered_gemm #(
     parameter integer C = 256,
     parameter integer K_MAX = 768,
     parameter integer SHARED_WORDS = 183552,
+    parameter integer ROW_DRAIN_LANES = 0, // 0/1: legacy scalar, >=2: weighted row drain.
+    localparam integer LANES = ROW_DRAIN_LANES > 1 ? ROW_DRAIN_LANES : 1,
     localparam integer WORD_AW = (SHARED_WORDS > 1) ? $clog2(SHARED_WORDS) : 1,
     localparam integer K_AW = (K_MAX > 1) ? $clog2(K_MAX) : 1,
     localparam integer ROW_W = (P > 1) ? $clog2(P) : 1,
@@ -52,7 +54,11 @@ module v2_buffered_gemm #(
     output wire [COL_W-1:0]        out_col,
     output wire signed [31:0]      out_acc,
     output wire [31:0]             out_fp32,
-    output wire                    out_last
+    output wire                    out_last,
+    input  wire [1:0]              weight_code,  // ACC term shift = 2*weight_code in row mode.
+    output wire [LANES*32-1:0]     out_acc_vec,
+    output wire [LANES*32-1:0]     out_fp32_vec,
+    output wire [LANES-1:0]        out_lane_mask
 );
     wire core_ready, loader_ready;
     wire tile_bank, act_we, weight_we;
@@ -96,17 +102,20 @@ module v2_buffered_gemm #(
         .tile_addr(tile_addr), .act_data(act_data), .weight_data(weight_data)
     );
 
-    v2_gemm_core #(.P(P), .C(C), .K_MAX(K_MAX)) u_core (
+    v2_gemm_core #(
+        .P(P), .C(C), .K_MAX(K_MAX), .ROW_DRAIN_LANES(ROW_DRAIN_LANES)
+    ) u_core (
         .clk(clk), .rst(rst),
         .act_we(act_we), .act_bank(tile_bank), .act_addr(tile_addr), .act_data(act_data),
         .weight_we(weight_we), .weight_bank(tile_bank), .weight_addr(tile_addr), .weight_data(weight_data),
         .cfg_we(cfg_we), .cfg_col(cfg_col), .cfg_exp(cfg_exp),
         .compute(start_compute), .compute_bank(compute_bank), .first_tile(first_tile),
-        .digit_plane(digit_plane), .k_last(k_last), .skip_enable(skip_enable),
+        .digit_plane(digit_plane), .weight_code(weight_code), .k_last(k_last), .skip_enable(skip_enable),
         .drain(drain && cmd_ready), .cmd_ready(core_ready), .compute_done(compute_done),
         .drain_done(drain_done), .issue_valid(issue_valid), .out_valid(out_valid),
         .out_ready(out_ready), .out_row(out_row), .out_col(out_col), .out_acc(out_acc),
-        .out_fp32(out_fp32), .out_last(out_last)
+        .out_fp32(out_fp32), .out_last(out_last), .out_acc_vec(out_acc_vec),
+        .out_fp32_vec(out_fp32_vec), .out_lane_mask(out_lane_mask)
     );
 endmodule
 

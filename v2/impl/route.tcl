@@ -85,9 +85,12 @@ proc report_buffer_bram {stage shared_words} {
     }
 }
 
-proc implement {v2 p c k period {top v2_gemm_core}} {
+proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0}} {
     set part xc7vx690tffg1761-2
     if {$top ni {v2_gemm_core v2_buffered_gemm v2_buffered_registered}} {error "Unsupported top: $top"}
+    if {![string is integer -strict $row_drain_lanes] || $row_drain_lanes < 0} {
+        error "Expected a nonnegative ROW_DRAIN_LANES"
+    }
     set registered [expr {$top eq "v2_buffered_registered"}]
     set buffered [expr {$top ne "v2_gemm_core"}]
     set period [format %.3f $period]
@@ -115,7 +118,7 @@ proc implement {v2 p c k period {top v2_gemm_core}} {
     foreach f [get_files -quiet *.v] {set_property file_type SystemVerilog $f}
     set_property top $top [current_fileset]
     add_files -fileset constrs_1 -norecurse [file normalize $xdc_file]
-    set generics [list P=$p C=$c K_MAX=$k]
+    set generics [list P=$p C=$c K_MAX=$k ROW_DRAIN_LANES=$row_drain_lanes]
     if {$buffered} {
         set shared_words 183552
         lappend generics SHARED_WORDS=$shared_words
@@ -129,6 +132,7 @@ proc implement {v2 p c k period {top v2_gemm_core}} {
     } else {
         synth_design -top $top -mode out_of_context {*}$generic_args
     }
+    report_utilization -hierarchical -file synth_hierarchy.rpt
     if {$buffered} {report_buffer_bram synth $shared_words}
     if {[llength [get_clocks -quiet core_clk]] != 1 ||
         abs([get_property PERIOD [get_clocks core_clk]] - $period) > 0.001} {
@@ -191,8 +195,8 @@ proc implement {v2 p c k period {top v2_gemm_core}} {
 }
 
 set v2 [file normalize [file join [file dirname [info script]] ..]]
-if {[llength $argv] ni {4 5} || [catch {implement $v2 {*}$argv} message]} {
-    if {![info exists message]} {set message "Expected: P C K_MAX period_ns ?top?"}
+if {[llength $argv] ni {4 5 6} || [catch {implement $v2 {*}$argv} message]} {
+    if {![info exists message]} {set message "Expected: P C K_MAX period_ns ?top? ?row_drain_lanes?"}
     puts stderr $message
     exit 1
 }

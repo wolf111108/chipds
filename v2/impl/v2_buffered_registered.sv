@@ -10,6 +10,10 @@ module v2_buffered_registered #(
     parameter integer C = 256,
     parameter integer K_MAX = 768,
     parameter integer SHARED_WORDS = 183552,
+    parameter integer ROW_DRAIN_LANES = 0,
+    localparam integer LANES = ROW_DRAIN_LANES > 1 ? ROW_DRAIN_LANES : 1,
+    localparam integer DIGIT_CMD_W = ROW_DRAIN_LANES > 1 ? 4 : 2,
+    localparam integer FLAGS_W = ROW_DRAIN_LANES > 1 ? LANES+1 : 1,
     localparam integer WORD_AW = (SHARED_WORDS > 1) ? $clog2(SHARED_WORDS) : 1,
     localparam integer K_AW = (K_MAX > 1) ? $clog2(K_MAX) : 1,
     localparam integer ROW_W = (P > 1) ? $clog2(P) : 1,
@@ -34,7 +38,7 @@ module v2_buffered_registered #(
         logic [COL_W-1:0] cfg_col;
         logic signed [6:0] cfg_exp;
         logic compute, compute_bank, first_tile;
-        logic [1:0] digit_plane;
+        logic [DIGIT_CMD_W-1:0] digit_cmd; // plane in [1:0], optional weight_code in [3:2].
         logic [K_AW-1:0] k_last;
         logic skip_enable, drain, out_ready;
     } launch_t;
@@ -43,9 +47,9 @@ module v2_buffered_registered #(
         logic cmd_ready, compute_done, drain_done, issue_valid, out_valid;
         logic [ROW_W-1:0] out_row;
         logic [COL_W-1:0] out_col;
-        logic signed [31:0] out_acc;
-        logic [31:0] out_fp32;
-        logic out_last;
+        logic [LANES*32-1:0] out_acc;
+        logic [LANES*32-1:0] out_fp32;
+        logic [FLAGS_W-1:0] out_flags; // last in bit 0, optional lane mask above it.
     } capture_t;
 
     (* DONT_TOUCH = "yes", SHREG_EXTRACT = "no" *) launch_t launch_q = '0;
@@ -53,17 +57,41 @@ module v2_buffered_registered #(
     wire launch_t cmd = launch_q;
     wire capture_t result;
 
-    // Use one local XOR per captured bit. The shift and feedback only drive
-    // the fixture FFs; there is no combinational feedback through the DUT.
+    wire [1:0] weight_code;
+    wire [LANES-1:0] lane_mask;
+    wire last;
+    generate
+        if (ROW_DRAIN_LANES > 1) begin : g_vector_ports
+            assign weight_code = cmd.digit_cmd[3:2];
+            assign result.out_flags = {lane_mask, last};
+        end else begin : g_scalar_ports
+            assign weight_code = 2'b0;
+            assign result.out_flags = last;
+        end
+    endgenerate
+
+    // Fold all captured chunks into the launch ring, including vector bits
+    // above its width. The DUT sees a registered sink and independent ready.
+    localparam integer LAUNCH_BITS = $bits(launch_t);
+    function automatic [LAUNCH_BITS-1:0] fold_capture(input capture_t captured);
+        integer offset;
+        begin
+            fold_capture = '0;
+            for (offset = 0; offset < $bits(capture_t); offset = offset + LAUNCH_BITS)
+                fold_capture = fold_capture ^ LAUNCH_BITS'(captured >> offset);
+        end
+    endfunction
     always @(posedge clk) begin
-        // rst is the high bit of launch_t. Invert it on wrap to seed the ring.
-        launch_q <= (launch_q << 1) ^ launch_t'(!cmd.rst) ^ launch_t'(capture_q);
+        launch_q <= (launch_q << 1) ^ LAUNCH_BITS'(!cmd.rst) ^ fold_capture(capture_q);
         capture_q <= result;
     end
-    assign led_observe = capture_q.out_last;
+    assign led_observe = capture_q.out_flags[0];
 
     (* KEEP_HIERARCHY = "yes" *)
-    v2_buffered_gemm #(.P(P), .C(C), .K_MAX(K_MAX), .SHARED_WORDS(SHARED_WORDS)) u_dut (
+    v2_buffered_gemm #(
+        .P(P), .C(C), .K_MAX(K_MAX), .SHARED_WORDS(SHARED_WORDS),
+        .ROW_DRAIN_LANES(ROW_DRAIN_LANES)
+    ) u_dut (
         .clk(clk), .rst(cmd.rst),
         .wr_valid(cmd.wr_valid), .wr_ready(result.wr_ready),
         .wr_word_addr(cmd.wr_word_addr), .wr_data(cmd.wr_data),
@@ -74,12 +102,13 @@ module v2_buffered_registered #(
         .load_done(result.load_done), .load_error(result.load_error),
         .cfg_we(cmd.cfg_we), .cfg_col(cmd.cfg_col), .cfg_exp(cmd.cfg_exp),
         .compute(cmd.compute), .compute_bank(cmd.compute_bank), .first_tile(cmd.first_tile),
-        .digit_plane(cmd.digit_plane), .k_last(cmd.k_last), .skip_enable(cmd.skip_enable),
+        .digit_plane(cmd.digit_cmd[1:0]), .weight_code(weight_code), .k_last(cmd.k_last), .skip_enable(cmd.skip_enable),
         .drain(cmd.drain), .cmd_ready(result.cmd_ready), .compute_done(result.compute_done),
         .drain_done(result.drain_done), .issue_valid(result.issue_valid),
         .out_valid(result.out_valid), .out_ready(cmd.out_ready),
         .out_row(result.out_row), .out_col(result.out_col),
-        .out_acc(result.out_acc), .out_fp32(result.out_fp32), .out_last(result.out_last)
+        .out_acc(), .out_fp32(), .out_last(last), // Lane zero is included in both vectors.
+        .out_acc_vec(result.out_acc), .out_fp32_vec(result.out_fp32), .out_lane_mask(lane_mask)
     );
 endmodule
 
