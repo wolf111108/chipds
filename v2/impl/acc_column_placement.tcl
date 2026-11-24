@@ -124,13 +124,35 @@ proc acc_column_placement::plan {sites anchors p c} {
     set count [llength $candidates]
     set needed [expr {$c - [dict size $stacks_by_col]}]
     if {$count < $needed} {error "Found $count free $p-high DSP stacks, need $needed"}
-    # Quantile sampling spreads the fixed ACCs over usable DSP capacity. Nearby
-    # logical columns still choose neighboring stacks, helping shared multipliers.
+    # Select the same quantiles before changing the traversal: the number of
+    # stacks reserved for ACCs in each region stays fixed.
+    set by_band [dict create]
+    for {set i 0} {$i < $needed} {incr i} {
+        set index [expr {(2*$i+1)*$count/(2*$needed)}]
+        set stack [lindex $candidates $index]
+        lassign $stack x y
+        set region [dict get $sites DSP48_X${x}Y${y}]
+        if {![regexp {^X([0-9]+)Y([0-9]+)$} $region -> rx ry]} {
+            error "Expected a 7-series clock region, got '$region'"
+        }
+        dict lappend by_band $rx [list $ry $stack]
+    }
+
+    # Enter each clock-region X band at the Y end where the last band exited.
+    # lsort is stable: stacks within a single region retain their DSP X/Y order.
+    set ordered {}
+    set direction -increasing
+    foreach rx [lsort -integer [dict keys $by_band]] {
+        foreach entry [lsort -integer -index 0 $direction [dict get $by_band $rx]] {
+            lappend ordered [lindex $entry 1]
+        }
+        set direction [expr {$direction eq "-increasing" ? "-decreasing" : "-increasing"}]
+    }
+
     set i 0
     for {set col 0} {$col < $c} {incr col} {
         if {[dict exists $stacks_by_col $col]} {continue}
-        set index [expr {(2*$i+1)*$count/(2*$needed)}]
-        dict set stacks_by_col $col [lindex $candidates $index]
+        dict set stacks_by_col $col [lindex $ordered $i]
         incr i
     }
     return $stacks_by_col

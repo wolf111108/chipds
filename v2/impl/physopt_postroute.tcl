@@ -13,6 +13,8 @@ set shared_words [expr {[llength $argv] > 3 ? [lindex $argv 3] : 183552}]
 if {$out eq ""} {error "Expected: <out_dir> <source_dcp> ?directive? ?shared_words?"}
 if {![file isfile $source_dcp]} {error "Missing routed checkpoint: $source_dcp"}
 
+source [file join [file dirname [info script]] setup_endpoints.tcl]
+
 proc read_text {path} {
     set fh [open $path r]
     set data [read $fh]
@@ -28,19 +30,6 @@ proc route_count {report label} {
     set pattern [format {# of %s\.+\s*:\s*([0-9,]+)} $label]
     if {![regexp -nocase $pattern $report -> count]} {error "Missing route counter: $label"}
     return [string map {, ""} $count]
-}
-proc slack_summary {timing_report} {
-    set found_header 0
-    foreach line [split $timing_report "\n"] {
-        if {[string match "*WNS(ns)*WHS(ns)*WPWS(ns)*" $line]} {
-            set found_header 1
-        } elseif {$found_header && [scan $line "%f %f %d %d %f %f %d %d %f %f %d %d" \
-                    wns tns sf st whs ths hf ht wpws tpws pf pt] == 12} {
-            if {$st == 0 || $ht == 0} {error "No setup or hold endpoints in timing summary"}
-            return [list $wns $tns $sf $whs $ths $hf $wpws $pf]
-        }
-    }
-    error "Missing design timing summary in routed_timing.rpt"
 }
 proc stage_reports {stage} {
     report_utilization -file ${stage}_util.rpt
@@ -115,6 +104,7 @@ write_checkpoint -force ${top}_physopt_routed.dcp
 lassign [slack_summary [read_text routed_timing.rpt]] wns tns sf whs ths hf wpws pf
 set dsp_count [llength [get_cells -quiet -hierarchical -filter {REF_NAME == DSP48E1}]]
 write_text summary.csv "top,directive,dsp48e1,full_nets,route_errors,wns_ns,tns_ns,setup_failing,whs_ns,ths_ns,hold_failing,wpws_ns,pulse_failing\n$top,$directive,$dsp_count,$full,$errors,$wns,$tns,$sf,$whs,$ths,$hf,$wpws,$pf"
+report_setup_endpoints routed_setup_endpoints.tsv $sf
 if {$sf || $hf || $pf} {
     write_text stage.txt physopt_timing_failed
     error "phys_opt, timing missed: WNS=$wns WHS=$whs WPWS=$wpws ns (summary.csv)"

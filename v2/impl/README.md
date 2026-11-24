@@ -63,7 +63,26 @@ bash v2/scripts/run_route.sh --buffered-registered --row32 --acc-column-placemen
 
 RTL 通过 DSP 的 P 输出和下一行的 A:B 输入传值。约束缩短两个端点的物理距离，实际走线和延迟由布线报告给出。固定 2,048 个 ACC 后，可在同一报告中复核乘法 DSP 到 ACC、底行到反量化器的路径。
 
-在仓库根目录运行 `tclsh v2/impl/test_acc_column_placement.tcl` 可单独验证布局算法，覆盖预占站点、已有 LOC、站点间断和时钟区域边界。
+### 连续 8 通道的底行读出
+
+每个 row32 lane 从连续 8 列的底行 ACC 读数。约束脚本先按原来的分位点选出 DSP 栈，再按时钟区域分配逻辑列。在 VC709 的 X0 区域带从 Y0 走到 Y9，进入 X1 后从 Y9 走回 Y0，各区域内部保留原有站点顺序。已有 LOC 固定的列沿用其站点。约束运行的 `config.txt` 记录 `acc_stack_order=serpentine_after_quantiles`。
+
+在 `1722bbf` 的站点表上，这个顺序让通道 99 和 100 从 X0Y9 接到 X1Y9。lane 12 的 8 个底行输入的 DSP Y 跨度从 190 降到 10，32 路的最大跨度从 190 降到 30。这些数字取第 7 行 DSP 的坐标。5 ns 时序以新运行的 `summary.csv` 为准。[上一版站点表](../docs/evidence/vivado_p8_c256_k768_5ns_row32_lane_1722bbf/acc_placement_plan.csv)
+
+在仓库根目录可用以下命令验证站点顺序，并和 `1722bbf` 的布线结果对照。
+
+```bash
+tclsh v2/impl/test_acc_column_placement.tcl
+bash v2/scripts/run_route.sh --buffered-registered --row32 --acc-column-placement build/v2r-row32-serpentine
+```
+
+布线后的 `routed_setup_endpoints.tsv` 按负 setup 端点列出各自最差的路径，可按起点和终点统计底行读出、同步复位等路径。对于已有的 routed DCP，可单独导出同一份表。以下命令使用上一轮运行的目录名。
+
+```bash
+vivado -mode batch -source v2/impl/route.tcl -tclargs --setup-endpoints \
+  build/v2r-row32-lane/v2_buffered_registered_routed.dcp \
+  build/v2r-row32-lane/routed_setup_endpoints.tsv
+```
 
 ## 布线后 phys_opt_design
 

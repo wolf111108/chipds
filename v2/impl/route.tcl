@@ -3,6 +3,8 @@
 # 中文：对 VC709 上的独立矩阵核心执行布局布线，分别报告内部和接口时序。
 # Run via v2/scripts/run_route.sh. All generated files are relative to the run directory.
 
+source [file join [file dirname [info script]] setup_endpoints.tcl]
+
 proc read_text {path} {
     set fh [open $path r]
     set data [read $fh]
@@ -20,22 +22,6 @@ proc route_count {report label} {
     set pattern [format {# of %s\.+\s*:\s*([0-9,]+)} $label]
     if {![regexp -nocase $pattern $report -> count]} {error "Missing route counter: $label"}
     return [string map {, ""} $count]
-}
-
-proc slack_summary {timing_report} {
-    # Global design summary covers setup, hold and pulse width. Save the negative
-    # slack totals as well so that failing runs can be compared at fixed scale.
-    set found_header 0
-    foreach line [split $timing_report "\n"] {
-        if {[string match "*WNS(ns)*WHS(ns)*WPWS(ns)*" $line]} {
-            set found_header 1
-        } elseif {$found_header && [scan $line "%f %f %d %d %f %f %d %d %f %f %d %d" \
-                    wns tns sf st whs ths hf ht wpws tpws pf pt] == 12} {
-            if {$st == 0 || $ht == 0} {error "No setup or hold endpoints in timing summary"}
-            return [list $wns $tns $sf $whs $ths $hf $wpws $pf]
-        }
-    }
-    error "Missing design timing summary in routed_timing.rpt"
 }
 
 proc stage_reports {stage} {
@@ -104,7 +90,7 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     if {$acc_placement eq "columns" && $row_drain_lanes != 32} {
         error "ACC column placement requires ROW_DRAIN_LANES=32"
     }
-    set impl_scripts [list [file join $v2 impl route.tcl]]
+    set impl_scripts [list [file join $v2 impl route.tcl] [file join $v2 impl setup_endpoints.tcl]]
     if {$row_drain_lanes == 32} {
         set adjacency_script [file join $v2 impl acc_column_placement.tcl]
         lappend impl_scripts $adjacency_script
@@ -144,7 +130,9 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     }
     set generic_args {}
     foreach generic $generics {lappend generic_args -generic $generic}
-    write_text config.txt "tool=[version -short]\npart=$part\ntop=$top\ngenerics=$generics\nperiod_ns=$period\nthreads=4\nacc_placement=$acc_placement\nimpl_scripts=$impl_scripts\nfiles=[join $files \n]"
+    set placement_info "acc_placement=$acc_placement"
+    if {$acc_placement eq "columns"} {append placement_info "\nacc_stack_order=serpentine_after_quantiles"}
+    write_text config.txt "tool=[version -short]\npart=$part\ntop=$top\ngenerics=$generics\nperiod_ns=$period\nthreads=4\n$placement_info\nimpl_scripts=$impl_scripts\nfiles=[join $files \n]"
     write_text stage.txt synth_design
     if {$registered} {
         synth_design -top $top {*}$generic_args
@@ -228,11 +216,21 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     write_checkpoint -force ${top}_routed.dcp
     lassign [slack_summary [read_text routed_timing.rpt]] wns tns sf whs ths hf wpws pf
     write_text summary.csv "p,c,k_max,period_ns,dsp48e1_synth,full_nets,route_errors,wns_ns,tns_ns,setup_failing,whs_ns,ths_ns,hold_failing,wpws_ns,pulse_failing\n$p,$c,$k,$period,$dsp_count,$full,$errors,$wns,$tns,$sf,$whs,$ths,$hf,$wpws,$pf"
+    report_setup_endpoints routed_setup_endpoints.tsv $sf
     if {$sf || $hf || $pf} {
         write_text stage.txt routed_timing_failed
         error "Routed, timing missed: WNS=$wns WHS=$whs WPWS=$wpws ns (summary.csv)"
     }
     write_text stage.txt complete
+}
+
+# Report an existing checkpoint without re-running implementation.
+if {[lindex $argv 0] eq "--setup-endpoints"} {
+    if {[llength $argv] != 3} {error "Expected: --setup-endpoints routed.dcp output.tsv"}
+    open_checkpoint [lindex $argv 1]
+    set summary [report_timing_summary -delay_type min_max -return_string]
+    report_setup_endpoints [lindex $argv 2] [lindex [slack_summary $summary] 2]
+    exit 0
 }
 
 set v2 [file normalize [file join [file dirname [info script]] ..]]
