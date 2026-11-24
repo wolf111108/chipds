@@ -29,6 +29,17 @@ P8/C256、两个 K=768 的 tile，输入为同一组合成 A8/W4，所选平面 
 
 [小阵列原始计数](docs/evidence/small_metrics.json) · [目标规模原始计数和输入哈希](docs/evidence/full_metrics.json)
 
+## Phase P 连续回放
+
+在保存 Phase P trace 的机器上运行回放，可测量真实 A8/W4 在双缓冲调度下的周期。
+
+```bash
+bash v2/scripts/run_phasep.sh smoke --architecture row32 --sim vcs
+bash v2/scripts/run_phasep.sh full --architecture row32 --sim vcs
+```
+
+Phase P 回放默认采用 row32，对全部选定 tile 连续仿真，dense 和 skip 各运行一次。第一块从 bank 0 冷启动，计算期间可向另一 bank 装载下一块。同一块的四个 digit 平面共用一次装载。计时从第一次写本地 SRAM 持续到末块排空完成，包含首块预装、实际重叠和末块 drain。`--schedule serialized` 可复现早期逐 tile 独立运行的结果。逐块计数、对照命令和测量边界见 [Phase P 回放说明](sim/phasep/README.md)。
+
 ## 在服务器复现
 
 在 chipds 仓库根目录执行。快速回归需要 Python 3 和 Icarus Verilog（含 vvp），也可选 Verilator 或 Synopsys VCS。

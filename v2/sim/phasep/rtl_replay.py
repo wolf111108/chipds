@@ -16,26 +16,24 @@ def load_driver(path):
     return module
 
 
-def read_channel_major(capture, expected, lanes):
-    """Resolve actual handshake coordinates into the trace's natural [token, channel] layout."""
+def read_channel_output(stream, expected, lanes, tile_id=None):
+    """Reconstruct one tile from physical row32 handshakes; a continuous stream also tags the tile."""
     p, c = expected.shape
     words = np.empty((p, c, 2), dtype=np.uint32)
-    with capture.open(encoding="ascii") as stream:
-        for base in range(0, c, lanes):
-            for token in reversed(range(p)):
-                for channel in range(base, min(c, base+lanes)):
-                    record = stream.readline().split()
-                    if len(record) != 4 or (int(record[0]), int(record[1])) != (token, channel):
-                        raise ValueError(f"Expected output ({token},{channel}), got {record} in {capture}")
-                    words[token, channel] = (int(record[2], 16), int(record[3], 16))
-        if stream.read().strip():
-            raise ValueError(f"Unexpected extra output in {capture}")
+    prefix = () if tile_id is None else (tile_id,)
+    for base in range(0, c, lanes):
+        for token in reversed(range(p)):
+            for channel in range(base, min(c, base+lanes)):
+                coord = prefix + (token, channel)
+                record = stream.readline().split()
+                if len(record) != len(coord)+2 or tuple(map(int, record[:-2])) != coord:
+                    raise ValueError(f"Expected output {coord}, got {record} in {stream.name}")
+                words[token, channel] = int(record[-2], 16), int(record[-1], 16)
     acc = words[:, :, 0].view(np.int32)
     if not np.array_equal(acc, expected):
-        raise ValueError(f"Captured RTL ACC mismatch in {capture}")
-    # Phase P uses exponent zero to compare the captured integer normal branch.
+        raise ValueError(f"Captured RTL ACC mismatch in {stream.name}, tile {tile_id}")
     if not np.array_equal(words[:, :, 1], expected.astype(np.float32).view(np.uint32)):
-        raise ValueError(f"Captured RTL FP32 mismatch in {capture}")
+        raise ValueError(f"Captured RTL FP32 mismatch at exponent zero in {stream.name}, tile {tile_id}")
     return acc
 
 
@@ -137,7 +135,11 @@ class Replay:
                                                self.lanes, skip=(mode == "skip"))
             tile, = stats["tiles"]
             planes = tile["compute"]
-            records.append(dict(mode=mode, acc=read_channel_major(capture, expected, self.lanes), planes=planes,
+            with capture.open(encoding="ascii") as stream:
+                acc = read_channel_output(stream, expected, self.lanes)
+                if stream.read().strip():
+                    raise ValueError(f"Unexpected extra output in {capture}")
+            records.append(dict(mode=mode, acc=acc, planes=planes,
                                 issued_groups=sum(cmd["issued_groups"] for cmd in planes),
                                 compute_cycles=sum(cmd["compute_cycles"] for cmd in planes),
                                 local_load_cycles=tile["load_cycles"], output_beats=stats["output_beats"],

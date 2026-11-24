@@ -1,6 +1,7 @@
 """Run a Phase P trace through the chipds direct-SRAM core on the machine holding the data."""
 import argparse
 from contextlib import ExitStack
+from itertools import zip_longest
 import csv
 import hashlib
 import json
@@ -12,6 +13,7 @@ import numpy as np
 
 from operands import Trace, issue_count, signed_digits, tile_inputs
 from rtl_replay import Replay
+from stream_replay import StreamReplay
 
 
 def artifacts(root, bench):
@@ -61,69 +63,125 @@ def origins(stage, m, n, p, c):
     return [(i, j) for i in range(0, m, p) for j in range(0, n, c)]
 
 
+def tiles_for(trace, args, selected, coords):
+    for step in trace.iter_steps(selected):
+        for m0, n0 in coords:
+            tile = tile_inputs(step, m0, n0, args.p, args.c)
+            coord = dict(step=step.index, m0=m0, n0=n0, valid_m=tile.valid_m, valid_n=tile.valid_n)
+            normal = step.normal[m0:m0+tile.valid_m, n0:n0+tile.valid_n]
+            yield coord, tile, normal
+
+
+def serialized_tiles(trace, args, selected, coords, runner):
+    for coord, tile, normal in tiles_for(trace, args, selected, coords):
+        if args.architecture == "row32":
+            records = runner.run_resident_tile(tile.a, tile.w)
+            sums_by_mode = {r["mode"]: r["acc"].astype(np.int64) for r in records}
+        else:
+            sums, kept = zip(*(tile.plane(g) for g in range(4)))
+            records = runner.run_tile(tile.a, tile.w, sums, kept)
+            sums_by_mode = {mode: np.zeros((args.p, args.c), dtype=np.int64) for mode in ("dense", "skip")}
+            for r in records:
+                sums_by_mode[r["mode"]] += r["acc"].astype(np.int64) << (2*r["plane"])
+        n0 = coord["n0"]
+        bias = trace.bias[n0:n0+tile.valid_n]
+        for mode, acc in sums_by_mode.items():
+            if not np.array_equal(acc[:tile.valid_m, :tile.valid_n] + bias, normal):
+                raise ValueError(f"Reconstructed {mode} output mismatch at {coord}")
+        yield coord, records
+
+
+def streaming_tiles(trace, args, selected, coords, runner):
+    # Retain only the oracle (~4.4 MiB for the 560-tile capture) and coordinates.
+    # A/W rows are spooled once and consumed by both simulator processes.
+    references = []
+    tile_coords = []
+
+    def inputs():
+        for coord, tile, normal in tiles_for(trace, args, selected, coords):
+            n0 = coord["n0"]
+            expected = np.zeros((args.p, args.c), dtype=np.int32)
+            # Trace.iter_steps already proved captured normal_i32 = A8 @ W4.T + bias.
+            # Subtract in 64 bits before comparing to the core's pre-bias ACC32.
+            expected[:tile.valid_m, :tile.valid_n] = normal.astype(np.int64) - trace.bias[n0:n0+tile.valid_n]
+            references.append((expected, [issue_count(signed_digits(tile.a, g)) for g in range(4)]))
+            tile_coords.append(coord)
+            yield tile.a, tile.w
+
+    runner.stage_tiles(inputs())
+    for mode in ("dense", "skip"):
+        print(f"{mode}: running {len(tile_coords)} output tiles in one simulation", flush=True)
+        runner.run_mode(mode)
+    # Exhaust both parsers, including their final EOF and completion checks.
+    for coord, dense, skip in zip_longest(tile_coords, runner.records("dense", references),
+                                         runner.records("skip", references)):
+        if coord is None or dense is None or skip is None:
+            raise ValueError("Stream output count differs from staged tile count")
+        yield coord, (dense, skip)
+
+
 def simulate(trace, args, selected, out):
     repo = args.repo.resolve()
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
                           capture_output=True, text=True)
-    runner = Replay(repo, out / "sim", args.sim, args.p, args.c, args.k_max, args.lanes)
-    sources = artifacts(repo, runner.top)
     row32 = args.architecture == "row32"
-    modes = ("dense", "skip")
+    streaming = args.schedule == "streaming"
+    runner_args = (repo, out / "sim", args.sim, args.p, args.c, args.k_max, args.lanes)
+    coords = origins(args.stage, trace.m, trace.n, args.p, args.c)
+    if streaming:
+        runner = StreamReplay(*runner_args, trace.k)
+        measurements = streaming_tiles(trace, args, selected, coords, runner)
+    else:
+        runner = Replay(*runner_args)
+        measurements = serialized_tiles(trace, args, selected, coords, runner)
+
     fields = ("issued_groups", "compute_cycles", "local_load_cycles",
               "drain_cycles", "end_to_end_cycles", "output_beats")
     if row32:
         fields += ("pe_group_shifts", "scale_loads", "pe_stall_cycles")
+    if streaming:
+        fields += ("load_compute_overlap_cycles", "load_drain_overlap_cycles", "load_unoverlapped_cycles")
+    modes = ("dense", "skip")
     totals = {mode: dict.fromkeys(fields, 0) for mode in modes}
-    coords = origins(args.stage, trace.m, trace.n, args.p, args.c)
-    valid_outputs = 0
-    tiles = 0
-    writer = None
+    boundaries = {mode: {} for mode in modes}
+    tiles = valid_outputs = 0
+    writer = plane_writer = None
     with ExitStack() as files:
         f = files.enter_context((out / "rtl_cycles.csv").open("w", newline=""))
         if row32:
             pf = files.enter_context((out / "rtl_plane_cycles.csv").open("w", newline=""))
-            plane_writer = None
-        for step in trace.iter_steps(selected):
-            for m0, n0 in coords:
-                tile = tile_inputs(step, m0, n0, args.p, args.c)
-                coord = dict(step=step.index, m0=m0, n0=n0, valid_m=tile.valid_m, valid_n=tile.valid_n)
+        for coord, records in measurements:
+            for record in records:
+                mode = record["mode"]
+                row = dict(**coord, mode=mode)
                 if row32:
-                    records = runner.run_resident_tile(tile.a, tile.w)
-                    combined = {}
+                    for cmd in record["planes"]:
+                        plane_row = dict(**coord, mode=mode, plane=cmd["plane"],
+                                         issued_groups=cmd["issued_groups"], compute_cycles=cmd["compute_cycles"])
+                        if streaming:
+                            plane_row.update(compute_start=cmd["compute_start"], compute_done=cmd["compute_done"])
+                        plane_writer = write_row(plane_writer, pf, plane_row)
                 else:
-                    sums, kept = zip(*(tile.plane(g) for g in range(4)))
-                    records = runner.run_tile(tile.a, tile.w, sums, kept)
-                    combined = {mode: np.zeros((args.p, args.c), dtype=np.int64) for mode in modes}
-                for record in records:
-                    mode = record["mode"]
-                    metrics = {key: record[key] for key in fields}
-                    if row32:
-                        combined[mode] = record["acc"].astype(np.int64)
-                        for command in record["planes"]:
-                            plane_row = dict(**coord, mode=mode, plane=command["plane"],
-                                             issued_groups=command["issued_groups"],
-                                             compute_cycles=command["compute_cycles"])
-                            plane_writer = write_row(plane_writer, pf, plane_row)
-                        row = dict(**coord, mode=mode, **metrics)
-                    else:
-                        g = record["plane"]
-                        combined[mode] += record["acc"].astype(np.int64) << (2*g)
-                        row = dict(**coord, plane=g, mode=mode, **metrics)
-                    writer = write_row(writer, f, row)
-                    for key, value in metrics.items():
-                        totals[mode][key] += value
-                m1, n1 = m0 + tile.valid_m, n0 + tile.valid_n
-                for mode in modes:
-                    result = combined[mode][:tile.valid_m, :tile.valid_n] + trace.bias[n0:n1]
-                    if not np.array_equal(result, step.normal[m0:m1, n0:n1]):
-                        raise ValueError(f"Reconstructed {mode} output mismatch at step {step.index}, "
-                                         f"tile origin ({m0}, {n0})")
-                valid_outputs += tile.valid_m * tile.valid_n
-                tiles += 1
+                    row = dict(**coord, plane=record["plane"], mode=mode)
+                if streaming:
+                    row.update({k: record[k] for k in ("tile_id", "bank", "load_start", "load_end", "compute_start",
+                                                       "compute_done", "drain_start", "last_out", "drain_done")})
+                    if tiles == 0:
+                        boundaries[mode].update(first_load_start=record["load_start"],
+                                                first_drain_done=record["drain_done"])
+                    boundaries[mode]["last_drain_done"] = record["drain_done"]
+                for key in fields:
+                    row[key] = record[key]
+                    totals[mode][key] += record[key]
+                writer = write_row(writer, f, row)
+            valid_outputs += coord["valid_m"] * coord["valid_n"]
+            tiles += 1
+            if (coord["m0"], coord["n0"]) == coords[-1]:
                 f.flush()
                 if row32:
                     pf.flush()
-            print(f"step {step.index}: {len(coords)} output tile(s) passed in both modes", flush=True)
+                print(f"step {coord['step']}: {len(coords)} output tile(s) passed in both modes", flush=True)
+
     metadata = {}
     if row32:
         metadata.update(sram_loads_per_mode=tiles, drains_per_mode=tiles,
@@ -133,14 +191,25 @@ def simulate(trace, args, selected, out):
                         output_beat_event="out_valid && out_ready",
                         scale_reuse="latch per-channel exponents on the first accepted token of each group "
                                     "and reuse them for all tokens in that group")
+    if streaming:
+        for mode, bounds in boundaries.items():
+            elapsed = bounds["last_drain_done"] - bounds["first_load_start"] + 1
+            if elapsed != totals[mode]["end_to_end_cycles"]:
+                raise ValueError(f"{mode}: tile intervals do not sum to observed makespan")
+            bounds["cold_tile_cycles"] = bounds["first_drain_done"] - bounds["first_load_start"] + 1
+            bounds["mean_cycles_between_completions"] = (
+                (bounds["last_drain_done"] - bounds["first_drain_done"]) / (tiles-1) if tiles > 1 else None)
+        metadata["stream_timing"] = boundaries
+    speedup_name = "streaming_core_speedup" if streaming else "serialized_core_speedup"
+    metadata[speedup_name] = totals["dense"]["end_to_end_cycles"] / totals["skip"]["end_to_end_cycles"]
     return dict(simulator=args.sim, dut="v2_gemm_core/direct local SRAM", **metadata,
+                schedule=args.schedule, simulator_runs_per_mode=1 if streaming else (tiles if row32 else 4*tiles),
                 dsp_model="behavioral", output_backpressure=False, local_git_head=head.stdout.strip(),
-                source_sha256=sources, k_max=args.k_max, output_tiles=tiles,
+                source_sha256=artifacts(repo, runner.top), k_max=args.k_max, output_tiles=tiles,
                 unique_outputs_checked_per_mode=valid_outputs, plane_commands_per_mode=4*tiles,
                 totals=totals,
                 measured_skip_fraction=1-totals["skip"]["issued_groups"]/totals["dense"]["issued_groups"],
-                compute_speedup=totals["dense"]["compute_cycles"]/totals["skip"]["compute_cycles"],
-                serialized_core_speedup=totals["dense"]["end_to_end_cycles"]/totals["skip"]["end_to_end_cycles"])
+                compute_speedup=totals["dense"]["compute_cycles"]/totals["skip"]["compute_cycles"])
 
 
 def main():
@@ -149,8 +218,10 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="local chipds checkout")
     parser.add_argument("--trace", type=Path, help="trace directory (default: Phase P trace under --repo/data)")
     parser.add_argument("--sim", choices=("vcs", "verilator", "iverilog"), default="vcs")
-    parser.add_argument("--architecture", choices=("scalar", "row32"), default="scalar",
-                        help="scalar baseline, or in-core four-plane accumulation and vector drain")
+    parser.add_argument("--architecture", choices=("scalar", "row32"), default="row32",
+                        help="row32 continuous replay (default), or the original scalar baseline")
+    parser.add_argument("--schedule", choices=("streaming", "serialized"),
+                        help="row32 defaults to streaming with alternating SRAM banks; scalar uses serialized")
     parser.add_argument("--lanes", type=int, help="row32 dequantizers and results per beat (default: 32)")
     parser.add_argument("--p", type=int, default=8)
     parser.add_argument("--c", type=int, default=256)
@@ -158,6 +229,10 @@ def main():
     parser.add_argument("--steps", type=int, nargs="+", help="default: step 0 for smoke, all otherwise")
     parser.add_argument("--out", type=Path, help="new directory; otherwise create a unique build directory")
     args = parser.parse_args()
+    if args.schedule is None:
+        args.schedule = "streaming" if args.architecture == "row32" else "serialized"
+    if args.schedule == "streaming" and args.architecture != "row32":
+        parser.error("--schedule streaming requires --architecture row32")
     if args.p < 2 or args.p % 2 or args.c < 1 or not 1 <= args.k_max <= 768:
         parser.error("Expected even P >= 2, positive C, and 1 <= K_MAX <= 768")
     if args.architecture == "row32" and args.lanes is None:
@@ -191,7 +266,7 @@ def main():
         report.update(simulate(trace, args, selected, out))
     report["status"] = "PASS"
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
-    for key in ("predicted_skip_fraction", "measured_skip_fraction", "compute_speedup", "serialized_core_speedup"):
+    for key in ("predicted_skip_fraction", "measured_skip_fraction", "compute_speedup", "streaming_core_speedup", "serialized_core_speedup"):
         if key in report:
             print(f"{key} = {report[key]:.6f}")
     print(f"PASS {out / 'summary.json'}")
