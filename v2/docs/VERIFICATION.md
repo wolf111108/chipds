@@ -26,6 +26,19 @@ yosys -p 'read_verilog -sv v2/rtl/v2_dequant.sv v2/rtl/v2_row_drain.sv; chparam 
 yosys -p 'read_verilog -sv v2/rtl/v2_pe*.sv; chparam -set P 8 -set C 256 -set DRAIN_LANES 32 v2_pe_array; synth_xilinx -family xc7 -top v2_pe_array -noiopad -noclkbuf; stat'
 ```
 
+### row32 的 VC709 5 ns 布线：未通过（拥塞）
+
+`--buffered-registered --row32` 在 `ed08666` 上以 5 ns 约束完整实现，流程在布线阶段终止，没有产生 `summary.csv`、`routed_timing.rpt` 或检查点。可布网络 165,424 条全部未布通，`route_status.rpt` 的 `# of unrouted nets` 与可布总数相同。日志给出的原因是拥塞：
+
+```
+ERROR: [Route 35-3] Design is not routable as its congestion level is 6.
+Congested clusters found at Level 6  (Direction: North, South)
+```
+
+`placed_congestion.rpt` 中两个 6 级窗口都横跨约 60 个以上 CLB 行或列，主体是 `u_dut/u_core/u_v2_pe_array`；North 窗口的 RAMB 占 90%、DSP 占 100%，几乎没有可用布线资源。布局后的估算时序已显示问题：`opt_timing.rpt` 的 setup WNS 为 +0.733 ns，布局后降到 −1.262 ns（10,730 个失败端点），phys_opt 后仍为 −1.218 ns。资源为 42,211 个 LUT、65,032 个触发器、749 个 BRAM tile、2,388 个 DSP48E1，其中触发器比 scalar 片内寄存器版本（`fb080fe`）多 42%。[失败原始报告](evidence/vivado_p8_c256_k768_5ns_row32_ed08666/README.md)
+
+因此 **row32 的功能与周期证据有效，200 MHz 物理验收尚未取得**；scalar 排出通路仍是目前唯一完成 5 ns 布线的配置（见下节）。
+
 ## 3 MiB 共享缓冲系统
 
 ### Vivado 2018.3 的 5 ns 基线
@@ -104,6 +117,18 @@ yosys -p 'read_verilog -sv v2/rtl/*.sv; synth_xilinx -family xc7 -top v2_buffere
 `full` 的周期总量：`issued_groups` 1,612,800 → 1,176,960，`compute_cycles` 1,632,960 → 1,207,440；`local_load_cycles`（1,612,800）与 `drain_cycles`（4,605,440）在两种模式下相同，因此 `end_to_end_cycles` 只从 7,853,440 降到 7,427,920。逐平面跳过率为 1.32% / 2.33% / 10.63% / 93.81%（平面 0…3），各平面发射数与 `issue_prediction.csv` 逐项相等。[原始 CSV、JSON 与索引](evidence/phasep_full_817e6f6/README.md)
 
 测量边界为 `v2_gemm_core` 直连本地双 bank SRAM，行为级 DSP，输出端持续就绪。DDR 传输、3 MiB 共享缓冲装载器与整策略调度不在该边界内。
+
+### 同一 trace 的 row32 连续回放
+
+`d6957a0` 起 `smoke` 与 `full` 默认使用 row32 且 `--schedule streaming`：全部 tile 共用一条仿真时间线，dense、skip 各运行一次，计算一个 tile 时向另一 bank 装载下一个。周期以首块首次 SRAM 写入计到末块 `drain_done`。
+
+| 配置 | `measured_skip_fraction` | `compute_speedup` | 核级加速比 |
+| --- | ---: | ---: | ---: |
+| scalar `817e6f6`，serialized | 0.270238 | 1.3524 | 1.0573（`serialized_core_speedup`） |
+| row32 `ed08666`，serialized | 0.270238 | 1.3524 | 1.2577（`serialized_core_speedup`） |
+| row32 `d6957a0`，streaming | 0.270238 | 1.3524 | **1.3410**（`streaming_core_speedup`） |
+
+三者的发射数与计算周期完全相同，差异只来自排出与装载如何计入。row32 把每个 tile 的排出从 2,056 拍降到 71 拍；streaming 再把 560 次装载中的 559 次与计算或排出完全重叠，仅首块冷启动的 720 拍未重合（`load_compute_overlap_cycles` 363,420、`load_drain_overlap_cycles` 39,060、`load_unoverlapped_cycles` 720）。`pe_stall_cycles` 全程为 0。每种模式仍是 1,024,000 个有效输出全部匹配 `normal_i32`。[原始 CSV、JSON 与索引](evidence/phasep_row32_d6957a0/README.md)
 
 ## 对照仓库 RTL 规范
 
