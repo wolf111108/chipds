@@ -60,12 +60,30 @@ u_core/g_row_drain.u_row_drain/issuing_q_reg/C
 | `fb080fe` scalar | 151,652 | 全通 | +0.009 | 0 | 0.000 | 0 |
 | `ed08666` row32 | 165,424 | 0 条 | 未产生 | 未产生 | 未产生 | 未产生 |
 | `33a986b` row32 + ACC 列布局 | 165,306 | 全通 | −2.567 | 27,474 | 0.000 | 0 |
+| `874716a` + 移位控制寄存器 | 166,402 | 全通 | **−1.288** | **5,579** | 0.000 | 0 |
 
 ### row32 排空控制分发回归
 
 针对上述排空控制路径，将下一拍移位的命令提前预留，并在每个输出列寄存一次。维护独立的物理寄存器实例可防止综合将同组列合并为一根远距离控制网。P8/C256 的 Yosys 0.52 XC7 映射中，逐个追踪全部 2,048 个 ACC 的 `OPMODE[0]`：旧设计有 8 个 LUT 驱动，每个连接 256 个端点；新设计有 256 个独立触发器，每个只连接本列的 8 个端点。Vivado 的实际位置检查见[实现报告说明](../impl/README.md)。
 
 Icarus 的 P8/C256/L32 回归覆盖连续排空、组中和组尾反压、预留后复位及组首 scale 同拍写。连续就绪时，首个移位在 drain 命令后第 1 拍，64 个向量逐拍传输，第 71 拍观察到 drain_done。Xilinx DSP48E1 UNISIM 另外验证 P4/C9/L4 和 P2/C1/L32，分别覆盖部分填充的最后一组和单有效列。
+
+### row32 移位控制寄存器化后的布线时序
+
+同一源码在 VC709 上的 5 ns 实现仍完整布通（166,402 / 166,402，0 路由错误），hold 全部通过（WHS 0.000、0 个失败端点）。setup 由上一版 `33a986b` 的 −2.567 ns 改善到 **−1.288 ns**，失败端点由 27,474 降到 5,579（−80%）；布局阶段的改善更大，`placed_timing.rpt` 的 setup 失败端点从 11,545 降到 1,365。上一版的最差路径（`u_row_drain/issuing_q_reg → u_acc_dsp/OPMODE[1]`，−2.185 ns）已不在前 20 条中，说明控制高扇出确已切断。
+
+新的最差路径方向相反，位于 ACC 读回：
+
+```
+u_v2_pe_array/…/u_acc_dsp/CLK → u_core/g_row_drain.u_row_drain/g_lane[16].sum_q_reg[25]/D
+数据路径 5.078 ns：逻辑 0.506 ns（LUT6 + MUXF7）+ 布线 4.572 ns（90%）
+```
+
+`physopt_acc_shift_controls.csv` 记录 256 列各有一个唯一驱动触发器、每列 8 个 ACC 引脚；其中 109 列的触发器位于其 ACC 的时钟区域内，147 列不在，后者可能与剩余违例相关。资源为 42,558 个 LUT、65,594 个触发器、749 个 BRAM tile、2,388 个 DSP48E1。[布线原始报告](evidence/vivado_p8_c256_k768_5ns_row32_shift_874716a/README.md)
+
+功能与周期未受该改动影响：同一 50% 派生输入的 streaming 回放给出与 `33a986b` 逐字段相同的 `measured_skip_fraction=0.500000`、`compute_speedup=1.942483`、`streaming_core_speedup=1.899184`，`totals` 全部字段一致。[回放原始结果](evidence/phasep_row32_bg50_874716a/README.md)
+
+**row32 的 200 MHz 验收仍未取得**：当前差距 −1.288 ns，瓶颈已从排出控制转向 ACC 读回。
 
 ## 3 MiB 共享缓冲系统
 
