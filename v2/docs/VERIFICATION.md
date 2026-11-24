@@ -39,6 +39,28 @@ Congested clusters found at Level 6  (Direction: North, South)
 
 因此 **row32 的功能与周期证据有效，200 MHz 物理验收尚未取得**；scalar 排出通路仍是目前唯一完成 5 ns 布线的配置（见下节）。
 
+### row32 ACC 列布局后的 5 ns 布线：布通但 setup 未收敛
+
+`33a986b` 加入 `--acc-column-placement`，把每个输出通道的 8 个 ACC 固定在同一时钟区域、同一 DSP 列的连续站点。几何检查通过：`acc_adjacency_physopt_summary.csv` 记录 `adjacent_edges=1792`、`adjacent_percent=100.000`、`max_abs_dx=0`、`max_abs_dy=1`、`planned_cells=2048`、`loc_mismatches=0`，覆盖全部 1,792 条行间连接。
+
+布局压力随之下降：**165,306 条可布网络全部布通，路由错误 0**（上一版为零布通），hold 也全部通过（WHS 0.000、0 个失败端点）。但 setup 明显恶化，由 `opt_timing` 的 +0.733 ns 降到布线的 −2.567 ns，27,474 个失败端点。分组报告中 setup 三组各 20 条违例（internal −2.185、input −2.567、output −0.626），through 与全部 hold 组为零。
+
+新的最差路径是排出控制到 PE 累加器：
+
+```
+u_core/g_row_drain.u_row_drain/issuing_q_reg/C
+  → u_v2_pe_array/g_pair[0].g_pack[0].u_cluster/g_row_acc[1]/g_col_acc[0]/u_acc/u_acc_dsp/OPMODE[1]
+数据路径 6.224 ns：逻辑 0.345 ns（2 级）+ 布线 5.879 ns（94.5%）
+```
+
+即 ACC 纵向相邻之后，`u_row_drain` 的控制信号横跨整个 PE 阵列成为新瓶颈；`placed_congestion.rpt` 中三个方向的窗口主体都是 `g_row_drain.u_row_drain`（East 113%、South 112%、West 119%）。资源为 42,238 个 LUT、64,913 个触发器、749 个 BRAM tile、2,388 个 DSP48E1。[布线原始报告](evidence/vivado_p8_c256_k768_5ns_row32_acc_33a986b/README.md)
+
+| 版本 | 可布网络 | 布通 | WNS | setup 失败 | WHS | hold 失败 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| `fb080fe` scalar | 151,652 | 全通 | +0.009 | 0 | 0.000 | 0 |
+| `ed08666` row32 | 165,424 | 0 条 | 未产生 | 未产生 | 未产生 | 未产生 |
+| `33a986b` row32 + ACC 列布局 | 165,306 | 全通 | −2.567 | 27,474 | 0.000 | 0 |
+
 ## 3 MiB 共享缓冲系统
 
 ### Vivado 2018.3 的 5 ns 基线
@@ -129,6 +151,19 @@ yosys -p 'read_verilog -sv v2/rtl/*.sv; synth_xilinx -family xc7 -top v2_buffere
 | row32 `d6957a0`，streaming | 0.270238 | 1.3524 | **1.3410**（`streaming_core_speedup`） |
 
 三者的发射数与计算周期完全相同，差异只来自排出与装载如何计入。row32 把每个 tile 的排出从 2,056 拍降到 71 拍；streaming 再把 560 次装载中的 559 次与计算或排出完全重叠，仅首块冷启动的 720 拍未重合（`load_compute_overlap_cycles` 363,420、`load_drain_overlap_cycles` 39,060、`load_unoverlapped_cycles` 720）。`pe_stall_cycles` 全程为 0。每种模式仍是 1,024,000 个有效输出全部匹配 `normal_i32`。[原始 CSV、JSON 与索引](evidence/phasep_row32_d6957a0/README.md)
+
+### 50% 跳过率的派生输入
+
+`33a986b` 增加了按目标跳过率派生输入的开关。对每个最多 8 个有效 token 的组固定一个 K 位置和一个 digit 平面，把组内该平面系数一起置零；K=720 时每组有 2,880 次发射机会，50% 对应 1,440 个零组。工具保留已有的零组、随机补足差额，再重建合法 A8，dense 与 skip 共用同一份派生输入。
+
+| 输入 | `measured_skip_fraction` | `issued_groups`（dense → skip） | `compute_speedup` | `streaming_core_speedup` |
+| --- | ---: | --- | ---: | ---: |
+| 真实 `gate_proj` 轨迹 | 0.270238 | 1,612,800 → 1,176,960 | 1.3524 | 1.3410 |
+| 匹配 50% 的派生输入 | **0.500000** | 1,612,800 → **806,400** | **1.9425** | **1.8992** |
+
+两组的 dense 侧完全相同（1,632,960 计算拍、1,673,441 端到端拍）。派生后 skip 的计算拍降到 840,656、端到端降到 881,137，冷启动 tile 从 3,034 降到 2,287 拍，相邻完成间隔均值从 2,226.99 降到 1,572.18 拍。`bg_injection_audit.json` 记录 `achieved_skip_fraction=0.5`、`native_skip_fraction=0.2702380952`、`changed_a8_elements=178,285`，以及 70 个 token 组各自的派生前后逐平面零组数。[原始 CSV、JSON 与索引](evidence/phasep_row32_bg50_33a986b/README.md)
+
+真实采集的组间跳过率为 23.44%～38.06%，全部低于 50%，因此完整回放比原始采集再少发射 370,560 次。两组应分别标为「真实 `gate_proj` 轨迹」和「匹配全模型平均跳过率的派生输入」；后者回答同一硬件在 50% 稀疏率下能加速多少，逐层与逐平面的真实分布仍需全模型轨迹测量。
 
 ## 对照仓库 RTL 规范
 
