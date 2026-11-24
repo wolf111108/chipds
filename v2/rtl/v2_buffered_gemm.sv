@@ -11,6 +11,7 @@ module v2_buffered_gemm #(
     parameter integer K_MAX = 768,
     parameter integer SHARED_WORDS = 183552,
     parameter integer ROW_DRAIN_LANES = 0, // 0/1: legacy scalar, >=2: weighted row drain.
+    parameter integer READ_BYTES_PER_CYCLE = 0,
     localparam integer LANES = ROW_DRAIN_LANES > 1 ? ROW_DRAIN_LANES : 1,
     localparam integer WORD_AW = (SHARED_WORDS > 1) ? $clog2(SHARED_WORDS) : 1,
     localparam integer K_AW = (K_MAX > 1) ? $clog2(K_MAX) : 1,
@@ -90,7 +91,8 @@ module v2_buffered_gemm #(
     end
 
     v2_shared_tile_loader #(
-        .P(P), .C(C), .K_MAX(K_MAX), .SHARED_WORDS(SHARED_WORDS)
+        .P(P), .C(C), .K_MAX(K_MAX), .SHARED_WORDS(SHARED_WORDS),
+        .READ_BYTES_PER_CYCLE(READ_BYTES_PER_CYCLE)
     ) u_shared_loader (
         .clk(clk), .rst(rst),
         .wr_valid(wr_valid), .wr_ready(wr_ready), .wr_word_addr(wr_word_addr), .wr_data(wr_data),

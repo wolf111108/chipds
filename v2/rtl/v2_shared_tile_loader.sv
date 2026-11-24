@@ -13,6 +13,7 @@ module v2_shared_tile_loader #(
     parameter integer C = 256,
     parameter integer K_MAX = 768,
     parameter integer SHARED_WORDS = 183552,
+    parameter integer READ_BYTES_PER_CYCLE = 0, // 0 selects the original unrestricted port.
     localparam integer K_AW = (K_MAX > 1) ? $clog2(K_MAX) : 1,
     localparam integer WORD_AW = (SHARED_WORDS > 1) ? $clog2(SHARED_WORDS) : 1
 ) (
@@ -83,6 +84,24 @@ module v2_shared_tile_loader #(
     reg [PART_W-1:0] part_q;
     wire parallel_read = STRIPES > 1 && weight_q
                        && ((weight_base_q & WORD_AW'(STRIPES-1)) == '0);
+    // Serialize each physical read into its byte budget. Carry fractional
+    // service across reads; idle cycles cannot accumulate burst credit.
+    wire read_fire;
+    generate if (READ_BYTES_PER_CYCLE > 0 && READ_BYTES_PER_CYCLE < 16*STRIPES) begin : g_rate
+        localparam integer CW = $clog2(16*STRIPES + READ_BYTES_PER_CYCLE + 1);
+        reg [CW-1:0] credit;
+        wire [CW-1:0] cost = parallel_read ? 16*STRIPES : 16;
+        wire [CW-1:0] increment = READ_BYTES_PER_CYCLE < cost ? READ_BYTES_PER_CYCLE : cost;
+        wire [CW-1:0] available = credit + increment;
+        assign read_fire = reading_q && available >= cost;
+        always @(posedge clk) begin
+            if (rst || !reading_q) credit <= 0;
+            else if (read_fire) credit <= available - cost;
+            else credit <= available;
+        end
+    end else begin : g_full_rate
+        assign read_fire = reading_q;
+    end endgenerate
     wire last_part = parallel_read || (weight_q ? (part_q == PART_W'(WEIGHT_WORDS-1))
                                                 : (part_q == PART_W'(ACT_WORDS-1)));
     wire last_operand_word = last_part && (row_q == last_row_q);
@@ -107,7 +126,7 @@ module v2_shared_tile_loader #(
     generate for (bank = 0; bank < STRIPES; bank = bank + 1) begin : g_stripe
         localparam integer BANK_DEPTH = (SHARED_WORDS + STRIPES-1-bank) / STRIPES;
         localparam integer BANK_AW = BANK_DEPTH > 1 ? $clog2(BANK_DEPTH) : 1;
-        wire select_read = reading_q && (parallel_read || read_stripe == STRIPE_W'(bank));
+        wire select_read = read_fire && (parallel_read || read_stripe == STRIPE_W'(bank));
         reg bank_read_q;
         reg [BANK_AW-1:0] bank_addr_q;
         always @(posedge clk) begin
@@ -140,7 +159,7 @@ module v2_shared_tile_loader #(
         if (rst)
             read_valid_q <= '0;
         else
-            read_valid_q <= {read_valid_q[READ_STAGES-2:0], reading_q};
+            read_valid_q <= {read_valid_q[READ_STAGES-2:0], read_fire};
         tag_q[0] <= {weight_q, last_part, last_command_word, parallel_read,
                      read_stripe, part_q, row_q};
         for (stage = 1; stage < READ_STAGES; stage = stage+1)
@@ -229,7 +248,7 @@ module v2_shared_tile_loader #(
                 end
             end
 
-            if (reading_q) begin
+            if (read_fire) begin
                 read_addr_q <= read_addr_q + (parallel_read ? WORD_AW'(STRIPES) : WORD_AW'(1));
                 if (last_part) begin
                     part_q <= '0;
