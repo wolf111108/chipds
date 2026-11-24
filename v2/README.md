@@ -6,7 +6,7 @@
 
 同一平面可跨 K tile 续加。drain 提供未计入 digit 位权的 ACC32 和逐列 PoT 反量化的 FP32。外围可配置平面指数 a+w+2g，让 FP32 表示该平面对完整点积的贡献，再在核外合并各平面。整数全精度对照、浮点舍入边界及配置示例见 [接口合同](docs/INTERFACE.md)。
 
-[修改方案](docs/PLAN.md) · [快速仿真](sim/quick/README.md) · [UVM](sim/uvm/README.md) · [布局布线](impl/README.md) · [带宽模型](model/bandwidth.md)
+[修改方案](docs/PLAN.md) · [快速仿真](sim/quick/README.md) · [Phase P 真实输入回放](sim/phasep/README.md) · [UVM](sim/uvm/README.md) · [布局布线](impl/README.md) · [带宽模型](model/bandwidth.md)
 
 Vivado 2018.3 的 P8/C256/K768 缓冲系统（`980bd0e`）全部布通，占用 749.5 个 BRAM tile。5 ns 约束下，最差输入 setup / hold 为 −0.146 / −0.489 ns。本轮描述符修复的回归结果与实现入口见[验证记录](docs/VERIFICATION.md)。
 
