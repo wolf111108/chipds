@@ -156,6 +156,8 @@ module v2_gemm_core #(
     wire [COL_W-1:0] read_col;
     wire signed [31:0] read_sum;
     wire row_shift; // PE-to-dequant acceptance; only the selected columns advance.
+    wire shift_reserve;
+    wire [GROUP_W-1:0] reserve_group;
     wire [GROUP_W-1:0] drain_group;
     wire [OUT_LANES*32-1:0] drain_sums;
     v2_pe_array #(.P(P), .C(C), .DRAIN_LANES(OUT_LANES)) u_v2_pe_array (
@@ -167,7 +169,8 @@ module v2_gemm_core #(
         .issue_sign(issue_sign),
         .issue_weight(issue_weight),
         .issue_weight_code((ROW_DRAIN_LANES > 1) ? weight_code_q : 2'b0),
-        .row_shift(row_shift),
+        .shift_reserve(shift_reserve),
+        .reserve_group(reserve_group),
         .drain_group(drain_group),
         .drain_sums(drain_sums),
         .pipe_busy(pipe_busy),
@@ -186,6 +189,7 @@ module v2_gemm_core #(
             v2_row_drain #(.P(P), .C(C), .LANES(OUT_LANES)) u_row_drain (
                 .clk(clk), .rst(rst), .start(drain_start),
                 .cfg_we(cfg_we), .cfg_col(cfg_col), .cfg_exp(cfg_exp),
+                .reserve(shift_reserve), .reserve_group(reserve_group),
                 .read_en(), .read_group(drain_group), .read_sums(drain_sums),
                 .row_shift(row_shift), .out_valid(out_valid), .out_ready(out_ready),
                 .out_row(out_row), .out_col(out_col), .out_mask(out_lane_mask),
@@ -193,6 +197,8 @@ module v2_gemm_core #(
             );
         end else begin : g_scalar_drain
             assign row_shift = 1'b0;
+            assign shift_reserve = 1'b0;
+            assign reserve_group = '0;
             assign drain_group = '0;
             assign out_acc_vec = out_acc;
             assign out_fp32_vec = out_fp32;

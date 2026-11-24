@@ -89,7 +89,7 @@ def main():
         stalled = mode == "skip_stalled"
         command = [*exe, f"+last_k={lengths[-1]}", f"+skip={int(skip)}", f"+stall={int(stalled)}", "+check_pe_state"]
         if stalled:
-            command.append("+reset_probe")
+            command.extend(["+reset_probe", "+scale_probe"])
         if mode == "skip_remapped":
             # Deliberately decouple the selected digit and weight code so that
             # accidentally wiring the PE shift to the digit pin is observable.

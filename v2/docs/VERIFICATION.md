@@ -22,8 +22,8 @@ python3 v2/sim/quick/row_profile.py --p 8 --c 256 --lanes 32 --k 19 --tiles 2 --
 排出模块在仓库根目录的资源复现命令如下。标量版将顶层换为 `v2_result_drain`，读取其对应源文件并去掉 LANES 参数。PE 阵列统计使用层次化映射；切换 `DRAIN_LANES=1/32` 分别对应标量和向量读出，历史标量数字取自改动前的 RTL。
 
 ```bash
-yosys -p 'read_verilog -sv v2/rtl/v2_dequant.sv v2/rtl/v2_row_drain.sv; chparam -set P 8 -set C 256 -set LANES 32 v2_row_drain; synth_xilinx -family xc7 -top v2_row_drain -flatten -noiopad -noclkbuf; stat'
-yosys -p 'read_verilog -sv v2/rtl/v2_pe*.sv; chparam -set P 8 -set C 256 -set DRAIN_LANES 32 v2_pe_array; synth_xilinx -family xc7 -top v2_pe_array -noiopad -noclkbuf; stat'
+yosys -p 'read_verilog -sv v2/rtl/v2_drain_enable_ff.sv v2/rtl/v2_dequant.sv v2/rtl/v2_row_drain.sv; chparam -set P 8 -set C 256 -set LANES 32 v2_row_drain; synth_xilinx -family xc7 -top v2_row_drain -flatten -noiopad -noclkbuf; stat'
+yosys -p 'read_verilog -sv v2/rtl/v2_drain_enable_ff.sv v2/rtl/v2_pe*.sv; chparam -set P 8 -set C 256 -set DRAIN_LANES 32 v2_pe_array; synth_xilinx -family xc7 -top v2_pe_array -noiopad -noclkbuf; stat'
 ```
 
 ### row32 的 VC709 5 ns 布线：未通过（拥塞）
@@ -60,6 +60,12 @@ u_core/g_row_drain.u_row_drain/issuing_q_reg/C
 | `fb080fe` scalar | 151,652 | 全通 | +0.009 | 0 | 0.000 | 0 |
 | `ed08666` row32 | 165,424 | 0 条 | 未产生 | 未产生 | 未产生 | 未产生 |
 | `33a986b` row32 + ACC 列布局 | 165,306 | 全通 | −2.567 | 27,474 | 0.000 | 0 |
+
+### row32 排空控制分发回归
+
+针对上述排空控制路径，将下一拍移位的命令提前预留，并在每个输出列寄存一次。维护独立的物理寄存器实例可防止综合将同组列合并为一根远距离控制网。P8/C256 的 Yosys 0.52 XC7 映射中，逐个追踪全部 2,048 个 ACC 的 `OPMODE[0]`：旧设计有 8 个 LUT 驱动，每个连接 256 个端点；新设计有 256 个独立触发器，每个只连接本列的 8 个端点。Vivado 的实际位置检查见[实现报告说明](../impl/README.md)。
+
+Icarus 的 P8/C256/L32 回归覆盖连续排空、组中和组尾反压、预留后复位及组首 scale 同拍写。连续就绪时，首个移位在 drain 命令后第 1 拍，64 个向量逐拍传输，第 71 拍观察到 drain_done。Xilinx DSP48E1 UNISIM 另外验证 P4/C9/L4 和 P2/C1/L32，分别覆盖部分填充的最后一组和单有效列。
 
 ## 3 MiB 共享缓冲系统
 

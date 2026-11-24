@@ -183,6 +183,9 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     stage_reports physopt
     if {$row_drain_lanes == 32} {
         report_acc_placement $p $c physopt $acc_placement
+        if {[catch {acc_column_placement::report_shift_controls $p $c} message]} {
+            puts "WARNING: Could not report post-physopt ACC shift sources: $message"
+        }
     }
     if {$acc_placement eq "columns"} {
         # Preserve the actual placement for inspection or a route retry after congestion.

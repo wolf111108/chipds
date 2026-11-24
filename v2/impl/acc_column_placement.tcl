@@ -4,6 +4,46 @@ namespace eval acc_column_placement {
     variable planned [dict create]
 }
 
+# OPMODE[0] is the positive shift-select bit on every ACC. Trace all P
+# endpoints in a column back to their timing startpoints, across hierarchy.
+# This also exposes a controller or reset input bypassing a local register.
+proc acc_column_placement::report_shift_controls {p c} {
+    set cells [accumulators [get_cells -hierarchical -filter {REF_NAME == DSP48E1}] $p $c]
+    set drivers [dict create]
+    set single_ff 0
+    set local 0
+    set csv "col,acc_pins,startpoints,driver_ff,driver_site,acc_clock_regions,ff_in_acc_region"
+    for {set col 0} {$col < $c} {incr col} {
+        set column {}
+        for {set row 0} {$row < $p} {incr row} {
+            lappend column [dict get $cells $row,$col]
+        }
+        set pins [get_pins -of_objects $column -filter {REF_PIN_NAME == "OPMODE[0]"}]
+        if {[llength $pins] != $p} {error "Expected $p ACC OPMODE\[0\] pins in column $col"}
+        set starts [all_fanin -flat -startpoints_only $pins]
+        set regions [lsort -unique [get_property CLOCK_REGION [get_sites -of_objects $column]]]
+        set ff ""
+        set site ""
+        set nearby 0
+        if {[llength $starts] == 1 && [get_property CLASS $starts] eq "pin"} {
+            set ff [get_cells -quiet -of_objects $starts -filter {REF_NAME =~ FD*}]
+            if {[llength $ff] == 1} {
+                dict set drivers $ff 1
+                incr single_ff
+                set site [get_sites -of_objects $ff]
+                set nearby [expr {[llength $regions] == 1 && [get_property CLOCK_REGION $site] eq [lindex $regions 0]}]
+                incr local $nearby
+            }
+        }
+        append csv "\n$col,[llength $pins],[join $starts |],$ff,$site,[join $regions |],$nearby"
+    }
+    write_text physopt_acc_shift_controls.csv $csv
+    puts "ACC shift: $single_ff/$c columns have a single FF source, [dict size $drivers] distinct FFs, $local columns share their FF's clock region."
+    if {$single_ff != $c || [dict size $drivers] != $c} {
+        puts "WARNING: Expected one distinct shift control FF per column. Inspect physopt_acc_shift_controls.csv."
+    }
+}
+
 proc acc_column_placement::accumulators {dsps p c} {
     set cells [dict create]
     set pattern {(^|/)g_pair\[([0-9]+)\][./]g_pack\[([0-9]+)\][./]u_cluster/g_row_acc\[([01])\][./]g_col_acc\[([0-2])\][./]u_acc/u_acc_dsp$}

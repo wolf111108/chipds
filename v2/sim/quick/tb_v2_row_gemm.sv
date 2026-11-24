@@ -127,6 +127,8 @@ module tb_v2_row_gemm;
             if (dut.row_shift) begin
                 r = P - 1 - shifts%P;
                 base = (shifts/P)*L;
+                if (!stall && cycle != ((shifts == 0) ? start_drain+1 : last_in+1))
+                    $fatal(1, "PE input bubble at vector %0d with continuously ready output", shifts);
                 if (start_drain == 0 || shifts >= BEATS || dut.drain_group !== GW'(shifts/P) ||
                     issue_row !== RW'(r))
                     $fatal(1, "unexpected PE input at beat %0d", shifts);
@@ -242,6 +244,38 @@ module tb_v2_row_gemm;
         end
     endtask
 
+    task automatic reset_drain;
+        begin
+            rst = 1;
+            @(negedge clk);
+            rst = 0;
+            // Wait long enough for any uncancelled read or conversion to emerge.
+            repeat (10) begin
+                if (out_valid !== 0 || drain_done !== 0 || compute_done !== 0 || dut.row_shift !== 0)
+                    $fatal(1, "stale row shift, output or completion after reset");
+                @(negedge clk);
+            end
+        end
+    endtask
+
+    task automatic collide_scale_writes;
+        integer col;
+        begin
+            for (col = 0; col < C; col = col+L) begin
+                // Only the first accepted token samples the scale. Set its
+                // golden value on that exact edge, then overwrite the table.
+                while (!(dut.row_shift && shifts == P*(col/L))) @(negedge clk);
+                cfg_we = 1;
+                cfg_col = CW'(col);
+                cfg_exp = scales[col];
+                @(negedge clk);
+                cfg_exp = ~scales[col];
+                @(negedge clk);
+                cfg_we = 0;
+            end
+        end
+    endtask
+
     integer t, g, i;
     initial begin
         if (!$value$plusargs("last_k=%d", last_k) || !$value$plusargs("skip=%d", skip) ||
@@ -264,25 +298,24 @@ module tb_v2_row_gemm;
         repeat (4) @(negedge clk);
         rst = 0;
         if ($test$plusargs("reset_probe")) begin
-            // Abort a drain holding a valid output. The following transaction
-            // reconfigures the scales, reloads the bank and clears all ACCs.
+            // Abort once with the first shift pending and once with output held.
             probe = 1;
             load_tile(0);
             issue_command(0, 0);
             start_drain_command();
+            while (!dut.row_shift) @(negedge clk);
+            reset_drain();
+            issue_command(0, 0);
+            start_drain_command();
             while (!out_valid) @(negedge clk);
             repeat (4) @(negedge clk);
-            rst = 1;
-            @(negedge clk);
-            rst = 0;
-            if (out_valid !== 0 || drain_done !== 0 || compute_done !== 0)
-                $fatal(1, "stale output or completion after reset");
+            reset_drain();
             probe = 0;
         end
         for (i = 0; i < C; i = i+1) begin
             cfg_we = 1;
             cfg_col = CW'(i);
-            cfg_exp = scales[i];
+            cfg_exp = ($test$plusargs("scale_probe") && i%L == 0) ? ~scales[i] : scales[i];
             @(negedge clk);
         end
         cfg_we = 0;
@@ -291,6 +324,7 @@ module tb_v2_row_gemm;
             for (g = 0; g < 4; g = g+1) issue_command(t, g);
         end
         start_drain_command();
+        if ($test$plusargs("scale_probe")) collide_scale_writes();
         while (done_drain == 0) @(negedge clk);
         repeat (3) @(negedge clk);
         if (!cmd_ready || (stall != 0 && directed_holds != 2*GROUPS) ||

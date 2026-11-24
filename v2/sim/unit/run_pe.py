@@ -24,7 +24,7 @@ def main():
                 parser.error(f"missing vendor simulation source {path}")
         flags = ["-s", "glbl"]
     v2 = Path(__file__).resolve().parents[2]
-    pe = sorted((v2 / "rtl").glob("v2_pe_*.sv"))
+    pe = [v2 / "rtl/v2_drain_enable_ff.sv", *sorted((v2 / "rtl").glob("v2_pe_*.sv"))]
     tb = v2 / "sim" / "quick" / "tb_v2_pe.sv"
     with tempfile.TemporaryDirectory() as tmp:
         for channels in (34, 35):

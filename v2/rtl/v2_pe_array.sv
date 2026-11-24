@@ -26,7 +26,8 @@ module v2_pe_array #(
     input  wire [P-1:0]             issue_sign,   // 1 negates the matching row digit.
     input  wire [4*C-1:0]           issue_weight, // One signed INT4 per column.
     input  wire [1:0]               issue_weight_code, // Vector mode: product weight is 4^code.
-    input  wire                     row_shift,    // Shift the selected column group down at this edge.
+    input  wire                     shift_reserve, // Schedule a shift for the following edge.
+    input  wire [DRAIN_GROUP_W-1:0] reserve_group, // Group whose next bottom row has a FIFO slot.
     input  wire [DRAIN_GROUP_W-1:0] drain_group,  // Group of contiguous bottom-row columns.
     output wire [32*DRAIN_LANES-1:0] drain_sums,   // Combinational; lane 0 is the low word.
     output wire                     pipe_busy,    // Current input or an uncommitted beat.
@@ -37,7 +38,7 @@ module v2_pe_array #(
 );
     reg [4:0] valid_q;
     wire [31:0] lane_sum [0:P-1][0:C-1];
-    wire [DRAIN_GROUPS-1:0] shift_group;
+    wire [C-1:0] column_shift;
 
     always @(posedge clk) begin
         if (rst)
@@ -48,14 +49,20 @@ module v2_pe_array #(
     assign pipe_busy = issue_valid || (|valid_q);
     assign retire = !rst && valid_q[4];
 
-    genvar pair_index, col_base, pair_row, group_index, offset, row_index, drain_lane;
+    genvar pair_index, col_base, pair_row, group_index, offset, row_index, drain_lane, col;
     generate
-        if (DRAIN_LANES > 1) begin : g_group_enable
-            for (group_index = 0; group_index < DRAIN_GROUPS; group_index = group_index + 1) begin : g_group
-                assign shift_group[group_index] = row_shift && (drain_group == DRAIN_GROUP_W'(group_index));
+        if (DRAIN_LANES > 1) begin : g_vector_shift
+            for (col = 0; col < C; col = col + 1) begin : g_col
+                // Each Q drives only its own P vertically adjacent ACCs. Keep
+                // identical group decodes from merging across physical columns.
+                (* keep = "true", DONT_TOUCH = "yes" *) v2_drain_enable_ff u_shift (
+                    .clk(clk),
+                    .enable_d(shift_reserve && reserve_group == DRAIN_GROUP_W'(col / DRAIN_LANES)),
+                    .enable_q(column_shift[col])
+                );
             end
         end else begin : g_disable_shift
-            assign shift_group = '0;
+            assign column_shift = '0;
         end
         for (pair_index = 0; pair_index < P/2; pair_index = pair_index + 1) begin : g_pair
             for (col_base = 0; col_base < C; col_base = col_base + 3) begin : g_pack
@@ -63,7 +70,7 @@ module v2_pe_array #(
                 wire [2*NC*32-1:0] local_sums, from_above;
                 wire [NC-1:0] shift_col;
                 for (offset = 0; offset < NC; offset = offset + 1) begin : g_col_enable
-                    assign shift_col[offset] = shift_group[(col_base + offset) / DRAIN_LANES];
+                    assign shift_col[offset] = column_shift[col_base + offset];
                 end
                 v2_pe_cluster #(.NC(NC)) u_cluster (
                     .clk(clk),

@@ -19,6 +19,8 @@ module v2_row_drain #(
     input  wire                   cfg_we,
     input  wire [COL_W-1:0]       cfg_col,
     input  wire signed [6:0]      cfg_exp,
+    output wire                   reserve,      // Reserve a FIFO slot for next edge's shift.
+    output reg  [GROUP_W-1:0]     reserve_group,
     output wire                   read_en,
     output reg  [GROUP_W-1:0]     read_group,
     input  wire [LANES*32-1:0]    read_sums, // Combinational bottom-row mux outputs.
@@ -44,17 +46,21 @@ module v2_row_drain #(
     localparam integer DEPTH = 1 << PTR_W;
     reg [PTR_W:0] pending_q;
     reg [PTR_W:0] wr_ptr_q, rd_ptr_q;
-    reg issuing_q, read_valid_q;
+    reg reserving_q, offer_q, room_q, read_valid_q;
     localparam [ROW_W-1:0] BOTTOM_ROW = ROW_W'(P-1);
+    reg [ROW_W-1:0] reserve_row_q;
     reg [ROW_W-1:0] issue_row_q;
     reg [GROUP_W-1:0] emit_group_q;
 
-    // The mux register is the input stage of the converter bank. Its
-    // ready/valid handshake both snapshots the bottom sums and shifts the
-    // selected PE columns on that same edge. Readiness depends on reserved
-    // FIFO space, so downstream backpressure does not reach the PE in one cycle.
-    wire pe_valid = issuing_q && !rst;
-    wire dequant_ready = !pending_q[PTR_W];
+    // Dispatch from the drain command edge, then one beat per free slot.
+    // The column-local shift FFs, lane capture enables and execution metadata
+    // sample the same reservation. A later stall cannot revoke its slot.
+    wire begin_drain = start && !reserving_q && pending_q == 0;
+    wire offer = begin_drain || reserving_q;
+    wire room = !pending_q[PTR_W];
+    assign reserve = !rst && offer && room;
+    wire pe_valid = offer_q && !rst;
+    wire dequant_ready = room_q;
     assign read_en = pe_valid && dequant_ready;
     assign row_shift = read_en;
     wire load_scale = read_en && (issue_row_q == BOTTOM_ROW);
@@ -66,36 +72,38 @@ module v2_row_drain #(
     assign out_col = COL_W'(emit_group_q * LANES);
     assign out_mask = last_group_out ? TAIL_MASK : {LANES{1'b1}};
 
-    // Both cursors visit groups in ascending order and rows in descending
-    // order. Issue advances only on input acceptance and metadata advances
-    // only on output acceptance, including when several groups are in flight.
+    // The reservation cursor wraps to group 0/bottom at the final dispatch.
+    // The output cursor advances only when the consumer accepts a result.
     always @(posedge clk) begin
         if (rst) begin
-            issuing_q <= 1'b0;
+            reserving_q <= 1'b0;
+            offer_q <= 1'b0;
+            room_q <= 1'b0;
             read_valid_q <= 1'b0;
             pending_q <= '0;
+            reserve_group <= '0;
+            reserve_row_q <= BOTTOM_ROW;
             read_group <= '0;
             issue_row_q <= BOTTOM_ROW;
             emit_group_q <= '0;
             out_row <= BOTTOM_ROW;
         end else begin
+            offer_q <= offer;
+            room_q <= room;
+            read_group <= reserve_group;
+            issue_row_q <= reserve_row_q;
             read_valid_q <= read_en;
-            if (start && !issuing_q && pending_q == 0) begin
-                issuing_q <= 1'b1;
-                read_group <= '0;
-                issue_row_q <= BOTTOM_ROW;
+            if (begin_drain) begin
                 emit_group_q <= '0;
                 out_row <= BOTTOM_ROW;
             end
-            if (read_en) begin
-                if (issue_row_q != 0) begin
-                    issue_row_q <= issue_row_q - 1'b1;
+            if (reserve) begin
+                reserving_q <= !(reserve_row_q == 0 && reserve_group == LAST_GROUP);
+                if (reserve_row_q != 0) begin
+                    reserve_row_q <= reserve_row_q - 1'b1;
                 end else begin
-                    issue_row_q <= BOTTOM_ROW;
-                    if (read_group == LAST_GROUP)
-                        issuing_q <= 1'b0;
-                    else
-                        read_group <= read_group + 1'b1;
+                    reserve_row_q <= BOTTOM_ROW;
+                    reserve_group <= (reserve_group == LAST_GROUP) ? '0 : reserve_group + 1'b1;
                 end
             end
             if (pop) begin
@@ -107,7 +115,7 @@ module v2_row_drain #(
                         emit_group_q <= emit_group_q + 1'b1;
                 end
             end
-            case ({read_en, pop})
+            case ({reserve, pop})
                 2'b10: pending_q <= pending_q + 1'b1;
                 2'b01: pending_q <= pending_q - 1'b1;
                 default: ; // Reservations include all reads in flight.
@@ -127,6 +135,12 @@ module v2_row_drain #(
         wire write_lane = !rst && cfg_we && (cfg_col < C) && (cfg_lane == LANE_W'(lane));
         reg signed [6:0] exp_q;
         reg signed [31:0] sum_q;
+        // One local enable per 32-bit lane keeps the credit check off the
+        // wide bank of bottom-row capture FFs and gates idle data transitions.
+        wire sample_q;
+        (* keep = "true", DONT_TOUCH = "yes" *) v2_drain_enable_ff u_sample (
+            .clk(clk), .enable_d(reserve), .enable_q(sample_q)
+        );
         always @(posedge clk) begin
             if (write_lane)
                 scales[cfg_group] <= cfg_exp;
@@ -135,7 +149,7 @@ module v2_row_drain #(
             // stays in exp_q until the first accepted row of the next group.
             if (load_scale)
                 exp_q <= (write_lane && cfg_group == read_group) ? cfg_exp : scales[read_group];
-            if (read_en)
+            if (sample_q)
                 sum_q <= read_sums[lane*32 +: 32];
         end
 

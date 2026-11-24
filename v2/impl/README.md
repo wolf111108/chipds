@@ -57,6 +57,7 @@ bash v2/scripts/run_route.sh --buffered-registered --row32 --acc-column-placemen
 | 对照量 | 报告及解释 |
 |---|---|
 | 预期放置与实际邻接 | 约束运行的 `acc_placement_plan.csv` 列出各 ACC 的目标站点。两次运行的 `acc_adjacency_placed.csv`、`acc_adjacency_physopt.csv` 记录每条逻辑上下行连接的实际站点，各自的 `_summary.csv` 给出 `adjacent_edges`、`max_abs_dy` 和 `loc_mismatches`。P8/C256 目标为 1,792 条连接全部相邻且实际站点与计划一致。同一 DSP 列的 Y 站点编号相差 1 表示物理相邻。 |
+| ACC 移位控制的实际驱动 | row32 在 `phys_opt_design` 后生成 `physopt_acc_shift_controls.csv`。每行给出同一通道所有 ACC 的 `OPMODE[0]` 时序起点、独立 FF 的站点、DSP 时钟区域以及 FF 是否位于该区域。P8/C256 应有 256 个不同的 FF，各自控制一列 8 个 ACC。结合布线后的 `routed_setup_internal.rpt`、`routed_setup_input.rpt` 和 `routed_fanout.rpt` 检查分发延迟。 |
 | 局部拥塞和预估时序 | 对照 `placed_congestion.rpt` 的南北向等级、窗口主体及 DSP 密度，再对照 `physopt_timing.rpt` 的最差路径。约束版在路由前保存 `v2_buffered_registered_physopt.dcp`（其它顶层以其名称命名），可在路由失败后重开并检查现场。 |
 | 最终可布性与时序 | 查 `route_status.rpt` 的实际布通计数，再查完整路由生成的 `summary.csv` 的 WNS、WHS 和失败端点。`stage.txt=complete` 表示通过时序验收。 |
 
