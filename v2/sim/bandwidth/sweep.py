@@ -1,4 +1,4 @@
-"""Sweep the shared-read service rate on a completed Phase P streaming replay."""
+"""Sweep the direct core input rate on a completed Phase P streaming replay."""
 import argparse
 import csv
 import json
@@ -11,37 +11,12 @@ CLOCK_PERIOD_NS = 5
 RATES = (2, 4, 8, 16, 32, 64, 128)
 
 
-def prepare(replay, out):
+def prepare(replay):
     summary = json.loads((replay / 'summary.json').read_text())
     if (summary['status'] != 'PASS' or summary['schedule'] != 'streaming' or
             (summary['p'], summary['c'], summary['lanes']) != (8, 256, 32)):
         raise ValueError('A completed P8/C256/L32 streaming replay is required')
-    count = summary['output_tiles']
-    k = summary['shape_M_K_N'][1]
-    seen, image = {}, []
-    with (out/'desc.txt').open('w') as desc:
-        bases = [[], []]
-        for j, filename in enumerate(('act.mem','weight.mem')):
-            with (replay/'sim'/filename).open() as f:
-                for _ in range(count):
-                    rows = tuple(int(f.readline(), 16) for _ in range(k))
-                    key = (j, rows)
-                    if key not in seen:
-                        while len(image)%8:
-                            image.append(0)
-                        seen[key] = len(image)
-                        for row in rows:
-                            for w in range(8 if j else 1):
-                                image.append((row >> (128*w)) & ((1<<128)-1))
-                    bases[j].append(seen[key])
-                if f.read().strip():
-                    raise ValueError('surplus operand data')
-        for a,w in zip(*bases):
-            print(a,w,file=desc)
-    if len(image)>183552:
-        raise ValueError('Preloaded image exceeds the actual shared BRAM')
-    (out/'image.mem').write_text(''.join(f'{v:032x}\n' for v in image))
-    return summary,k,len(image)
+    return summary, summary['shape_M_K_N'][1]
 
 
 def plot(rows, out):
@@ -60,7 +35,7 @@ def plot(rows, out):
                     color=color,marker=marker,label=mode)
         ax.set_xscale('log',base=2)
         ax.set_xticks(RATES,labels=RATES)
-        ax.set(xlabel='Shared read bandwidth limit (GB/s)',ylabel=label)
+        ax.set(xlabel='Core input bandwidth limit (GB/s)',ylabel=label)
         ax.legend(frameon=False)
         fig.tight_layout()
         fig.savefig(out/(field+'.svg'))
@@ -77,7 +52,7 @@ def main():
     out=args.out.resolve()
     out.mkdir(parents=True,exist_ok=False)
     replay=args.replay.resolve()
-    summary,k,words=prepare(replay,out)
+    summary,k=prepare(replay)
     effective_macs = k * summary["unique_outputs_checked_per_mode"]
     rows=[]
     def run(cmd,cwd):
@@ -99,14 +74,20 @@ def main():
         for mode in ('dense','skip'):
             dst=area/mode
             dst.mkdir()
-            for name in ('desc.txt','image.mem'):
-                (dst/name).symlink_to(out/name)
+            for name in ('act.mem','weight.mem'):
+                (dst/name).symlink_to(replay/'sim'/name)
             (dst/'golden.mem').symlink_to(replay/'sim'/mode/'rtl_outputs.mem')
-            plus=[f'+tiles={summary["output_tiles"]}',f'+words={words}',f'+skip={int(mode=="skip")}',
+            plus=[f'+tiles={summary["output_tiles"]}',f'+skip={int(mode=="skip")}',
                   f'+issues={summary["totals"][mode]["issued_groups"]}']
             run(([exe] if args.sim=='vcs' else ['vvp',exe])+plus,dst)
             start,end,issues=map(int,(dst/'metrics.txt').read_text().split())
             cycles=end-start
+            # At one paired row per clock the direct driver matches the original replay.
+            if rate * CLOCK_PERIOD_NS >= 136:
+                reference = summary['stream_timing'][mode]
+                expected = reference['last_drain_done'] - reference['first_load_start'] + 1
+                if cycles != expected:
+                    raise ValueError(f'{rate} GB/s {mode}: {cycles} cycles, Phase P expected {expected}')
             elapsed_ns = cycles * CLOCK_PERIOD_NS
             row=dict(gbps=rate,mode=mode,cycles=cycles,latency_ms=elapsed_ns/1e6,
                      effective_macs=effective_macs,throughput_gmac_s=effective_macs/elapsed_ns,
