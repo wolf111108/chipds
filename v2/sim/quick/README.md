@@ -1,10 +1,11 @@
 # 快速验证与性能采样
 
-依赖 Python 3.8+、Icarus Verilog 和 vvp。可用 `--sim verilator` 改用支持 `--binary --timing` 的 Verilator 5 与 C++ 编译器。命令从仓库根目录执行。
+依赖 Python 3.8+、Icarus Verilog 和 vvp。可用 `--sim verilator` 改用支持 `--binary --timing` 的 Verilator 5 与 C++ 编译器；有 Synopsys VCS 时可用 `--sim vcs`，编译参数为 `+define+`、`-Mdir=<dir>` 和显式 `-top`。命令从仓库根目录执行。
 
 ```bash
 bash v2/scripts/run_quick.sh --p 2 --c 7 --k 17 --last-k 3 --check-all-planes --out build/v2-small
 bash v2/scripts/run_quick.sh --sim verilator --p 8 --c 256 --k 768 --tiles 2 --pattern half --check-all-planes --out build/v2-full
+bash v2/scripts/run_quick.sh --sim vcs --p 8 --c 256 --k 768 --tiles 2 --pattern half --out build/v2-vcs
 bash v2/scripts/run_quick.sh --p 2 --c 1 --k 1 --pattern zero --out build/v2-empty
 ```
 
@@ -17,6 +18,6 @@ bash v2/scripts/run_quick.sh --p 2 --c 1 --k 1 --pattern zero --out build/v2-emp
 - 每块的 `compute_cycles` 为接收 compute 的边沿至采样 compute_done 的边沿差。compute_done 可与下一条命令握手。`load_cycles` 为该块两个 SRAM 口同时写的拍数。`load_overlap_cycles` 为其中落在先前计算区间 `[compute_start,compute_done)` 的写入拍数。
 - `drain_cycles` 为 drain 握手至采样 drain_done 的边沿差，`last_out` 单列最后一个结果被接收的边沿。`end_to_end_cycles` 计首个操作数写入至 drain_done 两端在内的时钟边沿数。列指数在计时区间之前初始化，测试还在排出边界更新第 0 列以校验首个结果的指数。字节统计只计 FP32 输出和实际 A8/W4 行，对奇数列的 W4 在每行补齐至整字节。
 
-同一套整核检查也支持厂商 DSP48E1 模型。Icarus 运行时指定 `--unisim-src "$XILINX_VIVADO/data/verilog/src"`，脚本将在测试台的同步复位区间内释放器件 GSR。全尺寸性能采样建议使用 `--sim verilator` 和默认行为模型。
+同一套整核检查也支持厂商 DSP48E1 模型。Icarus 或 VCS 运行时指定 `--unisim-src "$XILINX_VIVADO/data/verilog/src"`，脚本将在测试台的同步复位区间内释放器件 GSR；VCS 下 `glbl` 作为第二顶层。全尺寸性能采样建议使用 `--sim verilator` 和默认行为模型。
 
 更细的前端数据检查见 `v2/sim/unit/run_frontend.sh`，DSP48E1 厂商模型对照见 `v2/sim/unit/run_pe.py --help`。

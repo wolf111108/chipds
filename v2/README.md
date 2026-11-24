@@ -29,7 +29,7 @@ P8/C256、两个 K=768 的 tile，输入为同一组合成 A8/W4，所选平面 
 
 ## 在服务器复现
 
-在 chipds 仓库根目录执行。快速回归需要 Python 3 和 Icarus Verilog（含 vvp），也可选 Verilator。
+在 chipds 仓库根目录执行。快速回归需要 Python 3 和 Icarus Verilog（含 vvp），也可选 Verilator 或 Synopsys VCS。
 
 ```bash
 # 带缓冲顶层：共享存储、tile 装载、PE 发射与结果回读

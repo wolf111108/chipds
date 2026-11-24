@@ -152,20 +152,35 @@ def run(command, cwd, logfile):
 
 
 def compile_bench(args, out, top, params):
-    defines = [f"-D{k}={v}" for k, v in params.items()]
-    vendor = []
+    # VCS takes +define+, while Icarus and Verilator accept -D.
+    define_flag = "+define+" if args.sim == "vcs" else "-D"
+    defines = [f"{define_flag}{k}={v}" for k, v in params.items()]
+    vendor_files = []
     if args.unisim_src:
-        # End vendor GSR at 5 ns, inside the test's own 15 ns synchronous reset.
-        vendor = ["-s", "glbl", "-Pglbl.ROC_WIDTH=5000",
-                  args.unisim_src / "glbl.v", args.unisim_src / "unisims/DSP48E1.v"]
+        vendor_files = [args.unisim_src / "glbl.v",
+                        args.unisim_src / "unisims/DSP48E1.v"]
     else:
-        defines.append("-DBG_PE_BEHAVIORAL")
+        defines.append(define_flag + "BG_PE_BEHAVIORAL")
     rtl = ["-f", "v2/rtl/files.f", HERE / (top + ".sv")]
     if args.sim == "iverilog":
+        vendor = []
+        if vendor_files:
+            # End vendor GSR at 5 ns, inside the test's own 15 ns synchronous reset.
+            vendor = ["-s", "glbl", "-Pglbl.ROC_WIDTH=5000", *vendor_files]
         exe = out / (top + ".vvp")
         run(["iverilog", "-g2012", "-s", top, *defines, "-o", exe, *rtl, *vendor],
             ROOT, out / (top + "_compile.log"))
         return ["vvp", exe]
+    if args.sim == "vcs":
+        exe = out / (top + "_simv")
+        command = ["vcs", "-full64", "-sverilog", "-timescale=1ns/1ps", "-notice",
+                   f"-Mdir={out / (top + '_csrc')}", "-o", exe, "-top", top,
+                   *defines, *rtl]
+        if vendor_files:
+            # glbl becomes a second top level so the vendor GSR pulse exists.
+            command += ["-Pglbl.ROC_WIDTH=5000", "-top", "glbl", *vendor_files]
+        run(command, ROOT, out / (top + "_compile.log"))
+        return [exe]
     obj = out / ("obj_" + top)
     run(["verilator", "--binary", "--timing", "--top-module", top, "--Mdir", obj,
          "-Wno-fatal", "-j", "2", *defines, *rtl], ROOT, out / (top + "_compile.log"))
@@ -206,9 +221,11 @@ def summarize(path, args, mode, lengths, golden_counts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "build/v2-quick")
-    parser.add_argument("--sim", choices=("iverilog", "verilator"), default="iverilog")
+    parser.add_argument("--sim", choices=("iverilog", "verilator", "vcs"),
+                        default="iverilog")
     parser.add_argument("--unisim-src", type=Path, metavar="DIR",
-                        help="use Icarus with Vivado data/verilog/src (glbl.v and unisims/DSP48E1.v)")
+                        help="Icarus or VCS with Vivado data/verilog/src "
+                             "(glbl.v and unisims/DSP48E1.v)")
     parser.add_argument("--p", type=int, default=2)
     parser.add_argument("--c", type=int, default=6)
     parser.add_argument("--k", type=int, default=17, help="K_MAX and regular tile length")
@@ -227,8 +244,8 @@ def main():
         parser.error("--last-k must be in [1, K]")
     if args.unisim_src:
         args.unisim_src = args.unisim_src.resolve()
-        if args.sim != "iverilog":
-            parser.error("--unisim-src requires --sim iverilog")
+        if args.sim == "verilator":
+            parser.error("--unisim-src requires --sim iverilog or --sim vcs")
         for source in ("glbl.v", "unisims/DSP48E1.v"):
             if not (args.unisim_src / source).is_file():
                 parser.error(f"missing {source} in {args.unisim_src}")

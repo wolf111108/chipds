@@ -15,8 +15,8 @@ CN: Synopsys VCS 运行的原始日志与 `metrics.json`，由 `v2/sim/quick/pro
 | 主机 / 时间 | gpupro6000c，2026-11-23 |
 | DSP 模型 | 可移植行为模型（`BG_PE_BEHAVIORAL`），未加载 UNISIM |
 
-为使 `profile.py` 支持 VCS，本地曾加入 `--sim vcs` 后端（`+define+`、`-Mdir=<dir>`、
-显式 `-top`）。该改动未随本次提交推送；本目录只保存运行产物。
+`profile.py` 的 `--sim vcs` 后端已随仓库提供（`+define+`、`-Mdir=<dir>`、显式 `-top`）。
+本目录只保存运行产物。
 
 ## 目录
 

@@ -89,5 +89,5 @@ PASS uvm-full 51s
 
 ## 复现前提
 
-`profile.py` 与 `run_buffered.sh` 的 `vcs` 选项由本机添加，未随仓库提交；复现时需先
-具备该选项，其余文件全部来自未修改的 RTL 与测试平台。
+`profile.py` 与 `run_buffered.sh` 的 `vcs` 选项随仓库提供，可直接复现上述命令；其余
+文件全部来自未修改的 RTL 与测试平台。

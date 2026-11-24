@@ -14,9 +14,8 @@ CN: `980bd0e` 的 Synopsys VCS 原始输出，文件未经编辑。
 | DSP 模型 | 可移植行为模型（`BG_PE_BEHAVIORAL`），未加载 UNISIM |
 | 主机 / 时间 | gpupro6000c，2026-11-24 01:31–01:33 |
 
-为在本机使用 VCS，`v2/sim/quick/profile.py` 与 `v2/scripts/run_buffered.sh` 各加了
-一个 `vcs` 后端（`+define+`、`-Mdir=<dir>`、显式 `-top`）。这两处脚本改动**未包含在
-本目录**，复现时需先具备该选项；其余文件全部来自未修改的 RTL 与测试平台。
+`v2/sim/quick/profile.py` 与 `v2/scripts/run_buffered.sh` 都提供 `vcs` 后端（`+define+`、
+`-Mdir=<dir>`、显式 `-top`），可直接复现本目录的命令。
 
 ## 目录
 
