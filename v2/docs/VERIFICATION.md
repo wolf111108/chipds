@@ -65,6 +65,20 @@ yosys -p 'read_verilog -sv v2/rtl/*.sv; synth_xilinx -family xc7 -top v2_buffere
 | 带宽模型 | 3 个独立手算测试，检查双 bank 复用、窄链路、P8/C256/K768 写口上限。用实测 JSON 重算 384 B/cycle | 全部通过，单列模型和 RTL 周期 |
 | Vivado / VCS | 首轮 P8 缓冲系统和 P2 直连核分别采用不同 RTL 版本，详细参数见本页的 Vivado 基线；服务器的 VCS 测试对应 `77b90e9` | [VCS 原始记录](evidence/vcs_sim/README.md)。本轮 RTL 的 5 ns 验收以重新布局布线的报告为准。 |
 
+### Phase P 真实输入回放
+
+`v2/sim/phasep` 把 SmolVLA Expert 的 Phase P trace 逐 tile 送进 `v2_gemm_core`，用同一组真实 A8/W4 各跑一次 `skip_enable=0/1`。trace 为 `data/2026-11-24_phaseP_expert-gate-inputs/trace/`（29 MB，不入库）；模块 `expert.layers.0.mlp.gate_proj`，M=50、K=720、N=2048，P=8、C=256、K_MAX=768。三项入口分别为 `survey`、`smoke`、`full`，见 [Phase P 说明](../sim/phasep/README.md)。
+
+| 阶段 | 实际运行范围 | 结果 |
+| --- | --- | --- |
+| `survey` | CPU 侧复核文件哈希、A8 与整数 GEMM，按 P 个 token 共享 K 的规则预测各平面发射数 | `dense_issues=1,612,800`、`predicted_sparse_issues=1,176,960`、`predicted_skip_fraction=0.270238` |
+| `smoke` | 第 0 步两个输出 tile（含仅 2 个有效 token 的尾块），四平面 × dense/skip | 2,560 个有效输出与 `normal_i32` 逐元素相等；`compute_speedup=1.3820`、`serialized_core_speedup=1.0610` |
+| `full` | 10 步 × 56 输出 tile × 4 平面 × 2 模式，共 2,240 条单平面命令 | 每种模式 1,024,000 个有效输出全部匹配；`measured_skip_fraction=0.270238`、`compute_speedup=1.3524`、`serialized_core_speedup=1.0573` |
+
+`full` 的周期总量：`issued_groups` 1,612,800 → 1,176,960，`compute_cycles` 1,632,960 → 1,207,440；`local_load_cycles`（1,612,800）与 `drain_cycles`（4,605,440）在两种模式下相同，因此 `end_to_end_cycles` 只从 7,853,440 降到 7,427,920。逐平面跳过率为 1.32% / 2.33% / 10.63% / 93.81%（平面 0…3），各平面发射数与 `issue_prediction.csv` 逐项相等。[原始 CSV、JSON 与索引](evidence/phasep_full_817e6f6/README.md)
+
+测量边界为 `v2_gemm_core` 直连本地双 bank SRAM，行为级 DSP，输出端持续就绪。DDR 传输、3 MiB 共享缓冲装载器与整策略调度不在该边界内。
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
