@@ -8,10 +8,13 @@ mode=core
 row32=0
 acc_column_placement=0
 usage() {
-    echo "Usage: bash v2/scripts/run_route.sh [--buffered | --buffered-registered] [--row32 [--acc-column-placement]] [out_dir [P [C [K_MAX [period_ns]]]]]"
+    echo "Usage: bash v2/scripts/run_route.sh [--buffered | --buffered-registered | --resident-registered] [--row32 [--acc-column-placement]] [out_dir [P [C [K_MAX [period_ns]]]]]"
 }
 while [[ ${1:-} == --* ]]; do
     case $1 in
+        --resident-registered)
+            if [[ $mode != core ]]; then usage >&2; exit 2; fi
+            mode=resident; row32=1; acc_column_placement=1 ;;
         --buffered|--buffered-registered)
             if [[ $mode != core ]]; then usage >&2; exit 2; fi
             if [[ $1 == --buffered ]]; then mode=buffered; else mode=registered; fi ;;
@@ -39,6 +42,7 @@ fi
 case $mode in
     core) profile=v2_route; top_arg=(v2_gemm_core) ;;
     buffered) profile=v2_buffered_route; top_arg=(v2_buffered_gemm) ;;
+    resident) profile=v2_resident_registered_route; top_arg=(v2_resident_registered) ;;
     registered) profile=v2_buffered_registered_route; top_arg=(v2_buffered_registered) ;;
 esac
 if (( row32 )); then

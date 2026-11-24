@@ -80,7 +80,7 @@ proc report_acc_placement {p c stage placement} {
 
 proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_placement default}} {
     set part xc7vx690tffg1761-2
-    if {$top ni {v2_gemm_core v2_buffered_gemm v2_buffered_registered}} {error "Unsupported top: $top"}
+    if {$top ni {v2_gemm_core v2_buffered_gemm v2_buffered_registered v2_resident_registered}} {error "Unsupported top: $top"}
     if {![string is integer -strict $row_drain_lanes] || $row_drain_lanes < 0} {
         error "Expected a nonnegative ROW_DRAIN_LANES"
     }
@@ -96,8 +96,8 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
         lappend impl_scripts $adjacency_script
         source $adjacency_script
     }
-    set registered [expr {$top eq "v2_buffered_registered"}]
-    set buffered [expr {$top ne "v2_gemm_core"}]
+    set registered [expr {$top in {v2_buffered_registered v2_resident_registered}}]
+    set buffered [expr {$top in {v2_buffered_gemm v2_buffered_registered}}]
     set period [format %.3f $period]
     # Constrain synthesis as well as implementation. Keep the resolved XDC
     # next to the reports so each measured clock / I/O budget is recoverable.
@@ -118,7 +118,7 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
             lappend files [file normalize [file join $v2 .. $path]]
         }
     }
-    if {$registered} {lappend files [file join $v2 impl v2_buffered_registered.sv]}
+    if {$registered} {lappend files [file join $v2 impl ${top}.sv]}
     add_files -norecurse $files
     foreach f [get_files -quiet *.v] {set_property file_type SystemVerilog $f}
     set_property top $top [current_fileset]

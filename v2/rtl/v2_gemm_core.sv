@@ -17,6 +17,10 @@ module v2_gemm_core #(
     parameter integer C = 16,
     parameter integer K_MAX = 64,
     parameter integer ROW_DRAIN_LANES = 0, // 0/1: legacy scalar; >=2: channel-major.
+    parameter integer RESIDENT_TILES = 0,
+    localparam integer A_BANK_W = RESIDENT_TILES ? 3 : 1,
+    localparam integer W_BANK_W = RESIDENT_TILES ? 5 : 1,
+    localparam integer PAIR_W = RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1,
     localparam integer OUT_LANES = (ROW_DRAIN_LANES > 1) ? ROW_DRAIN_LANES : 1,
     localparam integer GROUPS = (C + OUT_LANES - 1) / OUT_LANES,
     localparam integer GROUP_W = (GROUPS > 1) ? $clog2(GROUPS) : 1,
@@ -27,18 +31,18 @@ module v2_gemm_core #(
     input  wire                    clk,         // Common rising edge.
     input  wire                    rst,         // Synchronous active high.
     input  wire                    act_we,      // Write an entire P-byte column.
-    input  wire                    act_bank,    // Host-owned destination bank.
+    input  wire [A_BANK_W-1:0] act_bank,    // Host-owned destination bank.
     input  wire [K_AW-1:0]         act_addr,    // K coordinate within bank.
     input  wire [8*P-1:0]          act_data,    // Low byte is token 0.
     input  wire                    weight_we,   // Write C signed W4 nibbles.
-    input  wire                    weight_bank, // Independent host write bank.
+    input  wire [W_BANK_W-1:0] weight_bank, // Independent host write bank.
     input  wire [K_AW-1:0]         weight_addr, // K coordinate within bank.
     input  wire [4*C-1:0]          weight_data, // Low nibble is output column 0.
     input  wire                    cfg_we,      // Write exponent before drain.
     input  wire [COL_W-1:0]        cfg_col,     // Output column to configure.
     input  wire signed [6:0]       cfg_exp,     // PoT exponent of this column.
     input  wire                    compute,     // Command sampled when ready.
-    input  wire                    compute_bank,// Bank containing this tile.
+    input  wire [PAIR_W-1:0] compute_bank,// Legacy bank or {weight_slot, act_slot} in resident mode.
     input  wire                    first_tile,  // Clear ACC before this K tile.
     input  wire [1:0]              digit_plane, // Selected A8 digit, 0=LSB; sampled on compute.
     input  wire [K_AW-1:0]         k_last,      // Last K address, inclusive.
@@ -128,7 +132,7 @@ module v2_gemm_core #(
     wire [P-1:0] issue_sign;
     wire [1:0] unused_issue_plane; // Frontend observation; PE consumes the selected digits.
     wire [4*C-1:0] issue_weight;
-    mm_tile_frontend #(.P(P), .C(C), .K_MAX(K_MAX)) u_mm_tile_frontend (
+    mm_tile_frontend #(.P(P), .C(C), .K_MAX(K_MAX), .RESIDENT_TILES(RESIDENT_TILES)) u_mm_tile_frontend (
         .clk(clk),
         .rst(rst),
         .act_we(act_we),

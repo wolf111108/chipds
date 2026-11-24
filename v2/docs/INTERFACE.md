@@ -98,3 +98,16 @@ C 与 L 无法整除时逐拍使用 `out_lane_mask`。例如 C=10、L=4 时 G=3�
 PE 在第 1 个上升沿接受一组，在第 6 个上升沿提交到局部累加器，可连续每拍接收。标量模式的读出第一级在每行每 32 列中选择并寄存一个 ACC，第二级在这些局部结果中选择。排出电路按发出的读请求预留 FIFO 空间，容纳两级 ACC 读取及四级反量化的在途结果。无背压时启动后每拍输出一个元素。
 
 工程只有一个时钟域；OOC 目标 5 ns、clock uncertainty 0.2 ns，端口 max/min delay 为 1/0 ns。cmd_ready 为状态及复位的组合解码，out_valid 与输出负载来自小 FIFO 的指针和读口。OOC 脚本单列输入、内部和输出路径的 STA。文件清单位于 `v2/rtl/files.f`，路径相对仓库根目录。可移植仿真定义 `BG_PE_BEHAVIORAL`；综合使用真实 DSP48E1。
+
+### Resident operand profile (VC709 row32)
+
+With RESIDENT_TILES=1 the core has eight IA slots and 32 weight slots. At P8/C256/K768 these hold 48 KiB and 3 MiB respectively. act_bank[2:0] and weight_bank[4:0] select independent write slots. compute_bank[7:0] is {weight_slot[4:0], act_slot[2:0]}, sampled on compute acceptance. Keep both source slots intact until compute_done. Writes to other slots can overlap compute. Software can preload all eight W blocks and seven IA blocks for a 50×720 by 720×2048 step and select 56 pairs with no operand reloading. Overwrite slots when the source tensor changes. Existing two-bank configurations use RESIDENT_TILES=0 and their original one-bit port contract.
+
+Run the registered resident-core 5 ns implementation with
+`bash v2/scripts/run_route.sh --resident-registered`. This profile uses direct operand ports and the row32 ACC column placement. Check the fresh run's stage.txt, routed_hierarchy.rpt and summary.csv for actual BRAM mapping and timing. Existing Phase P replay commands still select the baseline two-bank profile.
+
+To exercise the independent read selection:
+```sh
+iverilog -g2012 -s tb_resident_slots -o /tmp/resident_slots.vvp v2/rtl/mm_tile_ram.sv v2/rtl/mm_tile_frontend.sv v2/sim/quick/tb_resident_slots.sv
+vvp /tmp/resident_slots.vvp
+```
