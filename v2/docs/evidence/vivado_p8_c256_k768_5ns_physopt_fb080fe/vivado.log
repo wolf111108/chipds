@@ -1,0 +1,261 @@
+#-----------------------------------------------------------
+# Vivado v2018.3 (64-bit)
+# SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+# IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+# Start of session at: Tue Nov 24 16:15:28 2026
+# Process ID: 1550739
+# Current directory: /home/lfwang/lrn/chipds
+# Command line: vivado -mode batch -source /home/lfwang/lrn/chipds/build/v2f-tests/physopt_postroute.tcl -tclargs /home/lfwang/lrn/chipds/build/v2f-tests/physopt-holdfix ExploreWithHoldFix 183552 /home/lfwang/lrn/chipds/build/v2f-tests/route-registered/v2_buffered_registered_routed.dcp
+# Log file: /home/lfwang/lrn/chipds/vivado.log
+# Journal file: /home/lfwang/lrn/chipds/vivado.jou
+#-----------------------------------------------------------
+source /home/lfwang/lrn/chipds/build/v2f-tests/physopt_postroute.tcl
+# set out [lindex $argv 0]
+# set directive [expr {[llength $argv] > 1 ? [lindex $argv 1] : "ExploreWithHoldFix"}]
+# set shared_words [expr {[llength $argv] > 2 ? [lindex $argv 2] : 183552}]
+# if {$out eq ""} {error "Expected: <out_dir> <directive> <shared_words> <source_dcp>"}
+# proc read_text {path} {
+#     set fh [open $path r]
+#     set data [read $fh]
+#     close $fh
+#     return $data
+# }
+# proc write_text {path data} {
+#     set fh [open $path w]
+#     puts $fh $data
+#     close $fh
+# }
+# proc route_count {report label} {
+#     set pattern [format {# of %s\.+\s*:\s*([0-9,]+)} $label]
+#     if {![regexp -nocase $pattern $report -> count]} {error "Missing route counter: $label"}
+#     return [string map {, ""} $count]
+# }
+# proc slack_summary {timing_report} {
+#     set found_header 0
+#     foreach line [split $timing_report "\n"] {
+#         if {[string match "*WNS(ns)*WHS(ns)*WPWS(ns)*" $line]} {
+#             set found_header 1
+#         } elseif {$found_header && [scan $line "%f %f %d %d %f %f %d %d %f %f %d %d" \
+#                     wns tns sf st whs ths hf ht wpws tpws pf pt] == 12} {
+#             if {$st == 0 || $ht == 0} {error "No setup or hold endpoints in timing summary"}
+#             return [list $wns $tns $sf $whs $ths $hf $wpws $pf]
+#         }
+#     }
+#     error "Missing design timing summary in routed_timing.rpt"
+# }
+# proc stage_reports {stage} {
+#     report_utilization -file ${stage}_util.rpt
+#     report_timing_summary -delay_type min_max -report_unconstrained -file ${stage}_timing.rpt
+# }
+# proc registered_path_reports {} {
+#     set regs [all_registers]
+#     set core [filter $regs {NAME =~ "u_dut/*"}]
+#     set launch [filter $regs {NAME =~ "launch_q*reg*"}]
+#     set capture [filter $regs {NAME =~ "capture_q*reg*"}]
+#     foreach {name cells} [list core $core launch $launch capture $capture] {
+#         if {![llength $cells]} {error "Missing $name registers in physical timing fixture"}
+#     }
+#     foreach {check delay} {setup max hold min} {
+#         foreach {group from to} [list internal $core $core input $launch $core \
+#                                      output $core $capture through $launch $capture] {
+#             if {![llength [get_timing_paths -quiet -delay_type $delay -max_paths 1 -from $from -to $to]]} {
+#                 error "Missing $group $check paths in physical timing fixture"
+#             }
+#             report_timing -delay_type $delay -max_paths 20 -from $from -to $to -file ${check}_${group}.rpt
+#         }
+#     }
+# }
+# proc report_buffer_bram {stage shared_words} {
+#     set csv "scope,ramb36e1,ramb18e1,bram36_equivalent"
+#     foreach {scope subfilter} {top {} shared_loader { && NAME =~ "*u_shared_loader*"}} {
+#         set n36 [llength [get_cells -quiet -hierarchical -filter "REF_NAME == RAMB36E1${subfilter}"]]
+#         set n18 [llength [get_cells -quiet -hierarchical -filter "REF_NAME == RAMB18E1${subfilter}"]]
+#         set bits($scope) [expr {$n36 * 36864 + $n18 * 18432}]
+#         append csv "\n$scope,$n36,$n18,[expr {$n36 + $n18 / 2.0}]"
+#     }
+#     write_text ${stage}_bram.csv $csv
+#     set payload_bits [expr {$shared_words * 128}]
+#     if {$bits(top) < $payload_bits} {
+#         error "BRAM primitives in the full design cannot hold the shared buffer ($payload_bits bits). See ${stage}_bram.csv."
+#     }
+# }
+# set source_dcp [file normalize [lindex $argv 3]]
+# if {$source_dcp eq ""} {set source_dcp [file normalize v2_buffered_registered_routed.dcp]}
+# file mkdir $out
+# cd $out
+# set_param general.maxThreads 4
+# open_checkpoint $source_dcp
+Command: open_checkpoint /home/lfwang/lrn/chipds/build/v2f-tests/route-registered/v2_buffered_registered_routed.dcp
+
+Starting open_checkpoint Task
+
+Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.07 . Memory (MB): peak = 1580.352 ; gain = 0.000 ; free physical = 168594 ; free virtual = 747296
+INFO: [Netlist 29-17] Analyzing 11956 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-479] Netlist was created with Vivado 2018.3
+INFO: [Device 21-403] Loading part xc7vx690tffg1761-2
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Timing 38-478] Restoring timing data from binary archive.
+INFO: [Timing 38-479] Binary timing data restore complete.
+INFO: [Project 1-856] Restoring constraints from binary archive.
+INFO: [Project 1-853] Binary constraint restore complete.
+Reading XDEF placement.
+Reading placer database...
+Reading XDEF routing.
+Read XDEF File: Time (s): cpu = 00:00:05 ; elapsed = 00:00:06 . Memory (MB): peak = 3431.781 ; gain = 156.273 ; free physical = 166612 ; free virtual = 745315
+Restored from archive | CPU: 5.610000 secs | Memory: 193.946388 MB |
+Finished XDEF File Restore: Time (s): cpu = 00:00:05 ; elapsed = 00:00:06 . Memory (MB): peak = 3431.781 ; gain = 156.273 ; free physical = 166612 ; free virtual = 745315
+Netlist sorting complete. Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:00.01 . Memory (MB): peak = 3431.781 ; gain = 0.000 ; free physical = 166636 ; free virtual = 745340
+INFO: [Project 1-111] Unisim Transformation Summary:
+  A total of 13 instances were transformed.
+  RAM32M => RAM32M (RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMS32, RAMS32): 13 instances
+
+INFO: [Project 1-604] Checkpoint was created with Vivado v2018.3 (64-bit) build 2405991
+open_checkpoint: Time (s): cpu = 00:00:37 ; elapsed = 00:00:45 . Memory (MB): peak = 3431.781 ; gain = 1851.430 ; free physical = 166636 ; free virtual = 745339
+# set top [get_property TOP [current_design]]
+# write_text config.txt [join [list "tool=[version -short]" "source_dcp=$source_dcp" \
+#     "top=$top" "directive=$directive" "threads=4"] "\n"]
+# if {[llength [get_clocks -quiet core_clk]] != 1} {
+#     error "Missing core_clk constraint in the checkpoint"
+# }
+# write_text stage.txt physopt_postroute
+# stage_reports preroute
+report_utilization: Time (s): cpu = 00:00:08 ; elapsed = 00:00:06 . Memory (MB): peak = 3600.066 ; gain = 168.285 ; free physical = 166541 ; free virtual = 745245
+INFO: [Timing 38-91] UpdateTimingParams: Speed grade: -2, Delay Type: min_max.
+INFO: [Timing 38-191] Multithreading enabled for timing update using a maximum of 4 CPUs
+report_timing_summary: Time (s): cpu = 00:00:26 ; elapsed = 00:00:09 . Memory (MB): peak = 3694.484 ; gain = 94.418 ; free physical = 166393 ; free virtual = 745097
+# phys_opt_design -directive $directive
+Command: phys_opt_design -directive ExploreWithHoldFix
+Attempting to get a license for feature 'Implementation' and/or device 'xc7vx690t'
+INFO: [Common 17-349] Got license for feature 'Implementation' and/or device 'xc7vx690t'
+INFO: [Vivado_Tcl 4-241] Physical synthesis in post route mode ( 100.0% nets are fully routed)
+INFO: [Vivado_Tcl 4-137] Directive used for phys_opt_design is: ExploreWithHoldFix
+Netlist sorting complete. Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:00.02 . Memory (MB): peak = 3694.484 ; gain = 0.000 ; free physical = 166398 ; free virtual = 745102
+
+Starting Physical Synthesis Task
+
+Phase 1 Physical Synthesis Initialization
+INFO: [Physopt 32-721] Multithreading enabled for phys_opt_design using a maximum of 4 CPUs
+INFO: [Physopt 32-668] Current Timing Summary | WNS=-0.004 | TNS=-0.004 | WHS=0.000 | THS=0.000 |
+Phase 1 Physical Synthesis Initialization | Checksum: 33bf60031
+
+Time (s): cpu = 00:00:31 ; elapsed = 00:00:12 . Memory (MB): peak = 3779.562 ; gain = 85.078 ; free physical = 166282 ; free virtual = 744986
+
+Phase 2 Critical Path Optimization
+INFO: [Physopt 32-668] Current Timing Summary | WNS=-0.004 | TNS=-0.004 | WHS=0.000 | THS=0.000 |
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_dut/u_core/u_mm_tile_frontend/g_lane[1].g_present.u_mm_tile_ram_act/g_lane[1].g_present.act_row[32].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_dut/u_core/u_mm_tile_frontend/remaining_q_reg_n_0_[1].
+INFO: [Physopt 32-735] Processed net u_dut/u_core/u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/take_pref. Optimization improves timing on the net.
+INFO: [Physopt 32-668] Current Timing Summary | WNS=0.009 | TNS=0.000 | WHS=0.000 | THS=0.000 |
+INFO: [Physopt 32-668] Current Timing Summary | WNS=0.009 | TNS=0.000 | WHS=0.000 | THS=0.000 |
+Phase 2 Critical Path Optimization | Checksum: 33bf60031
+
+Time (s): cpu = 00:02:19 ; elapsed = 00:01:12 . Memory (MB): peak = 4551.238 ; gain = 856.754 ; free physical = 165638 ; free virtual = 744343
+
+Phase 3 Hold Fix Optimization
+INFO: [Physopt 32-668] Current Timing Summary | WNS=0.009 | TNS=0.000 | WHS=0.000 | THS=0.000 |
+INFO: [Physopt 32-45] Identified 1 candidate net for hold slack optimization.
+INFO: [Physopt 32-234] Optimized 1 net. Inserted 0 new ZHOLD_DELAYs. Calibrated 0 existing ZHOLD_DELAYs. Inserted 1 buffer.
+
+INFO: [Physopt 32-668] Current Timing Summary | WNS=0.009 | TNS=0.000 | WHS=0.000 | THS=0.000 |
+Phase 3 Hold Fix Optimization | Checksum: 33bf60031
+
+Time (s): cpu = 00:02:27 ; elapsed = 00:01:20 . Memory (MB): peak = 4595.027 ; gain = 900.543 ; free physical = 165645 ; free virtual = 744350
+Netlist sorting complete. Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:00.01 . Memory (MB): peak = 4595.027 ; gain = 0.000 ; free physical = 165647 ; free virtual = 744352
+INFO: [Physopt 32-669] Post Physical Optimization Timing Summary | WNS=0.009 | TNS=0.000 | WHS=0.000 | THS=0.000 |
+
+Summary of Physical Synthesis Optimizations
+============================================
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+|  Optimization   |  WNS Gain (ns)  |  TNS Gain (ns)  |  Added Cells  |  Removed Cells  |  Optimized Cells/Nets  |  Dont Touch  |  Iterations  |  Elapsed   |
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+|  Critical Path  |          0.013  |          0.004  |            0  |              0  |                     1  |           0  |           1  |  00:01:00  |
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Summary of Hold Fix Optimizations
+=================================
+
+
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+|  Optimization               |  WHS Gain (ns)  |  THS Gain (ns)  |  Added LUTs  |  Added FFs  |  Optimized Nets  |  Dont Touch  |  Iterations  |  Elapsed   |
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+|  LUT1 and ZHOLD Insertion   |          0.000  |          0.000  |           1  |          0  |               1  |           0  |           1  |  00:00:07  |
+|  Total                      |          0.000  |          0.000  |           1  |          0  |               1  |           0  |           1  |  00:00:07  |
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Netlist sorting complete. Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:00.01 . Memory (MB): peak = 4595.027 ; gain = 0.000 ; free physical = 165647 ; free virtual = 744353
+Ending Physical Synthesis Task | Checksum: 33bf60031
+
+Time (s): cpu = 00:02:27 ; elapsed = 00:01:20 . Memory (MB): peak = 4595.027 ; gain = 900.543 ; free physical = 165655 ; free virtual = 744360
+INFO: [Common 17-83] Releasing license: Implementation
+17 Infos, 0 Warnings, 0 Critical Warnings and 0 Errors encountered.
+phys_opt_design completed successfully
+phys_opt_design: Time (s): cpu = 00:02:31 ; elapsed = 00:01:23 . Memory (MB): peak = 4595.027 ; gain = 900.543 ; free physical = 166138 ; free virtual = 744843
+INFO: [Common 17-600] The following parameters have non-default value.
+general.maxThreads
+# stage_reports physopt_postroute
+report_utilization: Time (s): cpu = 00:00:08 ; elapsed = 00:00:06 . Memory (MB): peak = 4603.031 ; gain = 8.004 ; free physical = 166133 ; free virtual = 744838
+INFO: [Timing 38-91] UpdateTimingParams: Speed grade: -2, Delay Type: min_max.
+INFO: [Timing 38-191] Multithreading enabled for timing update using a maximum of 4 CPUs
+report_timing_summary: Time (s): cpu = 00:00:26 ; elapsed = 00:00:09 . Memory (MB): peak = 4603.031 ; gain = 0.000 ; free physical = 168837 ; free virtual = 744889
+# report_route_status -file route_status.rpt
+# set route_report [read_text route_status.rpt]
+# set total [route_count $route_report "routable nets"]
+# set full [route_count $route_report "fully routed nets"]
+# set errors [route_count $route_report "nets with routing errors"]
+# if {$total <= 0 || $full != $total || $errors != 0} {
+#     error "Incomplete route after phys_opt: routable=$total fully_routed=$full errors=$errors"
+# }
+# write_text stage.txt postroute_reports
+# stage_reports routed
+INFO: [Timing 38-91] UpdateTimingParams: Speed grade: -2, Delay Type: min_max.
+INFO: [Timing 38-191] Multithreading enabled for timing update using a maximum of 4 CPUs
+# report_utilization -hierarchical -file routed_hierarchy.rpt
+# report_buffer_bram routed $shared_words
+# report_drc -file routed_drc.rpt
+Command: report_drc -file routed_drc.rpt
+INFO: [IP_Flow 19-234] Refreshing IP repositories
+INFO: [IP_Flow 19-1704] No user IP repositories specified
+INFO: [IP_Flow 19-2313] Loaded Vivado IP repository '/home/lfwang/tools/Xilinx/Vivado/2018.3/data/ip'.
+INFO: [DRC 23-27] Running DRC with 4 threads
+INFO: [Coretcl 2-168] The results of DRC are in file /home/lfwang/lrn/chipds/build/v2f-tests/physopt-holdfix/routed_drc.rpt.
+report_drc completed successfully
+report_drc: Time (s): cpu = 00:00:12 ; elapsed = 00:00:07 . Memory (MB): peak = 4611.035 ; gain = 8.004 ; free physical = 168828 ; free virtual = 744884
+# report_high_fanout_nets -max_nets 30 -file routed_fanout.rpt
+report_high_fanout_nets: Time (s): cpu = 00:00:06 ; elapsed = 00:00:07 . Memory (MB): peak = 4611.035 ; gain = 0.000 ; free physical = 168828 ; free virtual = 744884
+report_high_fanout_nets: Time (s): cpu = 00:00:06 ; elapsed = 00:00:07 . Memory (MB): peak = 4611.035 ; gain = 0.000 ; free physical = 168828 ; free virtual = 744884
+# registered_path_reports
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -to_pins  -max_paths 20 -nworst 1 -delay_type max -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -to_pins  -max_paths 20 -nworst 1 -delay_type max -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -to_pins  -max_paths 20 -nworst 1 -delay_type max -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -to_pins  -max_paths 20 -nworst 1 -delay_type max -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -to_pins  -max_paths 20 -nworst 1 -delay_type min -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -to_pins  -max_paths 20 -nworst 1 -delay_type min -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -to_pins  -max_paths 20 -nworst 1 -delay_type min -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -to_pins  -max_paths 20 -nworst 1 -delay_type min -sort_by slack.
+# write_checkpoint -force ${top}_physopt_routed.dcp
+Netlist sorting complete. Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:00.01 . Memory (MB): peak = 4611.035 ; gain = 0.000 ; free physical = 168877 ; free virtual = 744933
+INFO: [Timing 38-480] Writing timing data to binary archive.
+Writing placer database...
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.01 . Memory (MB): peak = 4611.035 ; gain = 0.000 ; free physical = 168755 ; free virtual = 744870
+Writing XDEF routing.
+Writing XDEF routing logical nets.
+Writing XDEF routing special nets.
+Write XDEF Complete: Time (s): cpu = 00:00:22 ; elapsed = 00:00:16 . Memory (MB): peak = 4611.035 ; gain = 0.000 ; free physical = 168543 ; free virtual = 744879
+INFO: [Common 17-1381] The checkpoint '/home/lfwang/lrn/chipds/build/v2f-tests/physopt-holdfix/v2_buffered_registered_physopt_routed.dcp' has been generated.
+write_checkpoint: Time (s): cpu = 00:00:32 ; elapsed = 00:00:31 . Memory (MB): peak = 4611.035 ; gain = 0.000 ; free physical = 168786 ; free virtual = 744909
+# lassign [slack_summary [read_text routed_timing.rpt]] wns tns sf whs ths hf wpws pf
+# set dsp_count [llength [get_cells -quiet -hierarchical -filter {REF_NAME == DSP48E1}]]
+# write_text summary.csv "top,directive,dsp48e1,full_nets,route_errors,wns_ns,tns_ns,setup_failing,whs_ns,ths_ns,hold_failing,wpws_ns,pulse_failing\n$top,$directive,$dsp_count,$full,$errors,$wns,$tns,$sf,$whs,$ths,$hf,$wpws,$pf"
+# if {$sf || $hf || $pf} {
+#     write_text stage.txt physopt_timing_failed
+#     error "phys_opt, timing missed: WNS=$wns WHS=$whs WPWS=$wpws ns (summary.csv)"
+# }
+# write_text stage.txt complete
+# puts "PHYSOPT_PASS WNS=$wns WHS=$whs WPWS=$wpws ns"
+PHYSOPT_PASS WNS=0.009 WHS=0.0 WPWS=1.732 ns
+INFO: [Common 17-206] Exiting Vivado at Tue Nov 24 16:19:31 2026...

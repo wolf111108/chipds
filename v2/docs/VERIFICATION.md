@@ -20,6 +20,16 @@
 
 本轮把描述符范围计算与校验拆到相邻两拍。接收沿保存完整的源区间与目标 bank，下一沿根据寄存值启动读取或报告错误。目标配置的 XC7 映射网表中，从 `load_k_last` 到第一层寄存器的组合路径止于 `act_end_q`、`weight_end_q` 和 `last_row_q` 的 D 端。原先到读地址 CE 和行计数器复位端的路径已切断。输入 hold 使用带发送、接收寄存器和板载时钟的实现入口复核。下表记录功能仿真，新的 200 MHz 物理时序以布线后的 `summary.csv` 为准。[两种实现入口](../impl/README.md)
 
+### 片内寄存器边界与 200 MHz
+
+同一 RTL `fb080fe` 分别以 OOC 接口预算和 `--buffered-registered` 片内收发寄存器两种边界实现。OOC 运行的 setup WNS 为 +0.014 ns、0 个失败端点，hold WHS 为 −0.489 ns、1,024 个失败端点；失败路径全部是输入端口直连触发器的保持时间，由 OOC 约束的 0.2 ns 不确定度与零 min delay 构成。[OOC 摘要](evidence/vivado_p8_c256_k768_5ns_buffered_fb080fe/README.md)
+
+`--buffered-registered` 运行把每个核心端口位接到片内发射或采样触发器，并使用 VC709 的 H19/G18 差分时钟。151,652 个网络全部布通，195,269 个端点中仅 1 个 setup 失败（−0.004 ns），hold 失败为 0、最差余量 0.000 ns。输入侧最差 setup / hold 为 +0.310 / +0.054 ns。剩余失败路径是 16 K 稀疏窗口的预取控制，从 `remaining_q` 经三级 `CARRY4` 到第 1 路 IA BRAM 读使能，数据路径 4.543 ns，其中布线 3.511 ns。[寄存器边界报告](evidence/vivado_p8_c256_k768_5ns_registered_fb080fe/README.md)
+
+在该检查点上再执行一次布线后 `phys_opt_design -directive ExploreWithHoldFix`，151,653 个网络全部布通，setup WNS 转为 +0.009 ns、失败端点 0，hold WHS 0.000 ns、失败端点 0，脉宽 +1.732 ns。八组分组报告全部达标：setup 内部分别为 +0.009 / +0.310 / +1.990 / +1.849 ns，hold 分别为 +0.050 / +0.054 / +0.000 / +0.186 ns（internal / input / output / through）。原先的预取使能路径转为 +0.025 ns，当前最差路径是同一 BRAM 的反向回环，+0.009 ns。资源不变：37,443 个 LUT、45,728 个触发器、749.5 个 BRAM tile、2,388 个 DSP48E1。[phys_opt 原文](evidence/vivado_p8_c256_k768_5ns_physopt_fb080fe/README.md)
+
+该结果对应 200 MHz、P8/C256/K768 单一配置，组合了布线后物理优化。它以 `stage.txt=complete` 的 `summary.csv` 为准；`hold_output` 为 0.000 ns，选用更大阵列或上板前应重新布线并保留余量。
+
 ### 功能回归与资源映射
 
 集成回归从 128 位共享写口输入矩阵，检查仅更新 IA、仅更新 W、乒乓装载与计算重叠、同 bank 互锁、源范围写保护、共享区末字以及非法描述符的原子拒绝。每个输出和稀疏发射数均由独立参考计算核对。
