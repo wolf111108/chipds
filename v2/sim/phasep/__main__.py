@@ -1,5 +1,6 @@
 """Run a Phase P trace through the chipds direct-SRAM core on the machine holding the data."""
 import argparse
+from collections import Counter
 from contextlib import ExitStack
 from itertools import zip_longest
 import csv
@@ -11,7 +12,8 @@ import tempfile
 
 import numpy as np
 
-from operands import Trace, issue_count, signed_digits, tile_inputs
+from bg_injection import inject_shared_bg
+from operands import Step, Trace, issue_count, signed_digits, tile_inputs
 from rtl_replay import Replay
 from stream_replay import StreamReplay
 
@@ -35,13 +37,55 @@ def write_row(writer, file, row):
     return writer
 
 
-def survey(trace, p, c, selected, out):
+def derived_steps(steps, args, columns_per_group, bias, audit):
+    """Transform each activation tile once across all output-channel tiles."""
+    for step in steps:
+        a = step.a.copy()
+        for m0, repeat in columns_per_group.items():
+            active = slice(m0, m0+args.p)
+            tile, record = inject_shared_bg(step.a[active], args.target_bg_sparsity, args.seed, step.index, m0)
+            a[active] = tile
+            audit.append(dict(record, n_tiles=repeat))
+        normal = step.normal
+        if args.stage != "survey":
+            # The capture's integer output belongs to the original A8. Keep the
+            # step-specific masked weights and add its bias once in wide arithmetic.
+            normal = (a.astype(np.int32) @ step.w.astype(np.int32).T).astype(np.int64) + bias
+        yield Step(step.index, a, step.w, normal)
+
+
+def report_injection(args, audit, out, report):
+    # Count emission opportunities in the same units as PE issue_valid: one
+    # per plane, K and output tile. Each changed A8 operand is counted once.
+    total = sum(r["n_tiles"] * r["total_groups"] for r in audit)
+    def by_plane(key):
+        return [sum(r["n_tiles"] * r[key][g] for r in audit) for g in range(4)]
+    before = by_plane("before_zero_groups_by_plane")
+    after = by_plane("after_zero_groups_by_plane")
+    if args.stage == "survey":
+        dense, sparse = report["dense_issues"], report["predicted_sparse_issues"]
+    else:
+        dense = report["totals"]["dense"]["issued_groups"]
+        sparse = report["totals"]["skip"]["issued_groups"]
+    if dense != total or dense - sparse != sum(after):
+        raise ValueError("Derived zero-pack audit disagrees with the replay issue counts")
+    summary = dict(target_skip_fraction=args.target_bg_sparsity, seed=args.seed, rng="numpy.PCG64",
+                   numpy_version=np.__version__, issue_opportunities=total,
+                   native_zero_groups_by_plane=before, derived_zero_groups_by_plane=after,
+                   native_skip_fraction=sum(before)/total, achieved_skip_fraction=sum(after)/total,
+                   changed_a8_elements=sum(r["changed_elements"] for r in audit),
+                   audit_file="bg_injection_audit.json")
+    (out / summary["audit_file"]).write_text(json.dumps(dict(**summary, by_token_group=audit), indent=2) + "\n")
+    report["bg_injection"] = summary
+
+
+def survey(trace, p, c, steps, out):
     # Every C block uses the same A group and repeats its issue count.
     cols = (trace.n + c - 1) // c
     totals = [0, 0]
     writer = None
     with (out / "issue_prediction.csv").open("w", newline="") as f:
-        for step in trace.iter_steps(selected):
+        for step in steps:
             for m0 in range(0, trace.m, p):
                 a = step.a[m0:m0 + p]
                 for g in range(4):
@@ -63,8 +107,8 @@ def origins(stage, m, n, p, c):
     return [(i, j) for i in range(0, m, p) for j in range(0, n, c)]
 
 
-def tiles_for(trace, args, selected, coords):
-    for step in trace.iter_steps(selected):
+def tiles_for(args, steps, coords):
+    for step in steps:
         for m0, n0 in coords:
             tile = tile_inputs(step, m0, n0, args.p, args.c)
             coord = dict(step=step.index, m0=m0, n0=n0, valid_m=tile.valid_m, valid_n=tile.valid_n)
@@ -72,8 +116,8 @@ def tiles_for(trace, args, selected, coords):
             yield coord, tile, normal
 
 
-def serialized_tiles(trace, args, selected, coords, runner):
-    for coord, tile, normal in tiles_for(trace, args, selected, coords):
+def serialized_tiles(trace, args, steps, coords, runner):
+    for coord, tile, normal in tiles_for(args, steps, coords):
         if args.architecture == "row32":
             records = runner.run_resident_tile(tile.a, tile.w)
             sums_by_mode = {r["mode"]: r["acc"].astype(np.int64) for r in records}
@@ -91,17 +135,17 @@ def serialized_tiles(trace, args, selected, coords, runner):
         yield coord, records
 
 
-def streaming_tiles(trace, args, selected, coords, runner):
+def streaming_tiles(trace, args, steps, coords, runner):
     # Retain only the oracle (~4.4 MiB for the 560-tile capture) and coordinates.
     # A/W rows are spooled once and consumed by both simulator processes.
     references = []
     tile_coords = []
 
     def inputs():
-        for coord, tile, normal in tiles_for(trace, args, selected, coords):
+        for coord, tile, normal in tiles_for(args, steps, coords):
             n0 = coord["n0"]
             expected = np.zeros((args.p, args.c), dtype=np.int32)
-            # Trace.iter_steps already proved captured normal_i32 = A8 @ W4.T + bias.
+            # The selected reference includes bias for both captured and derived input.
             # Subtract in 64 bits before comparing to the core's pre-bias ACC32.
             expected[:tile.valid_m, :tile.valid_n] = normal.astype(np.int64) - trace.bias[n0:n0+tile.valid_n]
             references.append((expected, [issue_count(signed_digits(tile.a, g)) for g in range(4)]))
@@ -120,20 +164,19 @@ def streaming_tiles(trace, args, selected, coords, runner):
         yield coord, (dense, skip)
 
 
-def simulate(trace, args, selected, out):
+def simulate(trace, args, steps, coords, out):
     repo = args.repo.resolve()
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
                           capture_output=True, text=True)
     row32 = args.architecture == "row32"
     streaming = args.schedule == "streaming"
     runner_args = (repo, out / "sim", args.sim, args.p, args.c, args.k_max, args.lanes)
-    coords = origins(args.stage, trace.m, trace.n, args.p, args.c)
     if streaming:
         runner = StreamReplay(*runner_args, trace.k)
-        measurements = streaming_tiles(trace, args, selected, coords, runner)
+        measurements = streaming_tiles(trace, args, steps, coords, runner)
     else:
         runner = Replay(*runner_args)
-        measurements = serialized_tiles(trace, args, selected, coords, runner)
+        measurements = serialized_tiles(trace, args, steps, coords, runner)
 
     fields = ("issued_groups", "compute_cycles", "local_load_cycles",
               "drain_cycles", "end_to_end_cycles", "output_beats")
@@ -227,8 +270,16 @@ def main():
     parser.add_argument("--c", type=int, default=256)
     parser.add_argument("--k-max", type=int, default=768)
     parser.add_argument("--steps", type=int, nargs="+", help="default: step 0 for smoke, all otherwise")
+    parser.add_argument("--target-bg-sparsity", type=float, metavar="FRACTION",
+                        help="derive A8 by zeroing shared RTL digit packs to a target in [0,1]")
+    parser.add_argument("--seed", type=int, default=42,
+                        help="random seed used only for derived BG-zeroed input (default: 42)")
     parser.add_argument("--out", type=Path, help="new directory; otherwise create a unique build directory")
     args = parser.parse_args()
+    if args.target_bg_sparsity is not None and not 0 <= args.target_bg_sparsity <= 1:
+        parser.error("--target-bg-sparsity must be a finite fraction in [0,1]")
+    if args.seed < 0:
+        parser.error("--seed must be a nonnegative integer")
     if args.schedule is None:
         args.schedule = "streaming" if args.architecture == "row32" else "serialized"
     if args.schedule == "streaming" and args.architecture != "row32":
@@ -260,10 +311,20 @@ def main():
     report["architecture"] = args.architecture
     if args.architecture == "row32":
         report["lanes"] = args.lanes
-    if args.stage == "survey":
-        report.update(survey(trace, args.p, args.c, selected, out))
+    steps = trace.iter_steps(selected)
+    coords = origins(args.stage, trace.m, trace.n, args.p, args.c)
+    audit = []
+    if args.target_bg_sparsity is None:
+        report.update(input_variant="captured", reference_kind="captured_normal_i32")
     else:
-        report.update(simulate(trace, args, selected, out))
+        report.update(input_variant="synthetic_bg_zeroed", reference_kind="derived_a8_w4_plus_bias")
+        steps = derived_steps(steps, args, Counter(m0 for m0, _ in coords), trace.bias, audit)
+    if args.stage == "survey":
+        report.update(survey(trace, args.p, args.c, steps, out))
+    else:
+        report.update(simulate(trace, args, steps, coords, out))
+    if args.target_bg_sparsity is not None:
+        report_injection(args, audit, out, report)
     report["status"] = "PASS"
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
     for key in ("predicted_skip_fraction", "measured_skip_fraction", "compute_speedup", "streaming_core_speedup", "serialized_core_speedup"):

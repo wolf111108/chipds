@@ -39,6 +39,31 @@ bash v2/scripts/run_route.sh --buffered-registered --row32 build/v2_registered_r
 
 加上 `--row32` 选择 `ROW_DRAIN_LANES=32`。默认 P8/C256/K768，使用同一块 VC709 的 5 ns 时钟约束和 3 MiB 操作数缓冲。一个列组覆盖 32 个相邻通道。32 路接口先排出该列组第 7 至第 0 行，再切换到下一列组。每个有效拍带 32 个 ACC32、32 个 FP32、列掩码和坐标，所有数据在片内寄存。使用 `--buffered --row32` 可对同一缓冲核运行 OOC。`synth_hierarchy.rpt` 与 `routed_hierarchy.rpt` 分别保留综合、布线后的分层资源。比较两种模式时取寄存顶层的 `u_dut` 子树，整片指标还包括宽接口的采样触发器与反馈逻辑。
 
+## row32 同列 ACC 相邻布局对照
+
+上一轮 row32 的布局后报告显示，最差 setup 路径连接逻辑相邻的两个累加器，位置为 `DSP48_X14Y151` 和 `DSP48_X14Y55`，DSP 站点的纵向编号相差 96。南、北拥塞窗口达到 6 级，路由在完成前退出。[原始时序与拥塞报告](../docs/evidence/vivado_p8_c256_k768_5ns_row32_ed08666/README.md)
+
+从同一提交分别执行以下命令。两次均使用 P8/C256/K768、32 路排出、3 MiB 操作数缓冲、5 ns 时钟以及相同的综合和布线流程。
+
+```bash
+# 基线：Vivado 自选 ACC 物理位置
+bash v2/scripts/run_route.sh --buffered-registered --row32 build/v2r-row32-default
+# 对照：同一输出列的八个 ACC 使用同一 DSP 列中纵向连续的站点
+bash v2/scripts/run_route.sh --buffered-registered --row32 --acc-column-placement build/v2r-row32-adjacent
+```
+
+`--acc-column-placement` 在 `opt_design` 之后、`place_design` 之前设置累加器的 LOC；乘法 DSP 和其余逻辑交给布局器放置。运行目录的 `config.txt` 记录 `acc_placement=default` 或 `columns`，以及实现脚本路径。此实验保持相同的乘积位权、移位协议和 PE 数据通路，稀疏输入只影响功能仿真。
+
+| 对照量 | 报告及解释 |
+|---|---|
+| 预期放置与实际邻接 | 约束运行的 `acc_placement_plan.csv` 列出各 ACC 的目标站点。两次运行的 `acc_adjacency_placed.csv`、`acc_adjacency_physopt.csv` 记录每条逻辑上下行连接的实际站点，各自的 `_summary.csv` 给出 `adjacent_edges`、`max_abs_dy` 和 `loc_mismatches`。P8/C256 目标为 1,792 条连接全部相邻且实际站点与计划一致。同一 DSP 列的 Y 站点编号相差 1 表示物理相邻。 |
+| 局部拥塞和预估时序 | 对照 `placed_congestion.rpt` 的南北向等级、窗口主体及 DSP 密度，再对照 `physopt_timing.rpt` 的最差路径。约束版在路由前保存 `v2_buffered_registered_physopt.dcp`（其它顶层以其名称命名），可在路由失败后重开并检查现场。 |
+| 最终可布性与时序 | 查 `route_status.rpt` 的实际布通计数，再查完整路由生成的 `summary.csv` 的 WNS、WHS 和失败端点。`stage.txt=complete` 表示通过时序验收。 |
+
+RTL 通过 DSP 的 P 输出和下一行的 A:B 输入传值。约束缩短两个端点的物理距离，实际走线和延迟由布线报告给出。固定 2,048 个 ACC 后，可在同一报告中复核乘法 DSP 到 ACC、底行到反量化器的路径。
+
+在仓库根目录运行 `tclsh v2/impl/test_acc_column_placement.tcl` 可单独验证布局算法，覆盖预占站点、已有 LOC、站点间断和时钟区域边界。
+
 ## 布线后 phys_opt_design
 
 已有布线后检查点时，可跳过综合与布局，直接用实际布线延迟做局部优化，并同时复核 setup 与 hold。

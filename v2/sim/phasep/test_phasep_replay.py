@@ -46,6 +46,61 @@ def write_fixture(directory):
     (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
+def digit_magnitudes(a):
+    # Divide the absolute integer into base-4 digits. For negatives use
+    # residues 1..4 for the low digit; this independently models RTL +1.
+    remaining = np.abs(np.asarray(a, dtype=np.int16))
+    low = np.where(a < 0, (remaining - 1) % 4 + 1, remaining % 4)
+    higher = (remaining - low) // 4
+    return np.stack([low, higher % 4, (higher // 4) % 4, (higher // 16) % 4])
+
+
+class InjectionTests(unittest.TestCase):
+    def test_signed_groups_rounding_and_reproducibility(self):
+        from bg_injection import inject_shared_bg
+
+        # Include every A8 code, protected zeros, and fixed-width/full and tail token groups.
+        rng = np.random.default_rng(27)
+        a = np.stack([rng.permutation(np.arange(-128, 128)).astype(np.int8) for _ in range(8)])
+        a[:, ::16] = 0
+        for n, target in ((8, 0.), (8, .5), (2, .537), (1, 1.)):
+            raw = a[:n].copy()
+            untouched = raw.copy()
+            old = digit_magnitudes(raw)
+            old_zero = (old == 0).all(axis=1)
+            modified, audit = inject_shared_bg(raw, target, 42, 3, 8)
+            np.testing.assert_array_equal(raw, untouched)
+            new = digit_magnitudes(modified)
+            new_zero = (new == 0).all(axis=1)
+            self.assertTrue(np.all((new == old) | (new == 0)))
+            self.assertFalse(np.any(old_zero & ~new_zero))
+            self.assertTrue(np.all(modified[:, ::16] == 0))
+            self.assertEqual(modified.dtype, np.dtype(np.int8))
+            self.assertEqual(audit["derived_a8_sha256"], hashlib.sha256(modified.tobytes()).hexdigest())
+            want = max(int(old_zero.sum()), int(4*raw.shape[1]*target + .5))
+            self.assertEqual(int(new_zero.sum()), want)
+            self.assertEqual(audit["after_zero_groups_by_plane"], new_zero.sum(axis=1).tolist())
+            self.assertEqual(audit["before_zero_groups_by_plane"], old_zero.sum(axis=1).tolist())
+            self.assertEqual(audit["changed_elements"], np.count_nonzero(raw != modified))
+            repeated, _ = inject_shared_bg(raw, target, 42, 3, 8)
+            np.testing.assert_array_equal(modified, repeated)
+            if target == 0.5:
+                alternate, _ = inject_shared_bg(raw, target, 43, 3, 8)
+                self.assertFalse(np.array_equal(modified, alternate))
+            elif target == 0:
+                np.testing.assert_array_equal(raw, modified)
+
+        # The standard low magnitude digit for -4 would be zero. Hardware
+        # keeps a low digit of 4 and three zero high digits: reaching 100%
+        # requires clearing the final negative operand in the pack.
+        negative = np.full((8, 9), -4, np.int8)
+        unchanged, audit = inject_shared_bg(negative, .5, 1, 0, 0)
+        np.testing.assert_array_equal(unchanged, negative)
+        self.assertEqual(audit["before_zero_groups_by_plane"], [0, 9, 9, 9])
+        clear, _ = inject_shared_bg(negative, 1., 1, 0, 0)
+        self.assertFalse(np.any(clear))
+
+
 class ReplayTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -284,6 +339,131 @@ class ReplayTests(unittest.TestCase):
         self.assertGreater(int(rows[1]["load_end"]), int(rows[0]["drain_done"]))
         self.assertGreater(int(rows[1]["compute_start"]), int(rows[1]["load_end"]))
         self.assertEqual(summary["totals"]["skip"]["local_load_cycles"], len(rows)*k)
+
+    def test_target_rejects_nonfinite_or_invalid_fraction(self):
+        for value in ("nan", "inf", "-0.01", "1.01"):
+            result = self.run_cli("survey", "--target-bg-sparsity", value)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((self.root / "survey" / "summary.json").exists())
+
+    def test_targeted_survey_still_checks_original_integer_oracle(self):
+        # A correctly hashed but semantically corrupt trace must fail before
+        # derived input gets a new golden matrix.
+        with np.load(self.trace / "step_000.npz") as f:
+            data = dict(f)
+        data["normal_i32"][0, 0, 0] += 1
+        descriptor = archive(self.trace / "step_000.npz", **data)
+        manifest_path = self.trace / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["calls"][0].update(descriptor)
+        manifest_path.write_text(json.dumps(manifest))
+        result = self.run_cli("survey", "--target-bg-sparsity", ".5")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("integer replay", result.stdout)
+        self.assertFalse((self.root / "survey" / "summary.json").exists())
+
+    @unittest.skipUnless(shutil.which("iverilog") and shutil.which("vvp"), "requires Icarus and vvp")
+    def test_targeted_replay_uses_derived_a8_and_original_weight(self):
+        k, m, n = 24, 3, 3
+        codes = np.array([-128, -86, -65, -4, 64, 85, 99, 127], np.int8)
+        a = np.stack([np.resize(np.roll(codes, j), k) for j in range(m)])
+        a[:, ::8] = 0
+        w = np.resize(np.array([-8, 3, 5, 7, -1], np.int8), (n, k))
+        w4 = w.ravel().astype(np.uint8) & 15
+        bias = np.array([3, -2, 4], dtype=np.int32)
+        static = archive(self.trace / "static.npz", w4_packed=w4[::2] | (w4[1::2] << 4),
+                         w_protected=np.zeros((n, k), dtype=bool), bias_i32=bias)
+        manifest_path = self.trace / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest.update(static=dict(static, weight_shape=[n, k]), steps_expected=2, calls=[])
+        for i, raw in enumerate([a, np.roll(a, 5, axis=1)]):
+            normal = raw.astype(np.int32) @ w.astype(np.int32).T + bias
+            call = archive(self.trace / f"step_{i:03d}.npz", raw_input=raw[None].astype(np.float32),
+                           a8=raw[None], a_protected=np.zeros(k, bool), normal_i32=normal[None])
+            manifest["calls"].append(dict(call, flow_step=i, activation_shape=[1, m, k], raw_dtype="float32"))
+        manifest_path.write_text(json.dumps(manifest))
+        original_files = {f.name: f.read_bytes() for f in self.trace.iterdir()}
+
+        sim_args = ("--sim", "iverilog", "--lanes", "2", "--k-max", str(k))
+        original = self.result("full", *sim_args, output="original")
+        targeted = self.result("full", *sim_args, "--target-bg-sparsity", "0.5", "--seed", "42",
+                               output="injected")
+        self.assertEqual(original["input_variant"], "captured")
+        self.assertEqual(original["reference_kind"], "captured_normal_i32")
+        self.assertEqual(targeted["input_variant"], "synthetic_bg_zeroed")
+        self.assertEqual(targeted["reference_kind"], "derived_a8_w4_plus_bias")
+        self.assertLess(original["measured_skip_fraction"], .5)
+        self.assertEqual(targeted["measured_skip_fraction"], .5)
+        stats = targeted["bg_injection"]
+        self.assertEqual(stats["target_skip_fraction"], .5)
+        self.assertEqual(stats["seed"], 42)
+        self.assertAlmostEqual(stats["native_skip_fraction"], original["measured_skip_fraction"])
+        self.assertEqual(stats["achieved_skip_fraction"], targeted["measured_skip_fraction"])
+        self.assertEqual(stats["issue_opportunities"], targeted["totals"]["dense"]["issued_groups"])
+        with (self.root / "injected" / stats["audit_file"]).open() as f:
+            by_group = json.load(f)["by_token_group"]
+        self.assertEqual([(r["step"], r["m0"], r["n_tiles"]) for r in by_group],
+                         [(s, m0, 2) for s in (0, 1) for m0 in (0, 2)])
+        self.assertEqual(stats["changed_a8_elements"], sum(r["changed_elements"] for r in by_group))
+        survey = self.result("survey", "--k-max", str(k), "--target-bg-sparsity", ".5", output="survey")
+        for field in ("issue_opportunities", "native_zero_groups_by_plane", "derived_zero_groups_by_plane",
+                      "native_skip_fraction", "achieved_skip_fraction", "changed_a8_elements"):
+            self.assertEqual(stats[field], survey["bg_injection"][field])
+        self.assertEqual(survey["predicted_sparse_issues"], targeted["totals"]["skip"]["issued_groups"])
+        staged = self.root / "injected/sim"
+
+        def sram_rows(directory, operand):
+            words = (directory / f"{operand}.mem").read_text().split()
+            return [words[i:i+k] for i in range(0, len(words), k)]
+
+        orig_a = sram_rows(self.root / "original/sim", "act")
+        inject_a = sram_rows(staged, "act")
+        self.assertNotEqual(orig_a, inject_a)
+        self.assertEqual(sram_rows(self.root / "original/sim", "weight"), sram_rows(staged, "weight"))
+        expected = []
+        for t, data in enumerate(inject_a):
+            if t % 2:
+                # The two N tiles share exactly one derived strip of activations.
+                self.assertEqual(inject_a[t-1], data)
+            words = np.array([int(x, 16) for x in data])
+            vals = np.stack([words & 255, words >> 8]).astype(np.uint8).view(np.int8)
+            if (t//2) % 2:
+                self.assertFalse(np.any(vals[1]))  # M-tail's padded row
+            zeros = (digit_magnitudes(vals) == 0).all(axis=1)
+            self.assertEqual(int(zeros.sum()), 2*k)
+            if t % 2 == 0:
+                detail = by_group[t//2]
+                self.assertEqual(zeros.sum(axis=1).tolist(), detail["after_zero_groups_by_plane"])
+                valid = vals[:detail["valid_tokens"]]
+                self.assertEqual(hashlib.sha256(valid.tobytes()).hexdigest(), detail["derived_a8_sha256"])
+            weights = np.zeros((2, k), np.int32)
+            start = (t % 2) * 2
+            weights[:min(2, n-start)] = w[start:start+2]
+            expected.append(vals.astype(np.int32) @ weights.T)
+
+        for mode in ("dense", "skip"):
+            with (staged / mode / "rtl_outputs.mem").open() as f:
+                records = [line.split() for line in f]
+            self.assertEqual(len(records), len(expected)*4)
+            for t, row, col, acc, fp in records:
+                value = int(expected[int(t)][int(row), int(col)])
+                self.assertEqual(int(acc, 16), value & 0xffffffff)
+                self.assertEqual(int(fp, 16), np.float32(value).view(np.uint32))
+
+        # smoke evaluates only the first and last tiles of selected step 1.
+        # It defaults to seed 42 and must stage the identical per-coordinate A8.
+        self.result("smoke", *sim_args, "--target-bg-sparsity", ".5", "--steps", "1", output="subset")
+        self.assertEqual(sram_rows(self.root / "subset/sim", "act"), [inject_a[4], inject_a[7]])
+        self.result("smoke", *sim_args, "--target-bg-sparsity", ".5", "--steps", "1",
+                    "--schedule", "serialized", output="serial")
+        audit_name = "bg_injection_audit.json"
+        self.assertEqual((self.root / "subset" / audit_name).read_bytes(),
+                         (self.root / "serial" / audit_name).read_bytes())
+        def counts(directory):
+            with (self.root / directory / "rtl_plane_cycles.csv").open() as f:
+                return [(r["m0"], r["n0"], r["plane"], r["mode"], r["issued_groups"]) for r in csv.DictReader(f)]
+        self.assertEqual(counts("subset"), counts("serial"))
+        self.assertEqual({f.name: f.read_bytes() for f in self.trace.iterdir()}, original_files)
 
     def test_streaming_requires_a_vector_output(self):
         run = self.run_cli("smoke", "--architecture", "scalar", "--schedule", "streaming")

@@ -85,11 +85,30 @@ proc report_buffer_bram {stage shared_words} {
     }
 }
 
-proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0}} {
+proc report_acc_placement {p c stage placement} {
+    if {[catch {acc_column_placement::report $p $c $stage} message]} {
+        if {$placement eq "columns"} {error $message}
+        puts "WARNING: Could not report unconstrained ACC distances after $stage: $message"
+    }
+}
+
+proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_placement default}} {
     set part xc7vx690tffg1761-2
     if {$top ni {v2_gemm_core v2_buffered_gemm v2_buffered_registered}} {error "Unsupported top: $top"}
     if {![string is integer -strict $row_drain_lanes] || $row_drain_lanes < 0} {
         error "Expected a nonnegative ROW_DRAIN_LANES"
+    }
+    if {$acc_placement ni {default columns}} {
+        error "Unknown ACC placement mode: $acc_placement"
+    }
+    if {$acc_placement eq "columns" && $row_drain_lanes != 32} {
+        error "ACC column placement requires ROW_DRAIN_LANES=32"
+    }
+    set impl_scripts [list [file join $v2 impl route.tcl]]
+    if {$row_drain_lanes == 32} {
+        set adjacency_script [file join $v2 impl acc_column_placement.tcl]
+        lappend impl_scripts $adjacency_script
+        source $adjacency_script
     }
     set registered [expr {$top eq "v2_buffered_registered"}]
     set buffered [expr {$top ne "v2_gemm_core"}]
@@ -125,7 +144,7 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0}} {
     }
     set generic_args {}
     foreach generic $generics {lappend generic_args -generic $generic}
-    write_text config.txt "tool=[version -short]\npart=$part\ntop=$top\ngenerics=$generics\nperiod_ns=$period\nthreads=4\nfiles=[join $files \n]"
+    write_text config.txt "tool=[version -short]\npart=$part\ntop=$top\ngenerics=$generics\nperiod_ns=$period\nthreads=4\nacc_placement=$acc_placement\nimpl_scripts=$impl_scripts\nfiles=[join $files \n]"
     write_text stage.txt synth_design
     if {$registered} {
         synth_design -top $top {*}$generic_args
@@ -148,17 +167,36 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0}} {
     write_text stage.txt opt_design
     opt_design
     stage_reports opt
+    if {$acc_placement eq "columns"} {
+        write_text stage.txt apply_acc_column_placement
+        acc_column_placement::apply $p $c
+    }
     write_text stage.txt place_design
     place_design
     stage_reports placed
+    if {$row_drain_lanes == 32} {
+        report_acc_placement $p $c placed $acc_placement
+    }
     report_design_analysis -congestion -file placed_congestion.rpt
     write_text stage.txt phys_opt_design
     phys_opt_design
     stage_reports physopt
+    if {$row_drain_lanes == 32} {
+        report_acc_placement $p $c physopt $acc_placement
+    }
+    if {$acc_placement eq "columns"} {
+        # Preserve the actual placement for inspection or a route retry after congestion.
+        write_checkpoint -force ${top}_physopt.dcp
+    }
     write_text stage.txt route_design
     set failed [catch {route_design} message]
     report_route_status -file route_status.rpt
-    if {$failed} {error $message}
+    if {$failed} {
+        if {$row_drain_lanes == 32} {
+            puts stderr "Check placed_congestion.rpt, physopt_timing.rpt and acc_adjacency_physopt_summary.csv."
+        }
+        error $message
+    }
     set route_report [read_text route_status.rpt]
     set total [route_count $route_report "routable nets"]
     set full [route_count $route_report "fully routed nets"]
@@ -195,8 +233,8 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0}} {
 }
 
 set v2 [file normalize [file join [file dirname [info script]] ..]]
-if {[llength $argv] ni {4 5 6} || [catch {implement $v2 {*}$argv} message]} {
-    if {![info exists message]} {set message "Expected: P C K_MAX period_ns ?top? ?row_drain_lanes?"}
+if {[llength $argv] ni {4 5 6 7} || [catch {implement $v2 {*}$argv} message]} {
+    if {![info exists message]} {set message "Expected: P C K_MAX period_ns ?top? ?row_drain_lanes? ?default|columns?"}
     puts stderr $message
     exit 1
 }

@@ -36,6 +36,8 @@ P8/C256、两个 K=768 的 tile，输入为同一组合成 A8/W4，所选平面 
 ```bash
 bash v2/scripts/run_phasep.sh smoke --architecture row32 --sim vcs
 bash v2/scripts/run_phasep.sh full --architecture row32 --sim vcs
+# 以同一 trace 为起点，生成约 50% 共享 BG 跳过率的派生输入
+bash v2/scripts/run_phasep.sh full --architecture row32 --sim vcs --target-bg-sparsity 0.50 --seed 42
 ```
 
 Phase P 回放默认采用 row32，对全部选定 tile 连续仿真，dense 和 skip 各运行一次。第一块从 bank 0 冷启动，计算期间可向另一 bank 装载下一块。同一块的四个 digit 平面共用一次装载。计时从第一次写本地 SRAM 持续到末块排空完成，包含首块预装、实际重叠和末块 drain。`--schedule serialized` 可复现早期逐 tile 独立运行的结果。逐块计数、对照命令和测量边界见 [Phase P 回放说明](sim/phasep/README.md)。
@@ -72,6 +74,10 @@ bash v2/scripts/run_route.sh --buffered build/v2-route-3mib
 bash v2/scripts/run_route.sh --buffered-registered build/v2-route-registered
 # 同一注册边界，核内位权累加与 32 路反量化
 bash v2/scripts/run_route.sh --buffered-registered --row32 build/v2-route-row32
+# 同一器件、时钟和 RTL，将每个输出列的 ACC 放到相邻 DSP 位置
+bash v2/scripts/run_route.sh --buffered-registered --row32 --acc-column-placement build/v2-route-row32-adjacent
 ```
+
+row32 的基线实现在 PE 阵列南北向出现 6 级拥塞。同列 ACC 相邻布局用于检验排出移位连线距离对布通率和时序的影响。两组实现的布局距离、拥塞与时序报告见[实现说明](impl/README.md)。
 
 [验证记录](docs/VERIFICATION.md)标明使用的工具及范围。目标器件为 `xc7vx690tffg1761-2`。5 ns 是约束目标。实际资源见 `routed_util.rpt`，完整布线后的 setup/hold 及路由计数见 `summary.csv`。

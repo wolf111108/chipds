@@ -12,7 +12,7 @@ TARGET = HERE / "phasep_replay.pyz"
 def build():
     buffer = BytesIO()
     with ZipFile(buffer, "w") as archive:
-        for name in ("__main__.py", "operands.py", "rtl_replay.py", "stream_replay.py"):
+        for name in ("__main__.py", "bg_injection.py", "operands.py", "rtl_replay.py", "stream_replay.py"):
             # ZIP_STORED with a fixed epoch and permissions yields reproducible bytes.
             info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.create_system = 3

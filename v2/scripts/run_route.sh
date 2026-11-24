@@ -6,8 +6,9 @@ set -euo pipefail
 v2_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 mode=core
 row32=0
+acc_column_placement=0
 usage() {
-    echo "Usage: bash v2/scripts/run_route.sh [--buffered | --buffered-registered] [--row32] [out_dir [P [C [K_MAX [period_ns]]]]]"
+    echo "Usage: bash v2/scripts/run_route.sh [--buffered | --buffered-registered] [--row32 [--acc-column-placement]] [out_dir [P [C [K_MAX [period_ns]]]]]"
 }
 while [[ ${1:-} == --* ]]; do
     case $1 in
@@ -15,11 +16,16 @@ while [[ ${1:-} == --* ]]; do
             if [[ $mode != core ]]; then usage >&2; exit 2; fi
             if [[ $1 == --buffered ]]; then mode=buffered; else mode=registered; fi ;;
         --row32) row32=1 ;;
+        --acc-column-placement) acc_column_placement=1 ;;
         --help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
     shift
 done
+if (( acc_column_placement && !row32 )); then
+    echo "--acc-column-placement requires --row32" >&2
+    exit 2
+fi
 if [[ $# -gt 5 ]]; then usage >&2; exit 2; fi
 if [[ $mode == core && $row32 == 0 ]]; then
     p=${2:-2}
@@ -38,6 +44,10 @@ esac
 if (( row32 )); then
     profile=${profile}_row32
     top_arg+=(32)
+    if (( acc_column_placement )); then
+        profile=${profile}_acc_columns
+        top_arg+=(columns)
+    fi
 fi
 period=${5:-5.000}
 out=${1:-"$v2_dir/../build/${profile}_p${p}_c${c}_k${k}_$(date +%Y%m%d_%H%M%S)"}
