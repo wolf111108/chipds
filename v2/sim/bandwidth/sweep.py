@@ -7,6 +7,7 @@ import subprocess
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+CLOCK_PERIOD_NS = 5
 RATES = (2, 4, 8, 16, 32, 64, 128)
 
 
@@ -48,6 +49,7 @@ def plot(rows, out):
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     for field,label in [('latency_ms','Latency (ms)'),('pe_util_pct','PE issue utilization (%)'),
+                        ('throughput_gmac_s','Effective throughput (GMAC/s)'),
                         ('core_dynamic_w','Core dynamic power (W)')]:
         if any(field not in row for row in rows):
             continue
@@ -76,6 +78,7 @@ def main():
     out.mkdir(parents=True,exist_ok=False)
     replay=args.replay.resolve()
     summary,k,words=prepare(replay,out)
+    effective_macs = k * summary["unique_outputs_checked_per_mode"]
     rows=[]
     def run(cmd,cwd):
         subprocess.run(list(map(str,cmd)),cwd=cwd,check=True)
@@ -86,7 +89,7 @@ def main():
         area=out/str(rate)
         area.mkdir()
         exe=area/'simv'
-        defines=[f'RATE={5*rate}',f'BW_K={k}','BG_PE_BEHAVIORAL']
+        defines=[f'RATE={CLOCK_PERIOD_NS*rate}',f'BW_K={k}','BG_PE_BEHAVIORAL']
         if args.sim=='vcs':
             cmd=['vcs','-full64','-sverilog','-top','tb_bw','-Mdir='+str(area/'csrc'),
                  '-pvalue+tb_bw.K='+str(k),*['+define+'+d for d in defines]]
@@ -104,7 +107,9 @@ def main():
             run(([exe] if args.sim=='vcs' else ['vvp',exe])+plus,dst)
             start,end,issues=map(int,(dst/'metrics.txt').read_text().split())
             cycles=end-start
-            row=dict(gbps=rate,mode=mode,cycles=cycles,latency_ms=cycles/200000,
+            elapsed_ns = cycles * CLOCK_PERIOD_NS
+            row=dict(gbps=rate,mode=mode,cycles=cycles,latency_ms=elapsed_ns/1e6,
+                     effective_macs=effective_macs,throughput_gmac_s=effective_macs/elapsed_ns,
                      issues=issues,pe_util_pct=100*issues/cycles)
             if args.core_dcp:
                 run(['bash',HERE/'power.sh',args.core_dcp.resolve(),out,k,rate,start,end,*plus],dst)
