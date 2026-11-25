@@ -5,12 +5,18 @@ proc nibble {base} {
     foreach i {3 2 1 0} { append bits [val [format {%s[%d]} $base $i]] }
     return $bits
 }
+proc bits_to_int {bits} {
+    set value 0
+    foreach bit [split $bits ""] { set value [expr {2*$value + $bit}] }
+    return $value
+}
 set fd [open weight.mem r]
 set targets {4 9 13 14 19}
 foreach k {0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19} {
     if {[gets $fd line] < 0 || ![regexp -nocase {([0-9a-f])$} [string trim $line] -> h]} {error "bad weight.mem row $k"}
     scan $h %x number
-    set expected($k) [format %04b $number]
+    set expected($k) ""
+    foreach i {3 2 1 0} { append expected($k) [expr {($number >> $i) & 1}] }
 }
 close $fd
 set dut /tb_bw/core/u_dut
@@ -21,7 +27,7 @@ for {set n 0} {$n < 120} {incr n} {
     if {[val /tb_bw/act_we] eq "1" && [val /tb_bw/tile_bank] eq "0"} {
         set addr [val /tb_bw/tile_addr]
         if {![regexp {^[01]+$} $addr]} {error "unknown TB address $addr"}
-        scan $addr %b k
+        set k [bits_to_int $addr]
         if {$k in $targets} {
             set tb [nibble /tb_bw/weight_data]
             set w [nibble $dut/weight_data]
@@ -29,7 +35,7 @@ for {set n 0} {$n < 120} {incr n} {
             set bank [val $dut/weight_bank]
             set da [val $dut/weight_addr]
             set ok_addr 0
-            if {[regexp {^[01]+$} $da]} {scan $da %b a; set ok_addr [expr {$a==$k}]}
+            if {[regexp {^[01]+$} $da]} {set ok_addr [expr {[bits_to_int $da]==$k}]}
             set ok [expr {$tb eq $expected($k) && $w eq $tb && $we eq "1" && $bank eq "0" && $ok_addr}]
             puts "WRITE k=$k expected=$expected($k) tb=$tb dut=$w dut_we=$we dut_bank=$bank dut_addr=$da match=$ok"
             lappend seen $k
