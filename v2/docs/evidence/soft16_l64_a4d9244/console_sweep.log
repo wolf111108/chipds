@@ -1,0 +1,93 @@
+nohup: ignoring input
+=== directed regression (64 lanes) ===
+
+Warning-[LNX_OS_VERUN] Unsupported Linux version
+  Linux version 'Red Hat Enterprise Linux release 8.10 (Ootpa)' is not 
+  supported on 'x86_64' officially, assuming linux compatibility by default. 
+  Set VCS_ARCH_OVERRIDE to linux or suse32 to override.
+  Please refer to release notes for information on supported platforms.
+
+
+Warning-[LINX_KRNL] Unsupported Linux kernel
+  Linux kernel '4.18.0-553.54.1.el8_10.x86_64' is not supported.
+  Supported versions are 2.4* or 2.6*.
+
+                         Chronologic VCS (TM)
+      Version P-2019.06-SP2-9_Full64 -- Wed Nov 25 16:40:24 2026
+               Copyright (c) 1991-2019 by Synopsys Inc.
+                         ALL RIGHTS RESERVED
+
+This program is proprietary and confidential information of Synopsys Inc.
+and may be used and disclosed only as authorized in a license agreement
+controlling such use and disclosure.
+
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/mm_tile_ram.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/mm_tile_frontend.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_pe_dsp.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_pe_acc.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_pe_cluster.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_drain_enable_ff.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_pe_array.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_dequant.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_result_drain.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_row_drain.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_gemm_core.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_shared_stripe_ram.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/rtl/v2_shared_tile_loader.sv'
+Parsing design file '/home/lfwang/lrn/chipds/v2/sim/soft16/tb_plane.sv'
+Top Level Modules:
+       tb_plane
+TimeScale is 1 ns / 1 ps
+Starting vcs inline pass...
+
+7 modules and 0 UDP read.
+recompiling module mm_tile_frontend
+recompiling module v2_pe_acc
+recompiling module v2_pe_cluster
+recompiling module v2_drain_enable_ff
+recompiling module v2_dequant
+recompiling module v2_row_drain
+recompiling module tb_plane
+All of 7 modules done
+rm -f _csrc*.so pre_vcsobj_*.so share_vcsobj_*.so
+if [ -x ../simv ]; then chmod a-x ../simv; fi
+g++  -o ../simv      -rdynamic  -Wl,-rpath='$ORIGIN'/simv.daidir -Wl,-rpath=./simv.daidir -Wl,-rpath=/NAS/cad/synopsys/vcs/P-2019.06-SP2-9/linux64/lib -L/NAS/cad/synopsys/vcs/P-2019.06-SP2-9/linux64/lib  -Wl,-rpath-link=./  /usr/lib64/libnuma.so.1   objs/amcQw_d.o   _1967468_archive_1.so  SIM_l.o      rmapats_mop.o rmapats.o rmar.o rmar_nd.o  rmar_llvm_0_1.o rmar_llvm_0_0.o          -lvirsim -lerrorinf -lsnpsmalloc -lvfs    -lvcsnew -lsimprofile -luclinative /NAS/cad/synopsys/vcs/P-2019.06-SP2-9/linux64/lib/vcs_tls.o   -Wl,-whole-archive  -lvcsucli    -Wl,-no-whole-archive          /NAS/cad/synopsys/vcs/P-2019.06-SP2-9/linux64/lib/vcs_save_restore_new.o -ldl  -lc -lm -lpthread -ldl 
+../simv up to date
+CPU time: 2.098 seconds to compile + .454 seconds to elab + .142 seconds to link
+Chronologic VCS simulator copyright 1991-2019
+Contains Synopsys proprietary information.
+Compiler version P-2019.06-SP2-9_Full64; Runtime version P-2019.06-SP2-9_Full64;  Nov 25 16:40 2026
+PASS soft16 tiles=5 drains=20 issues=15360 overlapping_writes=2262
+$finish called from file "/home/lfwang/lrn/chipds/v2/sim/soft16/tb_plane.sv", line 112.
+$finish at simulation time             91115000
+           V C S   S i m u l a t i o n   R e p o r t 
+Time: 91115000 ps
+CPU Time:      3.420 seconds;       Data structure size:   1.6Mb
+Wed Nov 25 16:40:31 2026
+Chronologic VCS simulator copyright 1991-2019
+Contains Synopsys proprietary information.
+Compiler version P-2019.06-SP2-9_Full64; Runtime version P-2019.06-SP2-9_Full64;  Nov 25 16:40 2026
+PASS soft16 tiles=5 drains=20 issues=9979 overlapping_writes=1932
+$finish called from file "/home/lfwang/lrn/chipds/v2/sim/soft16/tb_plane.sv", line 112.
+$finish at simulation time             65915000
+           V C S   S i m u l a t i o n   R e p o r t 
+Time: 65915000 ps
+CPU Time:      3.150 seconds;       Data structure size:   1.6Mb
+Wed Nov 25 16:40:34 2026
+DIRECTED_DONE
+=== bandwidth sweep ===
+2 GB/s dense: 5486597 cycles, 27.432985 ms, 1.00000x; compute/drain/load-only/control 1635200/87360/3764036/1
+2 GB/s skip: 5485187 cycles, 27.425935 ms, 1.00026x; compute/drain/load-only/control 842896/87360/4554930/1
+4 GB/s dense: 2744837 cycles, 13.724185 ms, 1.00000x; compute/drain/load-only/control 1635200/87360/1022276/1
+4 GB/s skip: 2743427 cycles, 13.717135 ms, 1.00051x; compute/drain/load-only/control 842896/87360/1813170/1
+8 GB/s dense: 1725009 cycles, 8.625045 ms, 1.00000x; compute/drain/load-only/control 1635200/87360/2448/1
+8 GB/s skip: 1372547 cycles, 6.862735 ms, 1.25679x; compute/drain/load-only/control 842896/87360/442290/1
+16 GB/s dense: 1723785 cycles, 8.618925 ms, 1.00000x; compute/drain/load-only/control 1635200/87360/1224/1
+16 GB/s skip: 931481 cycles, 4.657405 ms, 1.85059x; compute/drain/load-only/control 842896/87360/1224/1
+32 GB/s dense: 1723281 cycles, 8.616405 ms, 1.00000x; compute/drain/load-only/control 1635200/87360/720/1
+32 GB/s skip: 930977 cycles, 4.654885 ms, 1.85105x; compute/drain/load-only/control 842896/87360/720/1
+64 GB/s dense: 1723281 cycles, 8.616405 ms, 1.00000x; compute/drain/load-only/control 1635200/87360/720/1
+64 GB/s skip: 930977 cycles, 4.654885 ms, 1.85105x; compute/drain/load-only/control 842896/87360/720/1
+128 GB/s dense: 1723281 cycles, 8.616405 ms, 1.00000x; compute/drain/load-only/control 1635200/87360/720/1
+128 GB/s skip: 930977 cycles, 4.654885 ms, 1.85105x; compute/drain/load-only/control 842896/87360/720/1
+SWEEP_DONE
