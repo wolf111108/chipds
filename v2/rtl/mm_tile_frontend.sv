@@ -192,7 +192,7 @@ module mm_tile_frontend #(
                 last_lane_q <= 4'(k_last);
             end
             if (read_a)
-                pref_window_q <= read_a_window;
+                pref_window_q <= next_window;
             if (read_a || take_pref)
                 pref_valid_q <= read_a;
             if (can_replace)
