@@ -1,13 +1,14 @@
-# 两 tile BG50 门级功耗回放：适配器读到 6 个错位的 D 引脚（`724f633`）
+# 两 tile BG50 门级功耗回放：首个输出拍低 16 位相差 205（`724f633`）
 
 EN: Raw results for the two-tile BG50 registered power replay. The bounded SAIF
     registration works and the gate-level run completes end to end, but the
-    scoreboard stops at the first output beat because six
-    `capture_q_reg[out_acc]` flip-flops in the exported netlist drive their `D`
-    pin from the wrong bit. `power.csv` was not produced.
+    scoreboard stops at the first output beat: the core output port already
+    carries -422 while the reference is -627. `power.csv` was not produced. A
+    separate netlist defect leaves six accumulator bits of that port undriven.
 CN: 两 tile BG50 寄存器夹具功耗回放的原始结果。分块 SAIF 注册已经生效，门级仿真
-    可以完整跑完，但 scoreboard 在第一个输出拍就失败：导出网表里有 6 个
-    `capture_q_reg[out_acc]` 触发器的 `D` 引脚接到了错误的位。`power.csv` 未生成。
+    可以完整跑完，但 scoreboard 在第一个输出拍就失败：核输出端口本身已经是
+    −422，而参考值是 −627。`power.csv` 未生成。另有一处独立的网表缺陷，使该端口
+    上 6 个累加器位悬空。
 
 ## 结论先行
 
@@ -19,8 +20,11 @@ CN: 两 tile BG50 寄存器夹具功耗回放的原始结果。分块 SAIF 注�
 | 分块 SAIF 注册 | **成功**，1,093,208 scope / 3,189,398 对象，无长尾卡顿 |
 | `core.saif` | **5,955,976,571 B**，非空写出 |
 | 门级 scoreboard | **失败**：`cycle=2242`，`tile=0 plane=0 beat=0` |
-| 失败字段 | **仅 `out_acc_vec[23:16]`**，其余 2,032 位与 `out_fp32_vec` 2,048 位全部正确 |
-| 触发原因 | 网表中 6 个 FF 的 `D` 引脚偏移 +6 |
+| 首个输出拍 TB 读数 | `out_acc_vec[31:0]` = `0xFFFFFE5A`（**−422**）、`out_fp32_vec[31:0]` = `0xC3D30000`（**−422.0**） |
+| 同拍核端口读数 | 低 16 位同为 `0xFE5A`，`out_fp32_vec` 同为 `0xC3D30000`，`[21:16]` 为 `z` |
+| 参考值 | `0xFFFFFD8D`（**−627**）、`0xC41CC000`（**−627.0**） |
+| 主要偏差 | 低 16 位数值差 **+205**，已出现在核端口之前 |
+| 独立缺陷 | 网表使 `out_acc_vec[21:16]` 悬空（`NLW_u_dut_out_acc_vec_UNCONNECTED`） |
 | `power.csv` | **未生成** |
 
 ## 运行条件
@@ -80,30 +84,36 @@ Time: 11207500 ps   File: v2/sim/soft16/tb_stream.sv Line 88
 第一次有效的那个拍，`beats=0` 说明此前没有任何输出拍通过。`dense` 失败后
 `set -e` 直接终止，`skip` 未开始，所以只有 `dense/` 目录。
 
-### 字段级定位
+### 首个输出拍的取值
 
-在 `/tmp` 里做了一份 `tb_stream.sv` 副本（模块改名、mismatch 时打印各字段实际值），
-复用已编译库只重编测试平台，得到：
+三支只读探针复用同一个 `bw_gate` 快照（不重编测试平台、不开 SAIF），都在
+`run 11207 ns`（失败边沿前 0.5 ns）停住：
 
-| 字段 | 结果 |
-| --- | --- |
-| `out_row` | 相同（`exp=-1` 只是 `3'(7-beats%8)` 按 signed 打印的副作用，位模式同为 `3'b111`） |
-| `out_col` | 相同 |
-| `out_lane_mask` | 相同，`ffffffffffffffff` |
-| `out_last` | 相同 |
-| `out_fp32_vec` | **2,048 位逐位相同** |
-| `out_acc_vec` | **仅 bits 23:16 不同**，其余 2,032 位逐位相同 |
+| 探针 | 脚本 | 读出的内容 |
+| --- | --- | --- |
+| 拍定位 | `probe_first_beat.tcl` | `out_valid=1`、`out_row=7`、`out_col=0`、`beats=0` |
+| lane 0 两路 | `probe_lane0_pair.tcl` | ACC `0xFFFFFE5A`，FP32 `0xC3D30000` |
+| 核端口对照 | `probe_core_vs_tb.tcl` | 核端口低 16 位 `0xFE5A`、FP32 `0xC3D30000`、`[21:16]` 为 `z` |
 
-2048 位里只有两个十六进制位不同：
+`get_value -radix bin` 对 2,048 位对象有 512 字符截断（返回长度 515，末尾追加
+`...`），所以探针一律**逐位读取** 32 个单 bit 路径，不用 `string range` 取低位。
 
-```
-exp ...0000007e ffff fd8d
-act ...0000007e ffZz fd8d
-```
+`out_row` / `out_col` / `out_lane_mask` / `out_last` 全部与期望一致，偏差只在数据上：
 
-`Z` / `z` 是高阻态，说明这些位读到的 `D` 引脚所在的 net 没有有效驱动。
+| | 期望（`plane.mem` 第 1 行） | 实测 |
+| --- | --- | --- |
+| ACC lane 0 | `0xFFFFFD8D` = **−627** | `0xFFFFFE5A` = **−422** |
+| FP32 lane 0 | `0xC41CC000` = **−627.0** | `0xC3D30000` = **−422.0** |
 
-### 根因：网表中 6 个 FF 的 D 引脚偏移 +6
+`0xC41CC000`：指数 `0x88` = 136 → 2⁸ = 256，尾数 `0x1.1CC000` = 1.224609，
+256 × 1.224609 = 627.0。`0xC3D30000`：指数 `0x87` = 135 → 256，
+尾数 `0x1.530000` = 1.648437，256 × 1.648437 = 422.0。
+
+核端口与 TB 侧逐位相同，夹具忠实传递了这个值；`fixture.svh` 的 `out_acc_vec` /
+`out_fp32_vec` / `flags` 映射也都是完整唯一的（2,048 / 2,048 / 65 行，无重复无缺位）。
+因此 **+205 的偏差发生在核输出端口之前**，不在夹具，也不在观测链。
+
+### 第二个、独立的缺陷：端口上 6 个累加器位悬空
 
 解析 `core.v` 里全部 2,048 个 `capture_q_reg[out_acc][N]` 实例
 （完整表见 `ff_map_mismatch.tsv`），2,042 个正常、6 个错位：
@@ -117,21 +127,77 @@ act ...0000007e ffZz fd8d
 | `capture_q_reg[out_acc][20]` | `result[out_acc][26]` | `capture_q[out_acc][20]` |
 | `capture_q_reg[out_acc][21]` | `result[out_acc][27]` | `capture_q[out_acc][21]` |
 
-六个 `D` 一律 **+6**，`Q` 的索引则与实例名一致。`fixture.py` 按 `.D` 采样
-（源码注释：*"The D pin exposes the handshake in the same cycle as the RTL TB"*），
-对 2,042 位成立，对这 6 位不成立，于是 23:16 整段读到 `z`。
-`result[out_acc][16..21]` 因此没有消费者，被综合删掉，位宽虽然还在，
-但 `D` 端被改指到相邻寄存器——这是寄存器合并/重命名改写端口的典型形态。
+六个 `D` 一律 **+6**，`Q` 的索引与实例名一致。网表顶层因此把核端口这 6 位标成未连接：
+
+```
+wire [21:16]NLW_u_dut_out_acc_vec_UNCONNECTED;
+```
+
+`fixture.py` 按 `.D` 采样（源码注释：*"The D pin exposes the handshake in the same
+cycle as the RTL TB"*），对这 6 位取到的是 `result[out_acc][22..27]`，所以 TB 侧不会读到
+`z`；直接读核端口时才看到 `zzzzzz`。
+
+这一缺陷只污染 `[21:16]` 的观测。首拍期望 `0xFFFFFD8D` 的 `[23:16]` 是 `0xFD`，被镜像成
+`0xFF` 后恰好仍与 golden 的符号位一致，表面上“对上了”。它**不能**解释低 16 位的 +205，
+两个缺陷相互独立。
 
 ### 已排除的怀疑
 
 | 怀疑 | 结论 |
 | --- | --- |
 | `fixture.svh` 漏映射 | **否**：`out_acc_vec` 2,048 位、`out_fp32_vec` 2,048 位、`flags` 65 位全部唯一且无缺失（`lines == unique == width`，`dup=0 missing=0`） |
+| 夹具传递错 | **否**：核端口与 TB 侧低 16 位同为 `0xFE5A`，FP32 同为 `0xC3D30000` |
 | 窗口参数错 | **否**：`duration_ns=36885` 与 RTL `metrics.txt` 的 `5×(7657−280)` 一致 |
 | SAIF 注册卡死 | **否**：`724f633` 的分块枚举已生效，5.96 GB SAIF 正常写出 |
 | RTL 结果错 | **否**：2 tile dense / skip 的 RTL 回放均 `BW_PASS`，且与发布版前缀一致 |
-| 未初始化（GSR） | **否**：其余 2,032 位与全部 `out_fp32_vec` 都是确定值，不是全 `x` |
+| 未初始化（GSR） | **否**：`[31:22]`、低 16 位与全部 `out_fp32_vec` 都是确定值，不是全 `x` |
+| 高阻导致数值错 | **否**：悬空只在 `[21:16]`，而 +205 落在低 16 位 |
+
+## 更正记录
+
+本次提交前，本文件曾把首拍失败归因于“6 个 FF 的 `.D` 引脚偏移导致读到 `z`”。
+该结论**已撤销**，原因是当时那份字段级诊断副本在 `xvlog` 时漏掉了
+`-d BW_REGISTERED_FIXTURE`，于是 `tb_stream.sv` 走进了 `else` 分支：
+
+```systemverilog
+`ifdef BW_REGISTERED_FIXTURE
+    `include "fixture.svh"          // core = v2_resident_registered
+`else
+    v2_gemm_core core(...);          // 裸门级核，默认参数
+`endif
+```
+
+即实际例化的是裸 `v2_gemm_core`，绕过了整个夹具。它当时报出的
+`exp=...fffffd8d` / `act=...ffZzfd8d`（低 16 位“正确”、`[23:16]` 为 `z`）是
+**旁路路径的读数**，不能用来判定夹具链路。同一错误后来在
+`xelab` 上暴露过：
+
+```
+ERROR: [VRFC 10-2991] 'capture_q_reg[out_acc][16]' is not declared under prefix 'core'
+```
+
+那句报错的含义是“层次名不存在”，不是“信号为 z”。补上
+`-i <out> -d BW_REGISTERED_FIXTURE` 后重跑，才得到本文上半部分的读数。
+
+需要说明的是，旁路那次跑的是裸 `v2_gemm_core`（不经 `capture_q` 采样点），
+与成品夹具不是同一条观测链，因此它的低 16 位读数与本节的 `0xFE5A` 不可直接互证；
+**本文一律以补正后的三支探针为准**。
+
+仍成立的部分：`.D` 引脚偏移 +6 是网表事实，并已由
+`wire [21:16]NLW_u_dut_out_acc_vec_UNCONNECTED;` 独立佐证；它只影响 `[21:16]`。
+
+## 下一步
+
+下一支探针读 **tile 0、plane 0 compute 完成后、channel 0 第一次 `row_shift` 生效之前**
+的 `PE[row 7, channel 0]` 16 位累加值：
+
+| 读数 | 下一步 |
+| --- | --- |
+| `0xFD8D`（−627） | 查 drain 的选行、选通道与 FIFO |
+| `0xFE5A`（−422） | 查该 PE 实际收到的操作数与累加使能，输入侧夹具也入范围 |
+
+注意两个采样时刻不同：读最终输出用 `out_valid` 首拍，读 PE 累加值必须赶在第一次
+drain 移位之前；到第 2,242 拍时第 7 行已经开始排出，用它与 −627 比较会引入新误判。
 
 ## 已知代价
 
@@ -154,6 +220,10 @@ act ...0000007e ffZz fd8d
 | `saif_summary.txt` | SAIF 注册规模与 `close_saif` 字节数 |
 | `fixture.svh` | `fixture.py` 生成的端口适配器 |
 | `ff_map_mismatch.tsv` | 2,048 个 `capture_q_reg[out_acc]` 实例的 D/Q 索引核对结果 |
+| `probe_first_beat.tcl` / `.log` | 在 `run 11207 ns` 定位首个有效输出拍 |
+| `probe_lane0_pair.tcl` / `.log` | 同一拍逐位读 lane 0 的 ACC 与 FP32 |
+| `probe_core_vs_tb.tcl` / `.log` | 同一拍对照核端口与 TB 侧向量 |
+| `probe2.tcl` / `.log` | 边沿前逐位读 FF 的 `.D` / `.Q`（bit 14–24） |
 | `export_inputs.json` | DCP 与回放文件的 SHA256 |
 | `route_status.rpt` | 布通状态（113,385 / 113,385，0 错误） |
 | `export_timing.rpt` | 导出阶段的时序报告 |

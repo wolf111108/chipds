@@ -1,0 +1,51 @@
+#-----------------------------------------------------------
+# xsim v2018.3 (64-bit)
+# SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+# IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+# Start of session at: Thu Nov 26 00:44:59 2026
+# Process ID: 2115256
+# Current directory: /home/lfwang/lrn/chipds/build/power2-bg50/dense
+# Command line: xsim -log probe2.log -mode tcl -source {xsim.dir/bw_gate/xsim_script.tcl}
+# Log file: /home/lfwang/lrn/chipds/build/power2-bg50/dense/probe2.log
+# Journal file: /home/lfwang/lrn/chipds/build/power2-bg50/dense/xsim.jou
+#-----------------------------------------------------------
+source xsim.dir/bw_gate/xsim_script.tcl
+# xsim {bw_gate} -testplusarg tiles=2 -testplusarg skip=0 -testplusarg issues=5760 -testplusarg gbps=16 -wdb {probe2.wdb} -autoloadwcfg -tclbatch {probe2.tcl}
+Vivado Simulator 2018.3
+Time resolution is 1 ps
+source probe2.tcl
+## run 11207 ns
+REPLAY cycle=512 loaded=0 computed=0 drained=0 issues=0 beats=0
+REPLAY cycle=1024 loaded=0 computed=0 drained=0 issues=0 beats=0
+REPLAY cycle=1536 loaded=1 computed=0 drained=0 issues=27 beats=0
+REPLAY cycle=2048 loaded=1 computed=0 drained=0 issues=539 beats=0
+run: Time (s): cpu = 00:00:00.05 ; elapsed = 00:02:35 . Memory (MB): peak = 3074.098 ; gain = 0.000 ; free physical = 124890 ; free virtual = 745107
+## puts "=== TB signal vs FF pins, bit by bit ==="
+=== TB signal vs FF pins, bit by bit ===
+## set acc [get_value -radix bin /tb_bw/out_acc_vec]
+## puts "bin string length = [string length $acc]"
+bin string length = 515
+## current_scope /tb_bw/core
+## foreach b {14 15 16 17 18 19 20 21 22 23 24} {
+##     set tb [get_value -radix bin "/tb_bw/out_acc_vec\[$b\]"]
+##     set pattern [format {.*capture_q_reg\[out_acc\]\[%d\].*} $b]
+##     set ff [get_scopes -regexp $pattern]
+##     current_scope $ff
+##     set d [get_value -radix bin [get_objects D]]
+##     set q [get_value -radix bin [get_objects Q]]
+##     puts [format "bit %2d  TB=%s  FF.D=%s  FF.Q=%s  (%s)" $b $tb $d $q [string trim $ff]]
+##     current_scope /tb_bw/core
+## }
+bit 14  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][14])
+bit 15  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][15])
+bit 16  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][16])
+bit 17  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][17])
+bit 18  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][18])
+bit 19  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][19])
+bit 20  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][20])
+bit 21  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][21])
+bit 22  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][22])
+bit 23  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][23])
+bit 24  TB=1  FF.D=1  FF.Q=0  (/tb_bw/core/\capture_q_reg[out_acc][24])
+## quit
+INFO: [Common 17-206] Exiting xsim at Thu Nov 26 00:47:43 2026...

@@ -1,0 +1,65 @@
+#-----------------------------------------------------------
+# xsim v2018.3 (64-bit)
+# SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+# IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+# Start of session at: Thu Nov 26 01:25:22 2026
+# Process ID: 2131004
+# Current directory: /home/lfwang/lrn/chipds/build/power2-bg50/dense
+# Command line: xsim -log probe_core_vs_tb.log -mode tcl -source {xsim.dir/bw_gate/xsim_script.tcl}
+# Log file: /home/lfwang/lrn/chipds/build/power2-bg50/dense/probe_core_vs_tb.log
+# Journal file: /home/lfwang/lrn/chipds/build/power2-bg50/dense/xsim.jou
+#-----------------------------------------------------------
+source xsim.dir/bw_gate/xsim_script.tcl
+# xsim {bw_gate} -testplusarg tiles=2 -testplusarg skip=0 -testplusarg issues=5760 -testplusarg gbps=16 -wdb {probe_core_vs_tb.wdb} -autoloadwcfg -tclbatch {probe_core_vs_tb.tcl}
+Vivado Simulator 2018.3
+Time resolution is 1 ps
+source probe_core_vs_tb.tcl
+## run 11207 ns
+REPLAY cycle=512 loaded=0 computed=0 drained=0 issues=0 beats=0
+REPLAY cycle=1024 loaded=0 computed=0 drained=0 issues=0 beats=0
+REPLAY cycle=1536 loaded=1 computed=0 drained=0 issues=27 beats=0
+REPLAY cycle=2048 loaded=1 computed=0 drained=0 issues=539 beats=0
+run: Time (s): cpu = 00:00:00.06 ; elapsed = 00:02:35 . Memory (MB): peak = 3074.102 ; gain = 0.000 ; free physical = 122836 ; free virtual = 744084
+## foreach name {out_valid out_row out_col beats} {
+##     set v($name) [get_value -radix unsigned /tb_bw/$name]
+## }
+## puts "BEAT valid=$v(out_valid) row=$v(out_row) col=$v(out_col) beats=$v(beats)"
+BEAT valid=1 row=7 col=0 beats=0
+## if {$v(out_valid) != 1 || $v(out_row) != 7 || $v(out_col) != 0 || $v(beats) != 0} {
+##     error "not stopped on tile0 / plane0 / beat0"
+## }
+## proc read_word {base} {
+##     set bits ""
+##     for {set i 31} {$i >= 0} {incr i -1} {
+##         set path [format {%s[%d]} $base $i]
+##         if {[catch {get_value -radix bin $path} b]} {error "unreadable $path"}
+##         set b [string tolower [string trim $b]]
+##         if {![regexp {^[01xz]$} $b]} {error "cannot read $path, got <$b>"}
+##         append bits $b
+##     }
+##     if {[regexp {[xz]} $bits]} {return $bits}
+##     return [format "0x%08X" [expr "0b$bits"]]
+## }
+## proc report {label base} {
+##     if {[catch {read_word $base} value]} {
+##         puts "$label UNRESOLVED $base"
+##     } else {
+##         puts "$label $value"
+##     }
+## }
+## foreach signal {out_acc_vec out_fp32_vec} {
+##     puts "--- $signal ---"
+##     report "TB  " /tb_bw/$signal
+##     report "DUT " /tb_bw/core/u_dut/$signal
+##     report "FIX " /tb_bw/core/$signal
+## }
+--- out_acc_vec ---
+TB   0xFFFFFE5A
+DUT  1111111111zzzzzz1111111001011010
+FIX  UNRESOLVED /tb_bw/core/out_acc_vec
+--- out_fp32_vec ---
+TB   0xC3D30000
+DUT  0xC3D30000
+FIX  UNRESOLVED /tb_bw/core/out_fp32_vec
+## quit
+INFO: [Common 17-206] Exiting xsim at Thu Nov 26 01:28:06 2026...

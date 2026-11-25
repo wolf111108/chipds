@@ -480,6 +480,8 @@ hold 的 WHS 在四个阶段**恒为 −0.761**，说明它与布局布线无关
 
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
+### 两 tile 门级回放：首个输出拍低 16 位相差 205
+
 `724f633` 为功耗步骤加入了 2 tile 冒烟入口（`measure.py power2`）与分块 SAIF 注册。
 分块注册解决了 `get_objects -r` 一次枚举整个门级层级导致三小时无输出的问题：
 逐 scope 枚举 1,093,208 个 scope、3,189,398 个对象，每 20,000 个对象 `log_saif`
@@ -494,16 +496,22 @@ Fatal: mismatch tile=0 plane=0 beat=0
 File: v2/sim/soft16/tb_stream.sv Line 88
 ```
 
-字段级探针显示 `out_row` / `out_col` / `out_lane_mask` / `out_last` / `out_fp32_vec`
-（2,048 位）全部正确，**只有 `out_acc_vec[23:16]` 不同**，实际值出现高阻 `Z` / `z`：
+三支只读探针复用同一快照，在失败边沿前 0.5 ns（`run 11207 ns`）停住，确认
+`out_valid=1`、`out_row=7`、`out_col=0`、`beats=0`，即待校验的首拍；`out_lane_mask`
+与 `out_last` 也与期望一致。偏差只在数据上：
 
-```
-exp ...0000007e ffff fd8d
-act ...0000007e ffZz fd8d
-```
+| | 期望（`plane.mem` 第 1 行） | 实测 |
+| --- | --- | --- |
+| ACC lane 0 | `0xFFFFFD8D` = **−627** | `0xFFFFFE5A` = **−422** |
+| FP32 lane 0 | `0xC41CC000` = **−627.0** | `0xC3D30000` = **−422.0** |
 
-解析导出的 `core.v` 全部 2,048 个 `capture_q_reg[out_acc][N]` 实例，2,042 个正常、
-**6 个的 `.D` 引脚偏移 +6**（`Q` 端索引仍与实例名一致）：
+同一拍直接读核端口 `u_dut.out_acc_vec` 的低 16 位也是 `0xFE5A`，`out_fp32_vec` 也是
+`0xC3D30000`，即**核输出端口本身已经是 −422，夹具忠实传递**；`fixture.svh` 对
+`out_acc_vec` / `out_fp32_vec` / `flags` 的映射也完整唯一（2,048 / 2,048 / 65 行，
+无重复无缺位）。因此 **+205 的偏差发生在核输出端口之前**。
+
+探针同时发现一处**独立**缺陷：解析导出网表全部 2,048 个 `capture_q_reg[out_acc][N]`
+实例，2,042 个正常、6 个的 `.D` 引脚偏移 +6（`Q` 端索引仍与实例名一致）：
 
 | FF 实例 | `.D` 实际连接 |
 | --- | --- |
@@ -514,16 +522,18 @@ act ...0000007e ffZz fd8d
 | `capture_q_reg[out_acc][20]` | `result[out_acc][26]` |
 | `capture_q_reg[out_acc][21]` | `result[out_acc][27]` |
 
-`fixture.py` 按 `.D` 采样（同一拍取握手），对 2,042 位成立，对这 6 位读到未驱动的 net。
-`result[out_acc][16..21]` 因无消费者被综合删除，端口被改指到相邻寄存器，属于寄存器
-合并/重命名改写端口的形态。适配器映射本身完整：`out_acc_vec` / `out_fp32_vec` 各
-2,048 位、`flags` 65 位全部唯一且无缺位。
+网表顶层因此把核端口这 6 位标成未连接（`wire [21:16]NLW_u_dut_out_acc_vec_UNCONNECTED;`），
+直接读核端口会看到 `zzzzzz`；`fixture.py` 按 `.D` 采样，取到的是
+`result[out_acc][22..27]`，所以 TB 侧不回读到 `z`。该缺陷只污染 `[21:16]` 的观测：
+首拍期望 `0xFFFFFD8D` 的 `[23:16]` 是 `0xFD`，被镜像成 `0xFF` 后恰好仍与 golden 的
+符号位一致而“看对上”，但它**不能**解释低 16 位的 +205，两个缺陷相互独立。
 
-因此**功耗数值仍未取得**，`power.csv` 未生成。修复方向是让适配器不依赖
-escaped 实例名的 `.D` 引脚：按 `capture_q[out_acc][N]` 这个 net 名取值（Q 端 2,048 位
-命名完整），并相应前移一拍握手采样点；或在生成阶段校验 `D` 索引，不符即报错。
-另需注意 5.96 GB SAIF 的 `read_saif` 解析代价，稳态功耗可只截取数百拍窗口
-（`BW_SAIF_DURATION_NS` 已由环境变量控制）。[功耗回放原始报告](evidence/soft16_power2_bg50_724f633/README.md)
+因此**功耗数值仍未取得**，`power.csv` 未生成。下一步应读 tile 0、plane 0 compute 完成后、
+channel 0 第一次 `row_shift` 生效之前的 `PE[row 7, channel 0]` 累加值：为 `0xFD8D`
+则查 drain 的选行/选通道与 FIFO，为 `0xFE5A` 则查该 PE 的实际操作数与累加使能。
+读 PE 必须赶在第一次 drain 移位之前，不能沿用第 2,242 拍。另需注意 5.96 GB SAIF 的
+`read_saif` 解析代价，稳态功耗可只截取数百拍窗口（`BW_SAIF_DURATION_NS` 已由环境变量控制）。
+[功耗回放原始报告](evidence/soft16_power2_bg50_724f633/README.md)
 
 ## 对照仓库 RTL 规范
 

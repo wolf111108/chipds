@@ -1,0 +1,60 @@
+#-----------------------------------------------------------
+# xsim v2018.3 (64-bit)
+# SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+# IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+# Start of session at: Thu Nov 26 00:41:15 2026
+# Process ID: 2113977
+# Current directory: /home/lfwang/lrn/chipds/build/power2-bg50/dense
+# Command line: xsim -log probe_first_beat.log -mode tcl -source {xsim.dir/bw_gate/xsim_script.tcl}
+# Log file: /home/lfwang/lrn/chipds/build/power2-bg50/dense/probe_first_beat.log
+# Journal file: /home/lfwang/lrn/chipds/build/power2-bg50/dense/xsim.jou
+#-----------------------------------------------------------
+source xsim.dir/bw_gate/xsim_script.tcl
+# xsim {bw_gate} -testplusarg tiles=2 -testplusarg skip=0 -testplusarg issues=5760 -testplusarg gbps=16 -wdb {probe_first_beat.wdb} -autoloadwcfg -tclbatch {probe_first_beat.tcl}
+Vivado Simulator 2018.3
+Time resolution is 1 ps
+source probe_first_beat.tcl
+## run 11207 ns
+REPLAY cycle=512 loaded=0 computed=0 drained=0 issues=0 beats=0
+REPLAY cycle=1024 loaded=0 computed=0 drained=0 issues=0 beats=0
+REPLAY cycle=1536 loaded=1 computed=0 drained=0 issues=27 beats=0
+REPLAY cycle=2048 loaded=1 computed=0 drained=0 issues=539 beats=0
+run: Time (s): cpu = 00:00:00.06 ; elapsed = 00:02:36 . Memory (MB): peak = 3074.105 ; gain = 0.000 ; free physical = 125035 ; free virtual = 745148
+## puts "=== First output before the scoreboard edge ==="
+=== First output before the scoreboard edge ===
+## foreach name {out_valid out_row out_col beats} {
+##     puts "$name = [get_value -radix unsigned /tb_bw/$name]"
+## }
+out_valid = 1
+out_row = 7
+out_col = 0
+beats = 0
+## set acc [get_value -radix bin /tb_bw/out_acc_vec]
+## puts "TB lane0 ACC[31:0] = [string range $acc end-31 end]"
+TB lane0 ACC[31:0] = 00000000000000000000000110010...
+## current_scope /tb_bw/core
+## set count 0
+## foreach ff [get_scopes -regexp {.*capture_q_reg\[out_acc\]\[(15|16|17|18|19|20|21|22|23|24|25|26|27)\].*}] {
+##     current_scope $ff
+##     set d [get_objects D]
+##     puts "$ff  D=[get_value -radix bin $d]"
+##     incr count
+##     current_scope /tb_bw/core
+## }
+/tb_bw/core/\capture_q_reg[out_acc][15]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][16]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][17]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][18]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][19]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][20]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][21]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][22]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][23]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][24]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][25]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][26]   D=1
+/tb_bw/core/\capture_q_reg[out_acc][27]   D=1
+## puts "Matched capture FF scopes = $count"
+Matched capture FF scopes = 13
+## quit
+INFO: [Common 17-206] Exiting xsim at Thu Nov 26 00:44:00 2026...
