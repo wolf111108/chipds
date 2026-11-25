@@ -459,6 +459,25 @@ VC709 5 ns 实现完整布通（113,385 / 113,385，0 路由错误），setup、
 
 64 路把 soft16 的加速比从 1.7902 拉回 1.8511，与 row32 原配置差距缩小到 2.5 %，同时保持 BRAM 749→320、DSP 2,388→340 的资源优势。
 
+### 64 路的 core-only OOC：setup 通过，hold 未收敛
+
+`bash v2/scripts/run_route.sh --soft16-core` 为功耗步骤生成裸 core 网表。完整布通（107,592 / 107,592，0 路由错误），**setup 通过**，但 hold 未收敛：
+
+| 阶段 | WNS | setup 失败 | WHS | hold 失败 |
+| --- | ---: | ---: | ---: | ---: |
+| `opt_timing.rpt` | +0.941 | 0 | −0.761 | 56,465 |
+| `placed_timing.rpt` | −0.026 | 4 | −0.761 | 29,497 |
+| `physopt_timing.rpt` | −0.026 | 2 | −0.761 | 29,498 |
+| `routed_timing.rpt` | **+0.005** | **0** | **−0.761** | **7,719** |
+
+setup 由布局后的 −0.026（4 个端点）经 phys_opt 减到 2 个，布线阶段全部消除并转为 +0.005；`routed_setup_endpoints.tsv` 只有表头。最差 setup 路径为 +0.005 ns，是 IA 存储读使能分发（`remaining_q_reg[4]` → `g_lane[3]...u_mm_tile_ram_act/memory_reg_0/ENBWREN`，4.404 ns 中逻辑 0.811、布线 3.593），与板级形状一致。
+
+hold 的 WHS 在四个阶段**恒为 −0.761**，说明它与布局布线无关。`routed_hold_internal.rpt` 与 `routed_hold_output.rpt` 均为 0 条违例，20 条全部在 `routed_hold_input.rpt`：最差为 `cfg_col[0]` → `g_lane[0].scales_reg` 的 0.510 ns 纯走线（逻辑 0 级），因为 `core_ooc.xdc` 对全部输入用 `set_input_delay -min 0.000`，端口不带保持预算，fast corner 下无法满足 0 ns 要求。该 −0.761 与 32 路 OOC 逐位相同，进一步证明它与排空路数无关。
+
+资源为 58,667 个 LUT（13.54 %）、77,818 个触发器（8.98 %）、320 个 BRAM tile（21.77 %）、340 个 DSP48E1（9.44 %）；相比板级 64 路（59,860 / 83,193），OOC 少了寄存器夹具故 LUT −1,193、寄存器 −5,375，BRAM 与 DSP 相同。DRC 无 error。
+
+**该网表不能视为时序闭合**，只能作为功能活动 SAIF 来源；引用基于它的功耗数值时必须同时标注 setup +0.005 / hold −0.761。若要真正闭合，应在 `core_ooc.xdc` 中为输入端口加入正的 `set_input_delay -min`（模拟上游寄存器保持预算），无需改 RTL。[OOC 原始报告](evidence/soft16_l64_ooc_a4d9244/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
