@@ -21,6 +21,9 @@ module tb_bw;
     reg [9:0] tile_addr=0;
     reg [63:0] act_data=0;
     reg [1023:0] weight_data=0;
+`ifdef BW_REGISTERED_FIXTURE
+    `include "fixture.svh"
+`else
     v2_gemm_core
 `ifndef BW_NETLIST
         #(.P(8),.C(256),.K_MAX(768),.ROW_DRAIN_LANES(LANES),.RESIDENT_TILES(2))
@@ -28,6 +31,7 @@ module tb_bw;
         core(.weight_we(act_we),.weight_bank(tile_bank),.act_bank(tile_bank),.weight_addr(12'(tile_addr)),
         .act_addr(14'(tile_addr)),.k_last(10'(K-1)),.cfg_exp(7'd0),.weight_code(digit_plane),
         .out_ready(1'b1),.out_acc(),.out_fp32(),.*);
+`endif
 
     integer cycle=0, issues=0, beats=0, tiles, first_edge=0, loaded=0,released=0;
     integer act_fd, weight_fd, golden, result, mode, target_issues;

@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from fixture import write_adapter
 from run import ROOT, make_reference
 
 HERE = Path(__file__).resolve().parent
@@ -77,7 +78,8 @@ def rtl(args):
     command([*compile_cmd,'-o',exe,*files,HERE/'tb_stream.sv'],out,out/'compile.log')
     rows=[]
     saturated={}
-    for rate in (RATES if args.action=='sweep' else (128,)):
+    rates={'sweep':RATES, 'full':(128,), 'rtl16':(16,)}
+    for rate in rates[args.action]:
         for idx,mode in enumerate(('dense','skip')):
             dest=out/str(rate)/mode
             dest.mkdir(parents=True)
@@ -117,52 +119,71 @@ def plusargs(tiles, mode, issues, rate):
 
 def power(args):
     out=args.out.resolve()
-    dcp=args.core_dcp.resolve(strict=True)
+    dcp=args.registered_dcp.resolve(strict=True)
+    evidence=ROOT/'v2/docs/evidence/soft16_l64_a4d9244'
     cfg=(dcp.parent/'config.txt').read_text().splitlines()
-    if ('top=v2_gemm_core' not in cfg or 'acc_placement=soft16' not in cfg or
-            not any('RESIDENT_TILES=2' in line for line in cfg)):
-        raise ValueError('expected the --soft16-core checkpoint and config.txt')
+    if not {'top=v2_resident_registered','acc_placement=soft16',
+            'generics=P=8 C=256 K_MAX=768 ROW_DRAIN_LANES=64'}.issubset(cfg):
+        raise ValueError('expected the original --soft16-plane row64 registered DCP')
+    with (dcp.parent/'summary.csv').open() as f:
+        route=next(csv.DictReader(f))
+    if int(route['full_nets'])<=0 or any(int(route[k]) for k in
+            ('route_errors','setup_failing','hold_failing','pulse_failing')):
+        raise ValueError('expected a fully routed checkpoint meeting timing')
     workload=json.loads((out/'workload.json').read_text())
-    lanes = workload.get('drain_lanes',32)
-    generics = next(line for line in cfg if line.startswith('generics=')).split('=',1)[1].split()
-    if f'ROW_DRAIN_LANES={lanes}' not in generics:
-        raise ValueError(f'power checkpoint must use the {lanes}-lane sweep configuration')
-    for name,h in workload['sha256'].items():
+    original=json.loads((evidence/'workload.json').read_text())
+    for key in ('tiles','k','drain_lanes','issues','sha256'):
+        if workload[key]!=original[key]:
+            raise ValueError(f'workload differs from published BG50 replay: {key}')
+    for name,h in original['sha256'].items():
         if digest(out/name)!=h:
             raise ValueError(f'changed replay file {name}')
     with (out/'metrics.csv').open() as f:
-        rows=list(csv.DictReader(f))
-    if [(int(r['gbps']),r['mode']) for r in rows] != [(r,m) for r in RATES for m in ('dense','skip')]:
-        raise ValueError('complete the RTL sweep first')
-    area=out/'power'
-    area.mkdir(exist_ok=True)
-    command(['vivado','-mode','batch','-source',BW/'power.tcl','-tclargs','export',dcp,area],area,area/'export.log')
-    for row in rows:
-        rate=int(row['gbps'])
+        rows=[r for r in csv.DictReader(f) if int(r['gbps'])==16]
+    with (evidence/'metrics_sweep.csv').open() as f:
+        expected={r['mode']:r for r in csv.DictReader(f) if int(r['gbps'])==16}
+    if [r['mode'] for r in rows]!=['dense','skip']:
+        raise ValueError('missing RTL results for 16 GB/s dense and skip')
+    area=out/'power16_registered'
+    area.mkdir(exist_ok=False)
+    report_script=HERE/'registered_power.tcl'
+    (area/'inputs.json').write_text(json.dumps(dict(dcp=str(dcp),dcp_sha256=digest(dcp),
+        sha256=original['sha256'],gbps=16,scope='u_dut'),indent=2))
+    command(['vivado','-mode','batch','-source',report_script,'-tclargs','export',dcp,area],
+            area,area/'export.log')
+    write_adapter(area/'core.v',area/'fixture.svh')
+    for idx,row in enumerate(rows):
         mode=row['mode']
-        orig=out/str(rate)/mode
-        dest=area/str(rate)/mode
-        dest.mkdir(parents=True,exist_ok=True)
-        for name in workload['sha256']:
-            if not (dest/name).exists():
-                (dest/name).symlink_to(out/name)
+        orig=out/'16'/mode
+        if 'BW_PASS' not in (orig/'rtl.log').read_text().splitlines():
+            raise ValueError(f'missing RTL scoreboard pass for {mode}')
         metrics=(orig/'metrics.txt').read_text()
+        start,end,*counters=map(int,metrics.split())
+        keys=('issues','compute_cycles','drain_cycles','load_only_cycles','control_cycles',
+              'load_compute_overlap','load_drain_overlap','input_rows')
+        ref=expected[mode]
+        if end-start!=int(ref['cycles']) or counters!=[int(ref[k]) for k in keys]:
+            raise ValueError(f'{mode}: counters differ from published 16 GB/s results')
+        dest=area/mode
+        dest.mkdir()
+        for name in original['sha256']:
+            (dest/name).symlink_to(out/name)
         (dest/'metrics.txt').write_text(metrics)
-        start,end=map(int,metrics.split()[:2])
-        idx=int(mode=='skip')
-        plus=plusargs(workload['tiles'],idx,int(row['issues']),rate)
-        command(['bash',BW/'power.sh',dcp,area,workload['k'],rate,start,end,*plus],
-                dest,dest/'power.log',env=dict(os.environ,SOFT_LANES=str(lanes),BW_TESTBENCH=str(HERE/'tb_stream.sv')))
+        plus=plusargs(original['tiles'],idx,original['issues'][idx],16)
+        command(['bash',BW/'power.sh',dcp,area,original['k'],16,start,end,*plus],
+                dest,dest/'power.log',env=dict(os.environ,SOFT_LANES='64',
+                BW_TESTBENCH=str(HERE/'tb_stream.sv'),BW_REGISTERED_POWER=str(report_script)))
         row['core_dynamic_w']=float((dest/'dynamic_w.txt').read_text())
-        row['energy_mj']=row['core_dynamic_w']*float(row['latency_ms'])
-    save_csv(out/'power.csv',rows)
-    plot([{**r, **{key:float(r[key]) for key in ('gbps','latency_ms','pe_util_pct','throughput_gmac_s')}} for r in rows],out)
+        row['latency_ms']=(end-start)*CLOCK_PERIOD_NS/1e6
+        row['energy_mj']=row['core_dynamic_w']*row['latency_ms']
+        print(f"{mode}: {row['core_dynamic_w']} W, {row['energy_mj']:.6f} mJ",flush=True)
+    save_csv(area/'power.csv',rows)
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     sub=parser.add_subparsers(dest='action',required=True)
-    for action in ('full','sweep'):
+    for action in ('full','sweep','rtl16'):
         p=sub.add_parser(action)
         p.add_argument('replay',type=Path)
         p.add_argument('out',type=Path)
@@ -171,7 +192,7 @@ def main():
         p.add_argument('--allow-subset',action='store_true')
     p=sub.add_parser('power')
     p.add_argument('out',type=Path)
-    p.add_argument('--core-dcp',type=Path,required=True)
+    p.add_argument('--registered-dcp',type=Path,required=True)
     args=parser.parse_args()
     if args.action=='power':
         power(args)

@@ -2,7 +2,7 @@
 
 DUT 为 P8/C256/K_MAX768 的 v2_gemm_core，配置 RESIDENT_TILES=2、默认 64 路排出和 V2_SOFT16_PLANE。A8/W4 的 K 行由 testbench 从文件顺序读取，每个 tile 只装一次，覆盖 4 个平面各自的 compute 与 drain。每个半区在本实验只占用一个 tile，第四个 compute 完成即可重用该半区。两个 bank 在同一条连续时间线上交替，跨 step 持续计时。K=720 时单个活动 tile 占 IA 5,760 B、W 92,160 B，每半区分别有 128 KiB 和 512 KiB。560 个 tile 共传输 54,835,200 B，无需同时驻留。
 
-每路 j 负责通道 4j 至 4j+3，同一通道依次排出 token 7 至 0。每平面 32 个有效拍，560 个 tile 合计 71,680 个有效输出拍。定向回归含逐通道不同指数和输出反压：`python3 v2/sim/soft16/run.py --sim vcs`。32 路对照可在 run.py、measure.py full/sweep 使用 `--lanes 32`，在 run_route.sh 的 soft16 模式追加 `--row32`。power 自动读取扫点宽度并核对 DCP 配置。
+每路 j 负责通道 4j 至 4j+3，同一通道依次排出 token 7 至 0。每平面 32 个有效拍，560 个 tile 合计 71,680 个有效输出拍。定向回归含逐通道不同指数和输出反压：`python3 v2/sim/soft16/run.py --sim vcs`。32 路对照可在 run.py、measure.py full/sweep 使用 `--lanes 32`，在 run_route.sh 的 soft16 模式追加 `--row32`。单点功耗实验固定使用之前收敛的 64 路实现。
 
 ## 输入与运行
 
@@ -37,15 +37,21 @@ metrics.csv 与控制台报告同一带宽下的端到端加速比（dense 周�
 | core_dynamic_w | routed core 功能网表 SAIF 驱动的 Vivado 动态功耗估计，包含核内 BRAM |
 | energy_mj | core_dynamic_w × latency_ms |
 
-## 功耗与四幅图
+## 16 GB/s 单核动态功耗
 
-从同一 checkout 为功耗导出 core-only OOC 布线网表，保存同目录的 config.txt、summary.csv 和 DCP。板级寄存器夹具用于时序验证，本实验的功耗边界是裸 core。OOC 为独立布局，需单独检查本次 5 ns 路由和时序。
+复用原先 `--soft16-plane` 生成的 64 路板级 routed DCP 及同目录的 config.txt、summary.csv。使用 Vivado 2018.3/XSim，先加载 settings64.sh。在仓库根目录运行：
 
 ```bash
-bash v2/scripts/run_route.sh --soft16-core build/soft16-l64-ooc
-python3 v2/sim/soft16/measure.py power build/soft16-l64-bw --core-dcp build/soft16-l64-ooc/v2_gemm_core_routed.dcp
+python3 v2/sim/soft16/measure.py power build/soft16-l64-bw \
+    --registered-dcp build/soft16-l64-route/v2_resident_registered_routed.dcp
 ```
 
-sweep 输出 latency_ms.svg、pe_util_pct.svg、throughput_gmac_s.svg；power 增加 core_dynamic_w.svg 和 power.csv。每幅图含 dense 与 skip 两根线。功耗步骤使用 Vivado/XSim、XILINX_VIVADO 和完整扫点目录。逐点执行相同 TB 和输入，通过输出 scoreboard 并比对 RTL 的所有计数，SAIF 只覆盖同一计时窗口。各点 power/<GBps>/<mode>/ 保留 core.saif、saif_match.rpt 和 power.rpt。检查匹配覆盖率后使用结果；功能网表估计忽略延时毛刺，器件静态功耗及外部供数均在测量边界外。14 次完整网表仿真需要额外时间和磁盘空间。
+第一项路径指向保留 workload.json、操作数、plane.mem 和 16/{dense,skip} 原始仿真文件的本地结果目录。若只保留了原 Phase P BG50 输入，可先单独重建该点的 RTL 基线，再把上面命令的第一项路径换成 build/soft16-l64-16：
 
-若输入目录保留 sim/dense/rtl_outputs.mem，工具还会逐坐标与旧版已验证的最终 ACC32/FP32 交叉校验。workload.json 中的 checked_previous_outputs 记录是否执行该项。
+```bash
+python3 v2/sim/soft16/measure.py rtl16 build/phasep-full-96l85t12 build/soft16-l64-16
+```
+
+脚本对照已发布的 BG50 哈希验证 IA、W 和逐平面参考值，核对 16 GB/s 的原始计数。它从原 DCP 导出完整功能网表，在仿真中驱动封装 launch FF 的 Q 端，从 capture FF 的 D 端观察核输出。两次门级回放沿用同一 scoreboard 并逐项比较 RTL 计数。采集范围为首次装载至最终 drain 完成，只记录 `tb_bw/core/u_dut` 的 SAIF 活动。功耗报告打开同一 DCP 并读取 u_dut 层次的动态功耗，保留 Vivado 对公共时钟等资源的层次归属。该估计基于功能网表，不建模延时毛刺。
+
+结果写入输入结果目录下的 `power16_registered/power.csv`（dense、skip 两行，W、ms、mJ）。`inputs.json` 记录 DCP 与输入哈希。每个模式保留 core.saif、saif_match.rpt、power.rpt 和 gate.log，可核查活动匹配、层次和 scoreboard。重跑时先移走旧的 power16_registered 目录。性能扫描继续输出原三幅 SVG。
