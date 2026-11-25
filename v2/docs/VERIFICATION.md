@@ -350,6 +350,64 @@ yosys -p 'read_verilog -sv v2/rtl/*.sv; synth_xilinx -family xc7 -top v2_buffere
 
 真实采集的组间跳过率为 23.44%～38.06%，全部低于 50%，因此完整回放比原始采集再少发射 370,560 次。两组应分别标为「真实 `gate_proj` 轨迹」和「匹配全模型平均跳过率的派生输入」；后者回答同一硬件在 50% 稀疏率下能加速多少，逐层与逐平面的真实分布仍需全模型轨迹测量。
 
+## soft16 完整回放与带宽扫描
+
+`5303e3a` 删除了 `v2_buffered_gemm` 及其寄存器顶层、集成 testbench 与 `run_buffered.sh`，新增 `v2/sim/soft16/measure.py`、`tb_stream.sv` 直接驱动 soft16 core，并在 `run_route.sh` 增加 `--soft16-core` 生成 core-only OOC 网表。
+
+完整 560 tile 回放在 dense 与 skip 两种模式下各跑一次连续仿真，逐拍核对 32 路 ACC、FP32、坐标与 lane mask，并核对发射数、排出数与装载行数。`workload.json` 记录 `checked_previous_outputs=true`，即 560 个 tile 全部坐标的四平面加权和已与旧版已验证的 `rtl_outputs.mem` 逐位比对通过。[原始结果](evidence/soft16_stream_5303e3a/README.md)
+
+| 指标 | dense | skip |
+| --- | ---: | ---: |
+| 端到端周期 | 1,794,961 | 1,002,657 |
+| 延迟 | 8.9748 ms | 5.0133 ms |
+| `compute_cycles` | 1,635,200 | 842,896 |
+| `drain_cycles` | 159,040 | 159,040 |
+| `load_only_cycles` | 720 | 720 |
+| PE 利用率 | 89.85 % | 80.43 % |
+| 有效吞吐 | 82.15 GMAC/s | 147.07 GMAC/s |
+| **端到端加速比** | 1.0 | **1.79020** |
+
+`drain_cycles` 与 `input_rows` 两种模式完全相同（159,040 / 403,200），差异全部来自 `compute_cycles`，符合"每块装载一次、四平面各排出一次"的协议。四项互斥周期相加与端到端一致。
+
+七点带宽扫描的 14 次仿真全部通过，32 / 64 / 128 GB/s 三档周期与计数逐位相同（200 MHz 下物理上限 27.2 GB/s）：
+
+| GB/s | 2 | 4 | 8 | 16 | 32 | 64 | 128 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 加速比 | 1.00026 | 1.00051 | 1.30890 | 1.78981 | **1.79020** | 1.79020 | 1.79020 |
+| dense 延迟 ms | 27.4336 | 13.7248 | 8.9834 | 8.9773 | 8.9748 | 8.9748 | 8.9748 |
+
+拐点在 8→16 GB/s。低带宽下两种模式装载量相同（403,200 行），跳过无法带来收益，2 GB/s 仅 1.0003×。
+
+**加速比由 row32 原配置的 1.8992 降到 1.7902**（−5.7 %）。原因是 soft16 每个输出 tile 排出四次，560 tile 的 drain 次数由 560 增到 2,240，排出周期总量由 39,760 增到 159,040；计算周期的减少不足以抵消。
+
+### core-only OOC 实现未收敛
+
+`bash v2/scripts/run_route.sh --soft16-core` 完整布通（100,211 / 100,211，0 路由错误），脉宽通过，但 setup 与 hold 均未满足：setup WNS **−0.022 ns**（1 个端点），hold WHS **−0.761 ns**（6,749 个端点）。
+
+| 阶段 | WNS | setup 失败 | WHS | hold 失败 |
+| --- | ---: | ---: | ---: | ---: |
+| `opt_timing.rpt` | +0.757 | 0 | −0.761 | 42,843 |
+| `placed_timing.rpt` | −0.209 | 1 | −0.761 | 26,043 |
+| `physopt_timing.rpt` | +0.009 | 0 | −0.761 | 26,045 |
+| `routed_timing.rpt` | −0.022 | 1 | −0.761 | 6,749 |
+
+setup 的唯一端点形状与板级版本一致（`u_mm_tile_ram_act` RAMB36E1 → `remaining_q_reg[7]`，4.794 ns 中逻辑 2.015、布线 2.779）。hold 全部来自裸输入端口到 RAM 写地址的路径，例如 `cfg_col[0]` → `g_lane[0].scales_reg` 的 0.510 ns 纯走线；`core_ooc.xdc` 对全部输入用 `set_input_delay -min 0.000`，端口不带保持预算，因此 fast corner 无法满足。`routed_hold_internal.rpt` 的违例条数为 0。
+
+因此该 OOC 网表不能作为"时序已收敛"的功耗依据，如需引用须同时标注 −0.022 / −0.761。
+
+### 功耗步骤失败
+
+`python3 v2/sim/soft16/measure.py power` 在第一步导出网表即失败：
+
+```
+"if {[get_property NAME [current_design]] ne "v2_gemm_core"} {
+    error "Expected a core-only v2_gemm_core routed checkpoint"
+}"
+    (file "v2/sim/bandwidth/power.tcl" line 3)
+```
+
+独立只读探针检查同一 DCP，`open_checkpoint` 后设计名为 **`checkpoint_v2_gemm_core_routed`**（Vivado 取 `checkpoint_<文件名>`），严格相等判断永不成立；时钟检查（唯一 `core_clk`、5.000 ns）本身通过。这是脚本与 `open_checkpoint` 行为不兼容，与 RTL 无关。功耗数值尚未取得，`power.csv` 与第四幅图未生成。
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
