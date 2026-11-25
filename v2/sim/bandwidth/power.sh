@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 cp metrics.txt rtl_metrics.txt
 rm metrics.txt
 xvlog "$out/core.v" "${XILINX_VIVADO:?source Vivado settings64.sh}/data/verilog/src/glbl.v"
-xvlog --sv -d BW_NETLIST -d "BW_K=$k" -d "RATE=$((rate*5))" \
+xvlog --sv -d "SOFT_LANES=${SOFT_LANES:-32}" -d BW_NETLIST -d "BW_K=$k" -d "RATE=$((rate*5))" \
     "${BW_TESTBENCH:-$here/tb_bw.sv}"
 xelab -debug all -L unisims_ver -L unimacro_ver -L secureip work.tb_bw work.glbl -s bw_gate
 cat > activity.tcl <<TCL

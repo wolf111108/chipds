@@ -91,7 +91,9 @@ vvp /tmp/resident_slots.vvp
 ### Plane-at-a-time soft ACC16 and ping/pong operand buffers
 
 Select the complete new profile with `bash v2/scripts/run_route.sh --soft16-plane`
-(VC709, 5 ns, P8/C256/K768/L32). The script sets V2_SOFT16_PLANE for synthesis,
+(VC709, 5 ns, P8/C256/K768/L64). Lane j owns columns 4j through 4j+3.
+Each plane transfers 32 vectors of 64 ACC32/FP32 pairs under ready/valid.
+Add `--row32` to reproduce the previous 32-lane configuration. The script sets V2_SOFT16_PLANE for synthesis,
 uses the registered direct-core fixture with RESIDENT_TILES=2, and skips the
 old ACC-DSP placement constraints. Check stage.txt, summary.csv, routed_util.rpt
 and routed_hierarchy.rpt for measured timing and resources. The expected 340

@@ -49,7 +49,7 @@ def matrix(f, k, width, bits):
     return (nibbles.astype(np.int32) ^ 8) - 8
 
 
-def make_reference(out, k, tiles, previous=None):
+def make_reference(out, k, tiles, previous=None, lanes=64, channel_scales=False):
     skip_issues = 0
     with (out/'act.mem').open() as af, (out/'weight.mem').open() as wf, (out/'plane.mem').open('w') as gf:
         for tile in range(tiles):
@@ -65,10 +65,14 @@ def make_reference(out, k, tiles, previous=None):
                 if partial.min() < -32768 or partial.max() > 32767:
                     raise ValueError('plane overflow')
                 full += partial * (4**g)
-                for slot in range(8):
+                groups = 256 // lanes
+                for slot in range(groups):
+                    columns = np.arange(slot, 256, groups)
+                    exponents = (columns % 9) - 4 if channel_scales else 0
                     for row in reversed(range(8)):
-                        v = partial[row, slot::8]
-                        print(packed(v, 32), packed(v.astype(np.float32).view(np.uint32), 32), file=gf)
+                        v = partial[row, columns]
+                        scaled = np.ldexp(v.astype(np.float32), exponents).astype(np.float32)
+                        print(packed(v, 32), packed(scaled.view(np.uint32), 32), file=gf)
             np.testing.assert_array_equal(full, a.T @ w)
             if previous is not None:
                 fp = full.astype(np.float32).view(np.uint32)
@@ -91,6 +95,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sim', choices=['vcs','iverilog'], default='vcs')
     parser.add_argument('--replay', type=Path, help='verified Phase P streaming directory with sim/*.mem')
+    parser.add_argument('--lanes', type=int, choices=(32,64), default=64)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='soft16-') as tmp:
         out = Path(tmp)
@@ -106,12 +111,12 @@ def main():
             directed(out,k,tiles)
         if not 1 <= k <= 768 or tiles < 1:
             raise ValueError('unsupported replay dimensions')
-        skip = make_reference(out,k,tiles)
+        skip = make_reference(out,k,tiles,lanes=args.lanes,channel_scales=True)
         if args.replay and skip != summary['totals']['skip']['issued_groups']:
             raise ValueError('sparse issue count differs from Phase P')
         files = [ROOT/p for p in (ROOT/'v2/rtl/files.f').read_text().splitlines() if p.strip()]
         files.append(Path(__file__).with_name('tb_plane.sv').resolve())
-        defines = ['V2_SOFT16_PLANE','BG_PE_BEHAVIORAL',f'SOFT_K={k}']
+        defines = ['V2_SOFT16_PLANE','BG_PE_BEHAVIORAL',f'SOFT_K={k}',f'SOFT_LANES={args.lanes}']
         if args.sim == 'vcs':
             compile_cmd = ['vcs','-full64','-sverilog','-top','tb_plane', *['+define+'+d for d in defines]]
             run_cmd = ['./simv']

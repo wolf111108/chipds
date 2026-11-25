@@ -70,8 +70,8 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
         error "ACC column placement requires ROW_DRAIN_LANES=32"
     }
     set soft16 [expr {$acc_placement eq "soft16"}]
-    if {$soft16 && ($p != 8 || $c != 256 || $k != 768 || $row_drain_lanes != 32)} {
-        error "soft16 requires the P8/C256/K768/L32 profile"
+    if {$soft16 && ($p != 8 || $c != 256 || $k != 768 || $row_drain_lanes ni {32 64})} {
+        error "soft16 requires the P8/C256/K768 with 32 or 64 drain lanes"
     }
     set impl_scripts [list [file join $v2 impl route.tcl] [file join $v2 impl setup_endpoints.tcl]]
     if {$row_drain_lanes == 32 && !$soft16} {

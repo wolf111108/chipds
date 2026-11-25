@@ -5,7 +5,7 @@
 set -euo pipefail
 v2_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 mode=core
-row32=0
+lanes=0
 acc_column_placement=0
 usage() {
     echo "Usage: bash v2/scripts/run_route.sh [--soft16-core | --resident-registered | --soft16-plane] [--row32 [--acc-column-placement]] [out_dir [P [C [K_MAX [period_ns]]]]]"
@@ -14,26 +14,27 @@ while [[ ${1:-} == --* ]]; do
     case $1 in
         --soft16-plane)
             if [[ $mode != core ]]; then usage >&2; exit 2; fi
-            mode=soft16; row32=1 ;;
+            mode=soft16 ;;
         --resident-registered)
             if [[ $mode != core ]]; then usage >&2; exit 2; fi
-            mode=resident; row32=1; acc_column_placement=1 ;;
+            mode=resident; lanes=32; acc_column_placement=1 ;;
         --soft16-core)
             if [[ $mode != core ]]; then usage >&2; exit 2; fi
-            mode=soft16_core; row32=1 ;;
-        --row32) row32=1 ;;
+            mode=soft16_core ;;
+        --row32) lanes=32 ;;
         --acc-column-placement) acc_column_placement=1 ;;
         --help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
     shift
 done
-if (( acc_column_placement && !row32 )) || [[ $mode == soft16* && $acc_column_placement == 1 ]]; then
+if [[ $mode == soft16* && $lanes == 0 ]]; then lanes=64; fi
+if (( acc_column_placement && lanes != 32 )) || [[ $mode == soft16* && $acc_column_placement == 1 ]]; then
     echo "--acc-column-placement requires --row32" >&2
     exit 2
 fi
 if [[ $# -gt 5 ]]; then usage >&2; exit 2; fi
-if [[ $mode == core && $row32 == 0 ]]; then
+if [[ $mode == core && $lanes == 0 ]]; then
     p=${2:-2}
     c=${3:-16}
     k=${4:-64}
@@ -48,9 +49,9 @@ case $mode in
     soft16) profile=v2_soft16_plane_route; top_arg=(v2_resident_registered) ;;
     resident) profile=v2_resident_registered_route; top_arg=(v2_resident_registered) ;;
 esac
-if (( row32 )); then
-    profile=${profile}_row32
-    top_arg+=(32)
+if (( lanes )); then
+    profile=${profile}_row${lanes}
+    top_arg+=("$lanes")
     if [[ $mode == soft16* ]]; then top_arg+=(soft16); fi
     if (( acc_column_placement )); then
         profile=${profile}_acc_columns

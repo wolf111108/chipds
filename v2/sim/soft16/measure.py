@@ -54,11 +54,11 @@ def rtl(args):
         (out/name).symlink_to((replay/'sim'/name).resolve(strict=True))
     previous = replay/'sim/dense/rtl_outputs.mem'
     with (previous.open() if previous.is_file() else nullcontext()) as reference:
-        expected = [4*k*tiles, make_reference(out,k,tiles,reference)]
+        expected = [4*k*tiles, make_reference(out,k,tiles,reference,lanes=args.lanes)]
     for mode, count in zip(('dense','skip'),expected):
         if count != summary['totals'][mode]['issued_groups']:
             raise ValueError(f'{mode}: reference issue count differs from input replay')
-    workload = dict(replay=str(replay), tiles=tiles, k=k, input_variant=summary.get('input_variant'),
+    workload = dict(replay=str(replay), tiles=tiles, k=k, drain_lanes=args.lanes, input_variant=summary.get('input_variant'),
                     bg_injection=summary.get('bg_injection'), issues=expected, checked_previous_outputs=previous.is_file(),
                     effective_macs=k*summary['unique_outputs_checked_per_mode'],
                     sha256={n:digest(out/n) for n in ('act.mem','weight.mem','plane.mem')})
@@ -66,11 +66,11 @@ def rtl(args):
     exe = out/'simv'
     if args.sim=='vcs':
         compile_cmd=['vcs','-full64','-sverilog','-top','tb_bw','+define+BG_PE_BEHAVIORAL',
-                     '+define+V2_SOFT16_PLANE',f'+define+BW_K={k}']
+                     '+define+V2_SOFT16_PLANE',f'+define+BW_K={k}',f'+define+SOFT_LANES={args.lanes}']
         run_cmd=[exe]
     else:
         compile_cmd=['iverilog','-g2012','-s','tb_bw','-DBG_PE_BEHAVIORAL',
-                     '-DV2_SOFT16_PLANE',f'-DBW_K={k}']
+                     '-DV2_SOFT16_PLANE',f'-DBW_K={k}',f'-DSOFT_LANES={args.lanes}']
         run_cmd=['vvp',exe]
     files=[ROOT/line.strip() for line in (ROOT/'v2/rtl/files.f').read_text().splitlines()
            if line.strip() and not line.startswith('#')]
@@ -97,9 +97,9 @@ def rtl(args):
                 raise ValueError(f'{dest}: saturated rates differ')
             ns=cycles*CLOCK_PERIOD_NS
             row=dict(gbps=rate,mode=mode,cycles=cycles,latency_ms=ns/1e6,issues=issues,
-                     compute_cycles=comp,drain_cycles=drain,load_only_cycles=load,
+                     compute_cycles=comp,drain_cycles=drain,cycles_per_drain=drain/(4*tiles),load_only_cycles=load,
                      control_cycles=ctrl,load_compute_overlap=lc,load_drain_overlap=ld,
-                     input_rows=writes,output_beats=tiles*256,pe_util_pct=100*issues/cycles,
+                     input_rows=writes,drain_lanes=args.lanes,output_beats=tiles*4*8*(256//args.lanes),pe_util_pct=100*issues/cycles,
                      effective_macs=workload['effective_macs'],
                      throughput_gmac_s=workload['effective_macs']/ns)
             row['speedup_vs_dense']=1.0 if idx==0 else rows[-1]['cycles']/cycles
@@ -123,6 +123,10 @@ def power(args):
             not any('RESIDENT_TILES=2' in line for line in cfg)):
         raise ValueError('expected the --soft16-core checkpoint and config.txt')
     workload=json.loads((out/'workload.json').read_text())
+    lanes = workload.get('drain_lanes',32)
+    generics = next(line for line in cfg if line.startswith('generics=')).split('=',1)[1].split()
+    if f'ROW_DRAIN_LANES={lanes}' not in generics:
+        raise ValueError(f'power checkpoint must use the {lanes}-lane sweep configuration')
     for name,h in workload['sha256'].items():
         if digest(out/name)!=h:
             raise ValueError(f'changed replay file {name}')
@@ -148,7 +152,7 @@ def power(args):
         idx=int(mode=='skip')
         plus=plusargs(workload['tiles'],idx,int(row['issues']),rate)
         command(['bash',BW/'power.sh',dcp,area,workload['k'],rate,start,end,*plus],
-                dest,dest/'power.log',env=dict(os.environ,BW_TESTBENCH=str(HERE/'tb_stream.sv')))
+                dest,dest/'power.log',env=dict(os.environ,SOFT_LANES=str(lanes),BW_TESTBENCH=str(HERE/'tb_stream.sv')))
         row['core_dynamic_w']=float((dest/'dynamic_w.txt').read_text())
         row['energy_mj']=row['core_dynamic_w']*float(row['latency_ms'])
     save_csv(out/'power.csv',rows)
@@ -162,6 +166,7 @@ def main():
         p=sub.add_parser(action)
         p.add_argument('replay',type=Path)
         p.add_argument('out',type=Path)
+        p.add_argument('--lanes',type=int,choices=(32,64),default=64)
         p.add_argument('--sim',choices=('vcs','iverilog'),default='vcs')
         p.add_argument('--allow-subset',action='store_true')
     p=sub.add_parser('power')

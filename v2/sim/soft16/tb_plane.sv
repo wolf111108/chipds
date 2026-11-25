@@ -1,6 +1,7 @@
 // One live core, two operand halves, four independent drains per output tile.
 `timescale 1ns/1ps
 module tb_plane;
+    localparam LANES=`SOFT_LANES, GROUPS=256/LANES, BEATS=8*GROUPS;
     parameter K=`SOFT_K;
     localparam A_STRIDE=((K+15)/16)*16;
     // Cap the regression batch at two tiles, leaving room to exercise top addresses.
@@ -19,17 +20,17 @@ module tb_plane;
     wire cmd_ready,compute_done,drain_done,issue_valid,out_valid,out_last;
     wire [2:0] out_row;
     wire [7:0] out_col;
-    wire [31:0] out_lane_mask;
-    wire [1023:0] out_acc_vec,out_fp32_vec;
-    v2_gemm_core #(.P(8),.C(256),.K_MAX(768),.ROW_DRAIN_LANES(32),.RESIDENT_TILES(2))
-        dut(.first_tile(1'b0),.weight_code(2'b11),.cfg_exp(7'sd0),.k_last(10'(K-1)),
+    wire [LANES-1:0] out_lane_mask;
+    wire [32*LANES-1:0] out_acc_vec,out_fp32_vec;
+    v2_gemm_core #(.P(8),.C(256),.K_MAX(768),.ROW_DRAIN_LANES(LANES),.RESIDENT_TILES(2))
+        dut(.first_tile(1'b0),.weight_code(2'b11),.cfg_exp(7'(int'(cfg_col)%9-4)),.k_last(10'(K-1)),
             .out_acc(),.out_fp32(),.*);
 
     integer tiles,af,wf,gf,target_issues,mode;
     integer loaded_pages=0, released_pages=0, drains=0, beats=0, issues=0;
     integer overlap=0, ticks=0;
     reg computing=0, active_half=0;
-    reg [1023:0] acc_ref, fp_ref;
+    reg [32*LANES-1:0] acc_ref, fp_ref;
     function automatic integer a_base(input integer tile);
         a_base=(tile%PAGE==0) ? 0 : 16384-A_STRIDE;
     endfunction
@@ -51,14 +52,14 @@ module tb_plane;
         if (out_valid && out_ready) begin
             if ($fscanf(gf,"%h %h",acc_ref,fp_ref)!=2 ||
                 out_acc_vec!==acc_ref || out_fp32_vec!==fp_ref ||
-                out_lane_mask!==32'hffffffff || out_row!==3'(7-beats%8) ||
-                out_col!==8'((beats%64)/8) || out_last!==(beats%64==63))
-                $fatal(1,"bad result tile=%0d plane=%0d beat=%0d",beats/256,(beats/64)%4,beats%64);
+                out_lane_mask!=={LANES{1'b1}} || out_row!==3'(7-beats%8) ||
+                out_col!==8'((beats%BEATS)/8) || out_last!==(beats%BEATS==BEATS-1))
+                $fatal(1,"bad result tile=%0d plane=%0d beat=%0d",beats/(4*BEATS),(beats/BEATS)%4,beats%BEATS);
             beats++;
         end
         if (drain_done) begin
             drains++;
-            if (beats!=drains*64) $fatal(1,"short drain");
+            if (beats!=drains*BEATS) $fatal(1,"short drain");
         end
     end
     always @(negedge clk) out_ready=(ticks%11!=0); // stalls exercise PE/FIFO handshakes

@@ -1,6 +1,7 @@
 // Stream paired operand rows into the same core ports as the Phase P replay.
 `timescale 1ns/1ps
 module tb_bw;
+    localparam LANES=`SOFT_LANES, GROUPS=256/LANES, BEATS=8*GROUPS;
     parameter K=`BW_K;
     localparam ROW_BYTES = 8 + 128;
     integer gbps, service;
@@ -14,15 +15,15 @@ module tb_bw;
     wire cmd_ready,compute_done,drain_done,issue_valid,out_valid,out_last;
     wire [2:0] out_row;
     wire [7:0] out_col;
-    wire [31:0] out_lane_mask;
-    wire [1023:0] out_acc_vec,out_fp32_vec;
+    wire [LANES-1:0] out_lane_mask;
+    wire [32*LANES-1:0] out_acc_vec,out_fp32_vec;
     reg act_we=0, tile_bank=0;
     reg [9:0] tile_addr=0;
     reg [63:0] act_data=0;
     reg [1023:0] weight_data=0;
     v2_gemm_core
 `ifndef BW_NETLIST
-        #(.P(8),.C(256),.K_MAX(768),.ROW_DRAIN_LANES(32),.RESIDENT_TILES(2))
+        #(.P(8),.C(256),.K_MAX(768),.ROW_DRAIN_LANES(LANES),.RESIDENT_TILES(2))
 `endif
         core(.weight_we(act_we),.weight_bank(tile_bank),.act_bank(tile_bank),.weight_addr(12'(tile_addr)),
         .act_addr(14'(tile_addr)),.k_last(10'(K-1)),.cfg_exp(7'd0),.weight_code(digit_plane),
@@ -35,7 +36,7 @@ module tb_bw;
     integer load_compute=0, load_drain=0, load_service_cycles=0;
     integer writes=0, active_bank=0;
     reg computing=0, draining=0, serving=0;
-    reg [1023:0] acc_ref,fp_ref;
+    reg [32*LANES-1:0] acc_ref,fp_ref;
 
     always @(posedge clk) begin
         cycle=cycle+1;
@@ -72,12 +73,12 @@ module tb_bw;
         end
         if (issue_valid) issues=issues+1;
         if (out_valid) begin
-            if (out_lane_mask !== 32'hffffffff || out_last !== (beats%64==63))
+            if (out_lane_mask !== {LANES{1'b1}} || out_last !== (beats%BEATS==BEATS-1))
                 $fatal(1,"bad vector metadata");
             if ($fscanf(golden,"%h %h",acc_ref,fp_ref)!=2 ||
-                out_row!==3'(7-beats%8) || out_col!==8'((beats%64)/8) ||
+                out_row!==3'(7-beats%8) || out_col!==8'((beats%BEATS)/8) ||
                 acc_ref!==out_acc_vec || fp_ref!==out_fp32_vec)
-                $fatal(1,"mismatch tile=%0d plane=%0d beat=%0d",beats/256,(beats/64)%4,beats%64);
+                $fatal(1,"mismatch tile=%0d plane=%0d beat=%0d",beats/(4*BEATS),(beats/BEATS)%4,beats%BEATS);
             beats++;
         end
     end
@@ -147,7 +148,7 @@ module tb_bw;
             run_core();
         join
         while(drained<4*tiles) @(negedge clk);
-        if(beats!=tiles*256 || writes!=tiles*K || completed_planes!=4*tiles) $fatal(1,"incomplete output");
+        if(beats!=tiles*4*BEATS || writes!=tiles*K || completed_planes!=4*tiles) $fatal(1,"incomplete output");
         if(issues!=target_issues) $fatal(1,"issue count mismatch");
         result=$fopen("metrics.txt","w");
         // End at the edge sampling drain_done; time bounds are clock periods.

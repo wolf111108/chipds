@@ -1,6 +1,6 @@
 lassign $argv operation checkpoint dest
 open_checkpoint $checkpoint
-if {[get_property NAME [current_design]] ne "v2_gemm_core"} {
+if {[get_property NAME [current_design]] ni {v2_gemm_core checkpoint_v2_gemm_core_routed}} {
     error "Expected a core-only v2_gemm_core routed checkpoint"
 }
 set clk [get_clocks -of_objects [get_ports clk]]

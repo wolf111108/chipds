@@ -9,11 +9,12 @@ module v2_resident_registered #(
     parameter integer P = 8,
     parameter integer C = 256,
     parameter integer K_MAX = 768,
-    parameter integer ROW_DRAIN_LANES = 0,
 `ifdef V2_SOFT16_PLANE
+    parameter integer ROW_DRAIN_LANES = 64,
     localparam integer BUFFER_MODE = 2, ABW = 1, WBW = 1, CMD_W = 23,
     localparam integer ACT_AW = 14, WEIGHT_AW = 12,
 `else
+    parameter integer ROW_DRAIN_LANES = 0,
     localparam integer BUFFER_MODE = 1, ABW = 3, WBW = 5, CMD_W = 8,
     localparam integer ACT_AW = $clog2(K_MAX), WEIGHT_AW = $clog2(K_MAX),
 `endif
