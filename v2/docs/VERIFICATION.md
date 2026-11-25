@@ -157,6 +157,54 @@ u_core/u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/memory_reg/CLKA
 
 剩余裕量仅 +0.005 ns，工程上偏薄：换布线 seed 或电压温度档位后可能翻负。若需裕量，可对现有 `v2_buffered_registered_routed.dcp` 跑 post-route `phys_opt_design`（`v2/impl/physopt_postroute.tcl` 支持 report-only 模式），或对最差路径（`mm_tile_ram_act` RAMB36E1 → `remaining_q`，4 级 LUT）加一级流水。
 
+## soft16 单平面 ACC16 配置
+
+`151e9e9` 新增 `--soft16-plane` 配置（顶层 `v2_resident_registered`）：每次 `compute` 清零 16 位有符号累加器并计算一个 digit 平面，随后 `drain` 排出该平面的部分和；四个平面的部分和由核外按 1、4、16、64 加权求和。乘法继续使用 DSP packing，累加器用 `(* use_dsp = "no" *)` 放到 LUT。
+
+单平面部分和上界按 K≤768、A8 幅值 ≤128、W4 幅值 ≤8 计算：plane 0 含负值 +1 补偿时单 K digit 最大为 4，上界 768×4×8 = **24,576**；plane 1–3 为 768×3×8 = 18,432。两者都在有符号 16 位范围内，与 `v2_pe_acc` 的 `signed [15:0] partial_q` 及 `run.py` 参考模型的逐平面断言一致。
+
+**该配置在 `151e9e9` 上功能与时序都未通过**，原始数据见[布线报告](evidence/vivado_p8_c256_k768_5ns_soft16_151e9e9/README.md)。功能问题已由后续 `a839c5e` 修复；5 ns 时序尚未重新测量。
+
+### 定向回归失败（已由 `a839c5e` 修复）
+
+`python3 v2/sim/soft16/run.py --sim vcs` 在 `151e9e9` 上 dense 与 skip 两种模式均报：
+
+```
+Fatal: "v2/sim/soft16/tb_plane.sv", 56: tb_plane: at time 30012500 ps
+bad result tile=1 plane=0 beat=0
+```
+
+tile 0 通过，tile 1 的 plane 0、beat 0 失败。`/tmp` 副本上的三组对照把范围收窄到 IA 半区基址：基址恒为 0 时通过，仅 W 基址非零时也通过，只有 IA 基址非零时失败。根因在 `v2/rtl/mm_tile_frontend.sv` 第 194–195 行——`pref_window_q`（6 位）存的是 `read_a_window`（10 位，基址加相对窗口的绝对值），而 `pref_last` 与 `window_q` 都需要相对窗口值；基址非零时比较永不成立，且权重行地址 `{window_q, lane_index}` 被带入基址偏移。基址为 0 时绝对值等于相对值，因此最简用例不显现。
+
+上游 `a839c5e` 以同一行、同一改法修复（`pref_window_q <= read_a_window` → `pref_window_q <= next_window`）。修复后在同一 testbench 上两模式均通过：dense `PASS`（drains 20、issues 15,360、overlap 2,227），skip `PASS`（drains 20、issues 9,979、overlap 1,842），与定位阶段的副本探针逐项一致。[回归与探针日志](evidence/vivado_p8_c256_k768_5ns_soft16_151e9e9/README.md)
+
+### 5 ns 时序未收敛
+
+`bash v2/scripts/run_route.sh --soft16-plane` 完整布通（102,719 / 102,719，0 路由错误），hold（WHS 0.000）与脉宽（WPWS +1.732）通过，但 setup 为 **WNS −1.545 ns、TNS −2,823.608、8,163 个失败端点**，`stage.txt` 为 `routed_timing_failed`。
+
+| 阶段 | WNS | TNS | setup 失败 | hold 失败 |
+| --- | ---: | ---: | ---: | ---: |
+| `opt_timing.rpt` | **+0.741** | 0.000 | **0** | 124,928 |
+| `placed_timing.rpt` | −1.571 | −1,911.382 | 2,866 | 24,517 |
+| `physopt_timing.rpt` | −1.488 | −1,700.762 | 2,786 | 24,516 |
+| `routed_timing.rpt` | **−1.545** | −2,823.608 | **8,163** | **0** |
+
+`opt_design` 阶段完全通过，布局一落地即降到 −1.571，说明瓶颈在物理距离而非逻辑级数。8,163 个端点按终点聚合后，权重 BRAM 两个地址口合计 3,965 个（48.6 %）并包揽两个最差值：
+
+| 类别 | 端点数 | 最差 slack |
+| --- | ---: | ---: |
+| weight RAM 写地址口 | 2,818 | −1.545 |
+| PE cluster 其他 | 1,536 | −0.752 |
+| weight RAM 读地址口 | 1,147 | −1.133 |
+| row drain | 1,042 | −0.814 |
+| PE 乘法 DSP 输入 | 965 | −0.793 |
+| PE acc（LUT 加法器） | 478 | −0.462 |
+| act RAM | 93 | −0.558 |
+
+两条最差路径都终止于 `u_mm_tile_ram_weight` 的地址端口：内部组 5.709 ns 中逻辑 0.900 ns 含 3 个 `CARRY4`，对应第 174 行的 12 位基址加法 `weight_base + weight_read_addr`；输入组 5.263 ns 中逻辑仅 0.223 ns、布线 5.040 ns（95.8 %），是夹具寄存器到 BRAM 写地址口的纯距离。该 RAM 在 `HALF_BUFFERS` 下深度为 `(1<<12)+4096 = 8,192` 项 × 256 bit ≈ 2.0 Mibit（约 57 个 RAMB36），单一存储横跨大面积，两个端口都被远程驱动。值得注意的是 PE acc 的 LUT 加法器最差仅 −0.462 ns、只占 5.9 %，`use_dsp = "no"` 并未成为首要瓶颈。
+
+资源为 54,289 个 LUT（12.53 %）、74,294 个触发器（8.58 %）、320 个 BRAM tile（21.77 %）、340 个 DSP48E1（9.44 %）。DSP 由 2,388 降到 340，减少量 2,048 正好等于原设计每输出通道一个的 ACC DSP。DRC 无 error，仅 `DPIP-1` 680 条（340 颗乘法 DSP 的输入未加流水，与端点分类中"PE 乘法 DSP 输入"类别同源）、`AVAL-4` 340 条与 `CFGBVS-1` 1 条警告。
+
 ## 3 MiB 共享缓冲系统
 
 ### Vivado 2018.3 的 5 ns 基线
