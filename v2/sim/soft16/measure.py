@@ -41,6 +41,22 @@ def command(args, cwd, log, env=None):
         raise RuntimeError(f'command failed ({result.returncode}), see {log}')
 
 
+def compile_replay(out,k,lanes,sim):
+    exe = out/'simv'
+    if sim=='vcs':
+        compile_cmd=['vcs','-full64','-sverilog','-top','tb_bw','+define+BG_PE_BEHAVIORAL',
+                     '+define+V2_SOFT16_PLANE',f'+define+BW_K={k}',f'+define+SOFT_LANES={lanes}']
+        run_cmd=[exe]
+    else:
+        compile_cmd=['iverilog','-g2012','-s','tb_bw','-DBG_PE_BEHAVIORAL',
+                     '-DV2_SOFT16_PLANE',f'-DBW_K={k}',f'-DSOFT_LANES={lanes}']
+        run_cmd=['vvp',exe]
+    files=[ROOT/line.strip() for line in (ROOT/'v2/rtl/files.f').read_text().splitlines()
+           if line.strip() and not line.startswith('#')]
+    command([*compile_cmd,'-o',exe,*files,HERE/'tb_stream.sv'],out,out/'compile.log')
+    return run_cmd
+
+
 def rtl(args):
     replay, out = args.replay.resolve(), args.out.resolve()
     summary, k = prepare(replay)
@@ -64,18 +80,7 @@ def rtl(args):
                     effective_macs=k*summary['unique_outputs_checked_per_mode'],
                     sha256={n:digest(out/n) for n in ('act.mem','weight.mem','plane.mem')})
     (out/'workload.json').write_text(json.dumps(workload,indent=2))
-    exe = out/'simv'
-    if args.sim=='vcs':
-        compile_cmd=['vcs','-full64','-sverilog','-top','tb_bw','+define+BG_PE_BEHAVIORAL',
-                     '+define+V2_SOFT16_PLANE',f'+define+BW_K={k}',f'+define+SOFT_LANES={args.lanes}']
-        run_cmd=[exe]
-    else:
-        compile_cmd=['iverilog','-g2012','-s','tb_bw','-DBG_PE_BEHAVIORAL',
-                     '-DV2_SOFT16_PLANE',f'-DBW_K={k}',f'-DSOFT_LANES={args.lanes}']
-        run_cmd=['vvp',exe]
-    files=[ROOT/line.strip() for line in (ROOT/'v2/rtl/files.f').read_text().splitlines()
-           if line.strip() and not line.startswith('#')]
-    command([*compile_cmd,'-o',exe,*files,HERE/'tb_stream.sv'],out,out/'compile.log')
+    run_cmd=compile_replay(out,k,args.lanes,args.sim)
     rows=[]
     saturated={}
     rates={'sweep':RATES, 'full':(128,), 'rtl16':(16,)}
@@ -138,17 +143,48 @@ def power(args):
     for name,h in original['sha256'].items():
         if digest(out/name)!=h:
             raise ValueError(f'changed replay file {name}')
-    with (out/'metrics.csv').open() as f:
-        rows=[r for r in csv.DictReader(f) if int(r['gbps'])==16]
-    with (evidence/'metrics_sweep.csv').open() as f:
-        expected={r['mode']:r for r in csv.DictReader(f) if int(r['gbps'])==16}
-    if [r['mode'] for r in rows]!=['dense','skip']:
-        raise ValueError('missing RTL results for 16 GB/s dense and skip')
-    area=out/'power16_registered'
-    area.mkdir(exist_ok=False)
+    smoke=args.action=='power2'
+    if smoke:
+        area=args.output.resolve()
+        area.mkdir(parents=True,exist_ok=False)
+        source=out
+        out=area/'rtl'
+        out.mkdir()
+        tiles=2
+        k=original['k']
+        for name in ('act.mem','weight.mem'):
+            with (source/name).open('rb') as src, (out/name).open('wb') as dst:
+                for _ in range(tiles*k):
+                    dst.write(src.readline())
+        issues=[4*k*tiles, make_reference(out,k,tiles,lanes=64)]
+        with (source/'plane.mem').open('rb') as src:
+            published=b''.join(src.readline() for _ in range(tiles*4*32))
+        if published!=(out/'plane.mem').read_bytes():
+            raise ValueError('two-tile scoreboard differs from the published BG50 prefix')
+        run_cmd=compile_replay(out,k,64,args.sim)
+        rows=[]
+        for idx,mode in enumerate(('dense','skip')):
+            dest=out/'16'/mode
+            dest.mkdir(parents=True)
+            for name in original['sha256']:
+                (dest/name).symlink_to(out/name)
+            command([*run_cmd,*plusargs(tiles,idx,issues[idx],16)],dest,dest/'rtl.log')
+            rows.append(dict(gbps=16,mode=mode,tiles=tiles,issues=issues[idx],output_beats=256))
+    else:
+        tiles=original['tiles']
+        issues=original['issues']
+        with (out/'metrics.csv').open() as f:
+            rows=[r for r in csv.DictReader(f) if int(r['gbps'])==16]
+        with (evidence/'metrics_sweep.csv').open() as f:
+            expected={r['mode']:r for r in csv.DictReader(f) if int(r['gbps'])==16}
+        if [r['mode'] for r in rows]!=['dense','skip']:
+            raise ValueError('missing RTL results for 16 GB/s dense and skip')
+        area=out/'power16_registered'
+        area.mkdir(exist_ok=False)
     report_script=HERE/'registered_power.tcl'
     (area/'inputs.json').write_text(json.dumps(dict(dcp=str(dcp),dcp_sha256=digest(dcp),
-        sha256=original['sha256'],gbps=16,scope='u_dut'),indent=2))
+        source_sha256=original['sha256'],tiles=tiles,issues=issues,
+        sha256={n:digest(out/n) for n in original['sha256']},gbps=16,scope='u_dut'),indent=2))
     command(['vivado','-mode','batch','-source',report_script,'-tclargs','export',dcp,area],
             area,area/'export.log')
     write_adapter(area/'core.v',area/'fixture.svh')
@@ -161,15 +197,22 @@ def power(args):
         start,end,*counters=map(int,metrics.split())
         keys=('issues','compute_cycles','drain_cycles','load_only_cycles','control_cycles',
               'load_compute_overlap','load_drain_overlap','input_rows')
-        ref=expected[mode]
-        if end-start!=int(ref['cycles']) or counters!=[int(ref[k]) for k in keys]:
-            raise ValueError(f'{mode}: counters differ from published 16 GB/s results')
+        if smoke:
+            nissue,comp,drain,load,ctrl,overlap,_,writes=counters
+            if (nissue!=issues[idx] or writes!=tiles*k or overlap<=0 or
+                    end-start!=comp+drain+load+ctrl or end<=start):
+                raise ValueError(f'{mode}: invalid two-tile counters')
+            row['cycles']=end-start
+        else:
+            ref=expected[mode]
+            if end-start!=int(ref['cycles']) or counters!=[int(ref[k]) for k in keys]:
+                raise ValueError(f'{mode}: counters differ from published 16 GB/s results')
         dest=area/mode
         dest.mkdir()
         for name in original['sha256']:
             (dest/name).symlink_to(out/name)
         (dest/'metrics.txt').write_text(metrics)
-        plus=plusargs(original['tiles'],idx,original['issues'][idx],16)
+        plus=plusargs(tiles,idx,issues[idx],16)
         command(['bash',BW/'power.sh',dcp,area,original['k'],16,start,end,*plus],
                 dest,dest/'power.log',env=dict(os.environ,SOFT_LANES='64',
                 BW_TESTBENCH=str(HERE/'tb_stream.sv'),BW_REGISTERED_POWER=str(report_script)))
@@ -193,8 +236,13 @@ def main():
     p=sub.add_parser('power')
     p.add_argument('out',type=Path)
     p.add_argument('--registered-dcp',type=Path,required=True)
+    p=sub.add_parser('power2',help='two consecutive BG50 tiles, RTL + registered gate power')
+    p.add_argument('out',type=Path,help='existing complete row64 BG50 sweep directory')
+    p.add_argument('output',type=Path,help='fresh two-tile result directory')
+    p.add_argument('--registered-dcp',type=Path,required=True)
+    p.add_argument('--sim',choices=('vcs','iverilog'),default='vcs')
     args=parser.parse_args()
-    if args.action=='power':
+    if args.action in ('power','power2'):
         power(args)
     else:
         rtl(args)

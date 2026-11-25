@@ -16,15 +16,10 @@ fi
 xvlog --sv "${extra[@]}" -d "SOFT_LANES=${SOFT_LANES:-32}" -d BW_NETLIST -d "BW_K=$k" -d "RATE=$((rate*5))" \
     "${BW_TESTBENCH:-$here/tb_bw.sv}"
 xelab -debug all -L unisims_ver -L unimacro_ver -L secureip work.tb_bw work.glbl -s bw_gate
-cat > activity.tcl <<TCL
-run $((5*start)) ns
-open_saif core.saif
-log_saif [get_objects -r $scope/*]
-run $((5*(end-start))) ns
-close_saif
-run all
-quit
-TCL
+export BW_SAIF_SCOPE="$scope"
+export BW_SAIF_START_NS=$((5*start))
+export BW_SAIF_DURATION_NS=$((5*(end-start)))
+cp "$here/activity.tcl" activity.tcl
 plus=()
 for arg in "$@"; do plus+=(-testplusarg "${arg#+}"); done
 xsim bw_gate -tclbatch activity.tcl "${plus[@]}" | tee gate.log

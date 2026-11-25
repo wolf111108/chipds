@@ -16,6 +16,27 @@ if {$operation eq "export"} {
 } elseif {$operation eq "report"} {
     # Leave u_dut in the path after stripping the two simulation-only levels.
     read_saif -strip_path tb_bw/core -out_file saif_match.rpt core.saif
+    # Small post-annotation audit, with resource data/control pins rather than
+    # shared clock nets. The activity source column distinguishes SAIF from defaults.
+    foreach {group pattern primitive pin} {
+        bram  u_dut/*        RAMB*    ENARDEN
+        pe    u_dut/*        DSP48E1  CEA2
+        drain u_dut/*drain*  FD*      D
+    } {
+        set cells [get_cells -hier -filter "NAME =~ $pattern && REF_NAME =~ $primitive"]
+        set probes {}
+        foreach cell [lrange $cells 0 15] {
+            set pins [get_pins -quiet -of_objects $cell -filter "REF_PIN_NAME == $pin"]
+            if {[llength $pins]} {
+                foreach net [get_nets -quiet -of_objects $pins] {lappend probes $net}
+            }
+        }
+        if {[llength $probes]} {
+            report_switching_activity -file activity_${group}.rpt [lsort -unique $probes]
+        } else {
+            puts "WARNING: no $group activity probes found"
+        }
+    }
     set report [report_power -hier power -return_string]
     set f [open power.rpt w]
     puts $f $report

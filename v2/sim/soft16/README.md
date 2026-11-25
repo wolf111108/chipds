@@ -55,3 +55,18 @@ python3 v2/sim/soft16/measure.py rtl16 build/phasep-full-96l85t12 build/soft16-l
 脚本对照已发布的 BG50 哈希验证 IA、W 和逐平面参考值，核对 16 GB/s 的原始计数。它从原 DCP 导出完整功能网表，在仿真中驱动封装 launch FF 的 Q 端，从 capture FF 的 D 端观察核输出。两次门级回放沿用同一 scoreboard 并逐项比较 RTL 计数。采集范围为首次装载至最终 drain 完成，只记录 `tb_bw/core/u_dut` 的 SAIF 活动。功耗报告打开同一 DCP 并读取 u_dut 层次的动态功耗，保留 Vivado 对公共时钟等资源的层次归属。该估计基于功能网表，不建模延时毛刺。
 
 结果写入输入结果目录下的 `power16_registered/power.csv`（dense、skip 两行，W、ms、mJ）。`inputs.json` 记录 DCP 与输入哈希。每个模式保留 core.saif、saif_match.rpt、power.rpt 和 gate.log，可核查活动匹配、层次和 scoreboard。重跑时先移走旧的 power16_registered 目录。性能扫描继续输出原三幅 SVG。
+
+### 连续两个 tile 的单核功耗短测
+
+在仓库根目录加载 Vivado 2018.3 和 VCS 环境后运行：
+
+```bash
+python3 v2/sim/soft16/measure.py power2 build/soft16-l64-bw build/power2-bg50 \
+  --registered-dcp build/soft16-l64-route/v2_resident_registered_routed.dcp
+```
+
+第一项是原 64 路 BG50 结果目录（workload.json、act.mem、weight.mem、plane.mem），第二项是新的结果目录。程序验证完整输入哈希，从第 0 步顺序取 tile 0、1，在 16 GB/s 下连续送入 bank 0、1。两种模式使用相同的数据，分别重新测量两个 tile 的 RTL 计数，再以同一 DCP 的功能网表回放，逐拍比对输出及最终计数。两次装载合计 1440 对行、8 次 drain、256 个有效向量拍。inputs.json 记录子集哈希和实际发射数。每个模式单独采集从首块装载至末次排出完成的完整窗口。
+
+用 `tail -f build/power2-bg50/dense/gate.log` 查看 SAIF 打开、逐层对象查询、分批注册、采样和关闭的时间戳及仿真计数。切换到 skip 后查看同目录结构。power.csv 给出两种模式的单核动态功耗与短测能量，各模式保留 core.saif、saif_match.rpt、power.rpt。两块的实际稀疏率可由 1−skip_issues/5760 计算；50% 是完整输入的组稀疏率。
+
+各模式目录还会为找到的 BRAM、DSP 和 drain 探针输出 activity_*.rpt。结合活动来源和 saif_match.rpt 判断回注覆盖。

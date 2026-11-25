@@ -75,6 +75,9 @@ module tb_bw;
                 if (draining) load_drain++;
             end
         end
+        if (tiles==2 && (cycle%512==0 || drain_done))
+            $display("REPLAY cycle=%0d loaded=%0d computed=%0d drained=%0d issues=%0d beats=%0d",
+                     cycle,loaded,completed_planes,drained,issues,beats);
         if (issue_valid) issues=issues+1;
         if (out_valid) begin
             if (out_lane_mask !== {LANES{1'b1}} || out_last !== (beats%BEATS==BEATS-1))
