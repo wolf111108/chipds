@@ -164,15 +164,76 @@ module mm_tile_frontend #(
         end
     endgenerate
 
-    // The W RAM output and PE payload are registered on the same edge.
-    mm_tile_ram #(.WIDTH(4*C), .K_MAX(W_DEPTH), .K_AW(W_ADDR_W), .BANK_BITS(W_BANK_W))
-        u_mm_tile_ram_weight (
-            .clk(clk),
-            .wr_en(weight_we), .wr_bank(weight_bank),
-            .wr_addr(weight_addr), .wr_data(weight_data),
-            .rd_en(schedule), .rd_bank(bank_q[PAIR_W-1 -: W_BANK_W]),
-            .rd_addr(weight_base + W_ADDR_W'(weight_read_addr)), .rd_data(issue_weight)
-        );
+    wire [W_ADDR_W-1:0] read_row = weight_base + W_ADDR_W'(weight_read_addr);
+    wire [W_BANK_W-1:0] read_half = bank_q[PAIR_W-1 -: W_BANK_W];
+    wire issue_next, done_next;
+    wire [3*P-1:0] digit_next;
+    wire [P-1:0] sign_next;
+    wire [1:0] plane_next;
+
+    if (HALF_BUFFERS) begin : g_w_pipeline
+        // Register the request and its PE payload together. An empty final
+        // window still ends the command, independently of the issue valid.
+        reg valid_q, done_q;
+        reg [3*P-1:0] digit_q;
+        reg [P-1:0] sign_q;
+        reg [1:0] digit_plane_q;
+        always @(posedge clk) begin
+            valid_q <= schedule;
+            done_q <= !rst && last_scheduled_q;
+            if (schedule) begin
+                digit_q <= window_digit[lane_index];
+                sign_q <= window_sign[lane_index];
+                digit_plane_q <= plane_q;
+            end
+        end
+        assign issue_next = valid_q;
+        assign done_next = done_q;
+        assign digit_next = digit_q;
+        assign sign_next = sign_q;
+        assign plane_next = digit_plane_q;
+
+        // Each 32-channel slice receives a complete request every cycle.
+        // Keep the local control copies distinct during synthesis.
+        for (genvar g = 0; g < (C+31)/32; g = g+1) begin : g_weight_group
+            localparam integer COLS = C-32*g < 32 ? C-32*g : 32;
+            localparam integer WIDTH = 4*COLS;
+            (* dont_touch = "true" *) reg [W_BANK_W+W_ADDR_W-1:0] wr_row_q, rd_row_q;
+            (* dont_touch = "true" *) reg wr_en_q = 1'b0, rd_en_q = 1'b0;
+            reg [WIDTH-1:0] data_q;
+            always @(posedge clk) begin
+                wr_en_q <= weight_we;
+                rd_en_q <= schedule;
+                if (weight_we) begin
+                    wr_row_q <= {weight_bank, weight_addr};
+                    data_q <= weight_data[128*g +: WIDTH];
+                end
+                if (schedule)
+                    rd_row_q <= {read_half, read_row};
+            end
+            mm_tile_ram #(.WIDTH(WIDTH), .K_MAX(W_DEPTH), .K_AW(W_ADDR_W),
+                          .BANK_BITS(W_BANK_W)) u_mm_tile_ram_weight (
+                .clk(clk), .wr_en(wr_en_q), .wr_bank(wr_row_q[W_ADDR_W +: W_BANK_W]),
+                .wr_addr(wr_row_q[W_ADDR_W-1:0]), .wr_data(data_q),
+                .rd_en(rd_en_q), .rd_bank(rd_row_q[W_ADDR_W +: W_BANK_W]),
+                .rd_addr(rd_row_q[W_ADDR_W-1:0]), .rd_data(issue_weight[128*g +: WIDTH])
+            );
+        end
+    end else begin : g_w_direct
+        assign issue_next = schedule;
+        assign done_next = last_scheduled_q;
+        assign digit_next = window_digit[lane_index];
+        assign sign_next = window_sign[lane_index];
+        assign plane_next = plane_q;
+        mm_tile_ram #(.WIDTH(4*C), .K_MAX(W_DEPTH), .K_AW(W_ADDR_W), .BANK_BITS(W_BANK_W))
+            u_mm_tile_ram_weight (
+                .clk(clk),
+                .wr_en(weight_we), .wr_bank(weight_bank),
+                .wr_addr(weight_addr), .wr_data(weight_data),
+                .rd_en(schedule), .rd_bank(read_half),
+                .rd_addr(read_row), .rd_data(issue_weight)
+            );
+    end
 
     // One cycle per retained K; a completely empty window advances in one
     // slot with the W port disabled. Prefetch overlaps mask consumption.
@@ -204,14 +265,14 @@ module mm_tile_frontend #(
             end else if (schedule) begin
                 remaining_q <= after_issue;
             end
-            issue_valid <= schedule;
-            if (schedule) begin
-                issue_digit <= window_digit[lane_index];
-                issue_sign <= window_sign[lane_index];
-                issue_plane <= plane_q;
+            issue_valid <= issue_next;
+            if (issue_next) begin
+                issue_digit <= digit_next;
+                issue_sign <= sign_next;
+                issue_plane <= plane_next;
             end
             last_scheduled_q <= window_valid_q && window_last_q && can_replace;
-            frontend_done <= last_scheduled_q;
+            frontend_done <= done_next;
         end
     end
 endmodule
