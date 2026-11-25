@@ -478,6 +478,53 @@ hold 的 WHS 在四个阶段**恒为 −0.761**，说明它与布局布线无关
 
 **该网表不能视为时序闭合**，只能作为功能活动 SAIF 来源；引用基于它的功耗数值时必须同时标注 setup +0.005 / hold −0.761。若要真正闭合，应在 `core_ooc.xdc` 中为输入端口加入正的 `set_input_delay -min`（模拟上游寄存器保持预算），无需改 RTL。[OOC 原始报告](evidence/soft16_l64_ooc_a4d9244/README.md)
 
+### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
+
+`724f633` 为功耗步骤加入了 2 tile 冒烟入口（`measure.py power2`）与分块 SAIF 注册。
+分块注册解决了 `get_objects -r` 一次枚举整个门级层级导致三小时无输出的问题：
+逐 scope 枚举 1,093,208 个 scope、3,189,398 个对象，每 20,000 个对象 `log_saif`
+一次，`close_saif` 正常写出 **5.96 GB** `core.saif`。
+
+2 tile 的 RTL 回放两种模式均通过（dense 5,760 issues / 7,377 周期，skip 2,880 / 4,535），
+门级网表也完整导出并布通（113,385 / 113,385，0 路由错误）。但门级 scoreboard 在
+**`cycle=2242`、`tile=0 plane=0 beat=0`** 失败，`beats=0`：
+
+```
+Fatal: mismatch tile=0 plane=0 beat=0
+File: v2/sim/soft16/tb_stream.sv Line 88
+```
+
+字段级探针显示 `out_row` / `out_col` / `out_lane_mask` / `out_last` / `out_fp32_vec`
+（2,048 位）全部正确，**只有 `out_acc_vec[23:16]` 不同**，实际值出现高阻 `Z` / `z`：
+
+```
+exp ...0000007e ffff fd8d
+act ...0000007e ffZz fd8d
+```
+
+解析导出的 `core.v` 全部 2,048 个 `capture_q_reg[out_acc][N]` 实例，2,042 个正常、
+**6 个的 `.D` 引脚偏移 +6**（`Q` 端索引仍与实例名一致）：
+
+| FF 实例 | `.D` 实际连接 |
+| --- | --- |
+| `capture_q_reg[out_acc][16]` | `result[out_acc][22]` |
+| `capture_q_reg[out_acc][17]` | `result[out_acc][23]` |
+| `capture_q_reg[out_acc][18]` | `result[out_acc][24]` |
+| `capture_q_reg[out_acc][19]` | `result[out_acc][25]` |
+| `capture_q_reg[out_acc][20]` | `result[out_acc][26]` |
+| `capture_q_reg[out_acc][21]` | `result[out_acc][27]` |
+
+`fixture.py` 按 `.D` 采样（同一拍取握手），对 2,042 位成立，对这 6 位读到未驱动的 net。
+`result[out_acc][16..21]` 因无消费者被综合删除，端口被改指到相邻寄存器，属于寄存器
+合并/重命名改写端口的形态。适配器映射本身完整：`out_acc_vec` / `out_fp32_vec` 各
+2,048 位、`flags` 65 位全部唯一且无缺位。
+
+因此**功耗数值仍未取得**，`power.csv` 未生成。修复方向是让适配器不依赖
+escaped 实例名的 `.D` 引脚：按 `capture_q[out_acc][N]` 这个 net 名取值（Q 端 2,048 位
+命名完整），并相应前移一拍握手采样点；或在生成阶段校验 `D` 索引，不符即报错。
+另需注意 5.96 GB SAIF 的 `read_saif` 解析代价，稳态功耗可只截取数百拍窗口
+（`BW_SAIF_DURATION_NS` 已由环境变量控制）。[功耗回放原始报告](evidence/soft16_power2_bg50_724f633/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
