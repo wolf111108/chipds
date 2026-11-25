@@ -163,7 +163,7 @@ u_core/u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/memory_reg/CLKA
 
 单平面部分和上界按 K≤768、A8 幅值 ≤128、W4 幅值 ≤8 计算：plane 0 含负值 +1 补偿时单 K digit 最大为 4，上界 768×4×8 = **24,576**；plane 1–3 为 768×3×8 = 18,432。两者都在有符号 16 位范围内，与 `v2_pe_acc` 的 `signed [15:0] partial_q` 及 `run.py` 参考模型的逐平面断言一致。
 
-**该配置在 `151e9e9` 上功能与时序都未通过**，原始数据见[布线报告](evidence/vivado_p8_c256_k768_5ns_soft16_151e9e9/README.md)。功能问题已由后续 `a839c5e` 修复；5 ns 时序尚未重新测量。
+**soft16 配置在 `151e9e9` 上功能与时序都未通过**，原始数据见[布线报告](evidence/vivado_p8_c256_k768_5ns_soft16_151e9e9/README.md)。功能问题已由后续 `a839c5e` 修复，5 ns 时序已由 `817a8c7` 取得（见下文"权重地址流水与分组后的 5 ns 布线：通过"）。
 
 ### 定向回归失败（已由 `a839c5e` 修复）
 
@@ -178,7 +178,7 @@ tile 0 通过，tile 1 的 plane 0、beat 0 失败。`/tmp` 副本上的三组�
 
 上游 `a839c5e` 以同一行、同一改法修复（`pref_window_q <= read_a_window` → `pref_window_q <= next_window`）。修复后在同一 testbench 上两模式均通过：dense `PASS`（drains 20、issues 15,360、overlap 2,227），skip `PASS`（drains 20、issues 9,979、overlap 1,842），与定位阶段的副本探针逐项一致。[回归与探针日志](evidence/vivado_p8_c256_k768_5ns_soft16_151e9e9/README.md)
 
-### 5 ns 时序未收敛
+### `151e9e9` 的 5 ns 时序未收敛
 
 `bash v2/scripts/run_route.sh --soft16-plane` 完整布通（102,719 / 102,719，0 路由错误），hold（WHS 0.000）与脉宽（WPWS +1.732）通过，但 setup 为 **WNS −1.545 ns、TNS −2,823.608、8,163 个失败端点**，`stage.txt` 为 `routed_timing_failed`。
 
@@ -204,6 +204,47 @@ tile 0 通过，tile 1 的 plane 0、beat 0 失败。`/tmp` 副本上的三组�
 两条最差路径都终止于 `u_mm_tile_ram_weight` 的地址端口：内部组 5.709 ns 中逻辑 0.900 ns 含 3 个 `CARRY4`，对应第 174 行的 12 位基址加法 `weight_base + weight_read_addr`；输入组 5.263 ns 中逻辑仅 0.223 ns、布线 5.040 ns（95.8 %），是夹具寄存器到 BRAM 写地址口的纯距离。该 RAM 在 `HALF_BUFFERS` 下深度为 `(1<<12)+4096 = 8,192` 项 × 256 bit ≈ 2.0 Mibit（约 57 个 RAMB36），单一存储横跨大面积，两个端口都被远程驱动。值得注意的是 PE acc 的 LUT 加法器最差仅 −0.462 ns、只占 5.9 %，`use_dsp = "no"` 并未成为首要瓶颈。
 
 资源为 54,289 个 LUT（12.53 %）、74,294 个触发器（8.58 %）、320 个 BRAM tile（21.77 %）、340 个 DSP48E1（9.44 %）。DSP 由 2,388 降到 340，减少量 2,048 正好等于原设计每输出通道一个的 ACC DSP。DRC 无 error，仅 `DPIP-1` 680 条（340 颗乘法 DSP 的输入未加流水，与端点分类中"PE 乘法 DSP 输入"类别同源）、`AVAL-4` 340 条与 `CFGBVS-1` 1 条警告。
+
+### 权重地址流水与分组后的 5 ns 布线：通过
+
+`817a8c7` 从两侧同时缩短权重 BRAM 的驱动距离。计算侧在用 `weight_base + weight_read_addr` 选出有效 K 后先把地址寄存一拍、下一拍读 BRAM，`digit`/`sign`/`plane`/`valid`/完成信号同步延迟一拍，其中完成信号由 `last_scheduled_q` 单独递延以保证空窗口也能结束命令。装载侧把 256 个通道分成 8 组、每组 32 通道（128 bit），每组用本地寄存的地址、写使能和数据驱动各自的 RAMB，并以 `dont_touch` 保留独立副本防止综合重新合并；8 组并行，装载接口仍为 128 B/拍，W 总容量仍为 1 MiB。
+
+定向回归在大仓 RTL 上通过：dense `PASS`（drains 20、issues 15,360）、skip `PASS`（drains 20、issues 9,979），与上游预期一致；`overlapping_writes` 由 2,227/1,842 微调为 2,226/1,838，是读侧多一拍流水导致的相位平移，不影响功能断言。
+
+5 ns 实现完整布通（103,744 / 103,744，0 路由错误），**setup、hold、脉宽三项全部通过**：
+
+| 阶段 | WNS | TNS | setup 失败 | WHS | hold 失败 | WPWS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `opt_timing.rpt` | +0.803 | 0.000 | 0 | −0.254 | 130,572 | 1.732 |
+| `placed_timing.rpt` | **+0.115** | 0.000 | **0** | −0.386 | 25,664 | 1.732 |
+| `physopt_timing.rpt` | +0.115 | 0.000 | 0 | −0.386 | 25,664 | 1.732 |
+| `routed_timing.rpt` | **+0.152** | 0.000 | **0** | **0.000** | **0** | 1.732 |
+
+setup 在布局阶段就已收敛（+0.115 / 0 个失败端点），布线反而把裕量提到 +0.152。`stage.txt` 为 `complete`，`routed_setup_endpoints.tsv` 只有表头。八组报告的违例端点均为 0（首条 slack 分别为 setup internal +0.152、input +0.351、output +0.281、through +1.954；hold internal +0.042、input +0.053、output +0.000、through +0.369）。
+
+上一版的两条最差路径（计算侧读 W 地址 −1.545、装载侧写 W 地址 −1.133）都已不在任何分组报告的前 20 条中。新的最差路径回到 IA 存储读回：
+
+```
+u_mm_tile_frontend/g_lane[4].g_present.u_mm_tile_ram_act/memory_reg_0/CLKBWRCLK（RAMB36E1）
+  → u_mm_tile_frontend/remaining_q_reg[4]/D（FDRE）
+数据路径 4.627 ns：逻辑 2.015 ns（5 级：LUT2 + LUT6×4）+ 布线 2.612 ns（56.5%）
+时钟偏斜 −0.020 ns
+```
+
+该形状与 row32 原配置 `908528d` 的最差路径相同，是共享操作数 BRAM 读出的固有结构，在权重侧解决后重新显现。资源为 54,349 个 LUT（12.55 %）、75,462 个触发器（8.71 %）、320 个 BRAM tile（21.77 %）、340 个 DSP48E1（9.44 %）；相比 `151e9e9`，LUT 增 60、寄存器增 1,168（对应 8 组各自的地址、写/读使能与 128 位数据副本），BRAM 与 DSP 不变。DRC 仍为 `DPIP-1` 680、`AVAL-4` 340、`CFGBVS-1` 1，无 error。[布线原始报告](evidence/vivado_p8_c256_k768_5ns_soft16_817a8c7/README.md)
+
+| 指标 | `908528d` row32 原配置 | `151e9e9` soft16 | `817a8c7` soft16 |
+| --- | ---: | ---: | ---: |
+| 顶层 | `v2_buffered_registered` | `v2_resident_registered` | `v2_resident_registered` |
+| 可布网络 | 166,297 | 102,719 | 103,744 |
+| routed WNS | +0.005 | −1.545 | **+0.152** |
+| setup 失败 | 0 | 8,163 | **0** |
+| Slice LUT | 42,556（9.82 %） | 54,289（12.53 %） | 54,349（12.55 %） |
+| Slice Register | 65,464（7.56 %） | 74,294（8.58 %） | 75,462（8.71 %） |
+| Block RAM Tile | 749（50.95 %） | 320（21.77 %） | 320（21.77 %） |
+| DSP48E1 | 2,388（66.33 %） | 340（9.44 %） | 340（9.44 %） |
+
+**soft16 的 200 MHz 物理验收在 `817a8c7` 取得**：同时得到比 row32 原配置更好的裕量（+0.152 vs +0.005）、更少的 BRAM（320 vs 749）与更少的 DSP（340 vs 2,388）。加速比尚未重测：soft16 每个输出 tile 排出四次，row32 原配置的 `streaming_core_speedup = 1.8992` 不能直接沿用。
 
 ## 3 MiB 共享缓冲系统
 
