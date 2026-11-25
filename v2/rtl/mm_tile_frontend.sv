@@ -17,19 +17,22 @@ module mm_tile_frontend #(
     parameter integer K_MAX = 64,
     parameter integer K_AW = (K_MAX > 1) ? $clog2(K_MAX) : 1,
     parameter integer RESIDENT_TILES = 0,
-    localparam integer A_BANK_W = RESIDENT_TILES ? 3 : 1,
-    localparam integer W_BANK_W = RESIDENT_TILES ? 5 : 1,
-    localparam integer PAIR_W = RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1
+    localparam integer HALF_BUFFERS = RESIDENT_TILES == 2,
+    localparam integer A_ADDR_W = HALF_BUFFERS ? 14 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
+    localparam integer W_ADDR_W = HALF_BUFFERS ? 12 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
+    localparam integer A_BANK_W = RESIDENT_TILES == 1 ? 3 : 1,
+    localparam integer W_BANK_W = RESIDENT_TILES == 1 ? 5 : 1,
+    localparam integer PAIR_W = HALF_BUFFERS ? 23 : RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1
 ) (
     input  wire                   clk,
     input  wire                   rst,
     input  wire                   act_we,
     input  wire [A_BANK_W-1:0] act_bank,
-    input  wire [K_AW-1:0]        act_addr,
+    input  wire [A_ADDR_W-1:0]        act_addr,
     input  wire [8*P-1:0]         act_data,      // P signed A8; token 0 at LSB.
     input  wire                   weight_we,
     input  wire [W_BANK_W-1:0] weight_bank,
-    input  wire [K_AW-1:0]        weight_addr,
+    input  wire [W_ADDR_W-1:0]        weight_addr,
     input  wire [4*C-1:0]         weight_data,   // C signed W4; col 0 at LSB.
     input  wire                   start,         // Pulse from idle.
     input  wire [PAIR_W-1:0] run_bank,
@@ -73,9 +76,25 @@ module mm_tile_frontend #(
     wire        can_replace = !window_valid_q || !(|after_issue);
     wire        take_pref = pref_valid_q && can_replace;
     wire        read_a = start || (take_pref && !pref_last);
-    wire [A_BANK_W-1:0] read_a_bank = start ? run_bank[A_BANK_W-1:0] : bank_q[A_BANK_W-1:0];
-    wire [WINDOW_AW-1:0] read_a_window = start ? '0 : pref_window_q + 1'b1;
-    wire [WINDOW_AW-1:0] write_a_window = WINDOW_AW'(act_addr >> 4);
+    localparam integer A_RAM_AW = HALF_BUFFERS ? 10 : WINDOW_AW;
+    localparam integer A_DEPTH = HALF_BUFFERS ? 1024 : WINDOW_COUNT;
+    localparam integer W_DEPTH = HALF_BUFFERS ? 4096 : K_MAX;
+    wire [PAIR_W-1:0] read_cmd = start ? run_bank : bank_q;
+    wire [WINDOW_AW-1:0] next_window = start ? '0 : pref_window_q + 1'b1;
+    wire [A_RAM_AW-1:0] write_a_window = A_RAM_AW'(act_addr >> 4);
+    wire [A_RAM_AW-1:0] read_a_window;
+    wire [A_BANK_W-1:0] read_a_bank;
+    wire [W_ADDR_W-1:0] weight_base;
+    if (HALF_BUFFERS) begin : g_half_address
+        // {ping/pong half, W base in rows, IA base in 16-row windows}
+        assign read_a_bank = read_cmd[22];
+        assign read_a_window = read_cmd[9:0] + next_window;
+        assign weight_base = bank_q[21:10];
+    end else begin : g_slot_address
+        assign read_a_bank = read_cmd[A_BANK_W-1:0];
+        assign read_a_window = next_window;
+        assign weight_base = '0;
+    end
 
     // The first set bit names the next compressed address. Selecting within
     // a group of four keeps the priority operation local.
@@ -108,7 +127,7 @@ module mm_tile_frontend #(
                 reg [3*P-1:0]  digit_q;
                 reg [P-1:0]    sign_q;
                 mm_tile_ram #(
-                    .WIDTH(8*P), .K_MAX(WINDOW_COUNT), .K_AW(WINDOW_AW), .BANK_BITS(A_BANK_W)
+                    .WIDTH(8*P), .K_MAX(A_DEPTH), .K_AW(A_RAM_AW), .BANK_BITS(A_BANK_W)
                 ) u_mm_tile_ram_act (
                     .clk(clk),
                     .wr_en(act_we && (4'(act_addr) == 4'(lane))),
@@ -146,13 +165,13 @@ module mm_tile_frontend #(
     endgenerate
 
     // The W RAM output and PE payload are registered on the same edge.
-    mm_tile_ram #(.WIDTH(4*C), .K_MAX(K_MAX), .K_AW(K_AW), .BANK_BITS(W_BANK_W))
+    mm_tile_ram #(.WIDTH(4*C), .K_MAX(W_DEPTH), .K_AW(W_ADDR_W), .BANK_BITS(W_BANK_W))
         u_mm_tile_ram_weight (
             .clk(clk),
             .wr_en(weight_we), .wr_bank(weight_bank),
             .wr_addr(weight_addr), .wr_data(weight_data),
             .rd_en(schedule), .rd_bank(bank_q[PAIR_W-1 -: W_BANK_W]),
-            .rd_addr(weight_read_addr), .rd_data(issue_weight)
+            .rd_addr(weight_base + W_ADDR_W'(weight_read_addr)), .rd_data(issue_weight)
         );
 
     // One cycle per retained K; a completely empty window advances in one

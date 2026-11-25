@@ -103,7 +103,11 @@ module v2_pe_cluster #(
                 reg signed [12:0] term_e5;
                 always @(posedge clk) begin
                     signed_e4 <= (signs_e3[NC+row] ^ signs_e3[col]) ? -magnitude : magnitude;
+`ifdef V2_SOFT16_PLANE
+                    term_e5 <= extended_e4; // radix weighting belongs to the consumer after drain
+`else
                     term_e5 <= extended_e4 <<< {weight_code_e4, 1'b0};
+`endif
                 end
                 v2_pe_acc u_acc (
                     .clk(clk),

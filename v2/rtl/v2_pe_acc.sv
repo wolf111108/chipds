@@ -17,7 +17,18 @@ module v2_pe_acc (
     input  wire [31:0]          from_above,
     output wire [31:0]          sum      // ACC32 holds between writes.
 );
-`ifdef BG_PE_BEHAVIORAL
+`ifdef V2_SOFT16_PLANE
+    (* use_dsp = "no", use_dsp48 = "no" *) reg signed [15:0] partial_q;
+    always @(posedge clk) begin
+        if (clear)
+            partial_q <= 0;
+        else if (row_shift)
+            partial_q <= from_above[15:0];
+        else if (enable)
+            partial_q <= partial_q + term;
+    end
+    assign sum = {{16{partial_q[15]}}, partial_q};
+`elsif BG_PE_BEHAVIORAL
     reg [31:0] acc_q;
     wire [31:0] extended = {{19{term[12]}}, term};
     always @(posedge clk) begin

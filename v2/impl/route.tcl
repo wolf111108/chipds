@@ -84,14 +84,18 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     if {![string is integer -strict $row_drain_lanes] || $row_drain_lanes < 0} {
         error "Expected a nonnegative ROW_DRAIN_LANES"
     }
-    if {$acc_placement ni {default columns}} {
+    if {$acc_placement ni {default columns soft16}} {
         error "Unknown ACC placement mode: $acc_placement"
     }
     if {$acc_placement eq "columns" && $row_drain_lanes != 32} {
         error "ACC column placement requires ROW_DRAIN_LANES=32"
     }
+    set soft16 [expr {$acc_placement eq "soft16"}]
+    if {$soft16 && ($p != 8 || $c != 256 || $k != 768 || $row_drain_lanes != 32 || $top ne "v2_resident_registered")} {
+        error "soft16 requires the registered P8/C256/K768/L32 profile"
+    }
     set impl_scripts [list [file join $v2 impl route.tcl] [file join $v2 impl setup_endpoints.tcl]]
-    if {$row_drain_lanes == 32} {
+    if {$row_drain_lanes == 32 && !$soft16} {
         set adjacency_script [file join $v2 impl acc_column_placement.tcl]
         lappend impl_scripts $adjacency_script
         source $adjacency_script
@@ -121,6 +125,7 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     if {$registered} {lappend files [file join $v2 impl ${top}.sv]}
     add_files -norecurse $files
     foreach f [get_files -quiet *.v] {set_property file_type SystemVerilog $f}
+    if {$soft16} {set_property verilog_define {V2_SOFT16_PLANE} [current_fileset]}
     set_property top $top [current_fileset]
     add_files -fileset constrs_1 -norecurse [file normalize $xdc_file]
     set generics [list P=$p C=$c K_MAX=$k ROW_DRAIN_LANES=$row_drain_lanes]
@@ -149,6 +154,16 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     # Two rows share one multiply DSP per complete three-column group or
     # two-column remainder. Each output has its own dedicated ACC DSP.
     set pe_dsps [expr {$p * $c + ($p / 2) * (($c + 1) / 3)}]
+    if {$soft16} {
+        set multiply_dsps [expr {($p / 2) * (($c + 1) / 3)}]
+        if {$dsp_count != $multiply_dsps} {error "Expected $multiply_dsps packed multiply DSPs only, found $dsp_count"}
+        set brams36 [llength [get_cells -quiet -hierarchical -filter {REF_NAME == RAMB36E1}]]
+        set brams18 [llength [get_cells -quiet -hierarchical -filter {REF_NAME == RAMB18E1}]]
+        if {36864*$brams36 + 18432*$brams18 < 8*(1048576+262144)} {
+            error "Insufficient inferred BRAM payload for soft16 ping/pong stores"
+        }
+        set pe_dsps $multiply_dsps
+    }
     if {$dsp_count < $pe_dsps} {
         error "Expected at least $pe_dsps PE DSP48E1, saw $dsp_count in synthesis"
     }
@@ -162,14 +177,14 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     write_text stage.txt place_design
     place_design
     stage_reports placed
-    if {$row_drain_lanes == 32} {
+    if {$row_drain_lanes == 32 && !$soft16} {
         report_acc_placement $p $c placed $acc_placement
     }
     report_design_analysis -congestion -file placed_congestion.rpt
     write_text stage.txt phys_opt_design
     phys_opt_design
     stage_reports physopt
-    if {$row_drain_lanes == 32} {
+    if {$row_drain_lanes == 32 && !$soft16} {
         report_acc_placement $p $c physopt $acc_placement
         if {[catch {acc_column_placement::report_shift_controls $p $c} message]} {
             puts "WARNING: Could not report post-physopt ACC shift sources: $message"
@@ -183,7 +198,7 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     set failed [catch {route_design} message]
     report_route_status -file route_status.rpt
     if {$failed} {
-        if {$row_drain_lanes == 32} {
+        if {$row_drain_lanes == 32 && !$soft16} {
             puts stderr "Check placed_congestion.rpt, physopt_timing.rpt and acc_adjacency_physopt_summary.csv."
         }
         error $message

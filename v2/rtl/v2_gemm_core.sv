@@ -18,9 +18,12 @@ module v2_gemm_core #(
     parameter integer K_MAX = 64,
     parameter integer ROW_DRAIN_LANES = 0, // 0/1: legacy scalar; >=2: channel-major.
     parameter integer RESIDENT_TILES = 0,
-    localparam integer A_BANK_W = RESIDENT_TILES ? 3 : 1,
-    localparam integer W_BANK_W = RESIDENT_TILES ? 5 : 1,
-    localparam integer PAIR_W = RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1,
+    localparam integer HALF_BUFFERS = RESIDENT_TILES == 2,
+    localparam integer A_ADDR_W = HALF_BUFFERS ? 14 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
+    localparam integer W_ADDR_W = HALF_BUFFERS ? 12 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
+    localparam integer A_BANK_W = RESIDENT_TILES == 1 ? 3 : 1,
+    localparam integer W_BANK_W = RESIDENT_TILES == 1 ? 5 : 1,
+    localparam integer PAIR_W = HALF_BUFFERS ? 23 : RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1,
     localparam integer OUT_LANES = (ROW_DRAIN_LANES > 1) ? ROW_DRAIN_LANES : 1,
     localparam integer GROUPS = (C + OUT_LANES - 1) / OUT_LANES,
     localparam integer GROUP_W = (GROUPS > 1) ? $clog2(GROUPS) : 1,
@@ -32,11 +35,11 @@ module v2_gemm_core #(
     input  wire                    rst,         // Synchronous active high.
     input  wire                    act_we,      // Write an entire P-byte column.
     input  wire [A_BANK_W-1:0] act_bank,    // Host-owned destination bank.
-    input  wire [K_AW-1:0]         act_addr,    // K coordinate within bank.
+    input  wire [A_ADDR_W-1:0]         act_addr,    // K coordinate within bank.
     input  wire [8*P-1:0]          act_data,    // Low byte is token 0.
     input  wire                    weight_we,   // Write C signed W4 nibbles.
     input  wire [W_BANK_W-1:0] weight_bank, // Independent host write bank.
-    input  wire [K_AW-1:0]         weight_addr, // K coordinate within bank.
+    input  wire [W_ADDR_W-1:0]         weight_addr, // K coordinate within bank.
     input  wire [4*C-1:0]          weight_data, // Low nibble is output column 0.
     input  wire                    cfg_we,      // Write exponent before drain.
     input  wire [COL_W-1:0]        cfg_col,     // Output column to configure.
@@ -79,7 +82,11 @@ module v2_gemm_core #(
     // The two clear stages complete before even the first legal product.
     reg clear_acc_q;
     always @(posedge clk)
+`ifdef V2_SOFT16_PLANE
+        clear_acc_q <= compute_start; // every command starts an independent plane
+`else
         clear_acc_q <= compute_start && first_tile;
+`endif
     reg [1:0] weight_code_q;
     always @(posedge clk) begin
         if (rst)
@@ -88,7 +95,20 @@ module v2_gemm_core #(
             weight_code_q <= weight_code;
     end
     wire last_transfer = out_valid && out_ready && out_last;
+`ifdef V2_SOFT16_PLANE
+    // One accepted compute owns the partials until its drain is accepted.
+    reg partial_pending;
+    always @(posedge clk) begin
+        if (rst || drain_start)
+            partial_pending <= 1'b0;
+        else if (compute_start)
+            partial_pending <= 1'b1;
+    end
+    assign cmd_ready = (core_cs == ST_IDLE) && !rst &&
+                       !(compute && partial_pending) && !(drain && !partial_pending);
+`else
     assign cmd_ready = (core_cs == ST_IDLE) && !rst;
+`endif
 
     // ISSUE covers A reads and group emission; TAIL waits for PE commits.
     // A zero tile also produces frontend_done even with zero PE issues.

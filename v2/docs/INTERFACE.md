@@ -111,3 +111,46 @@ To exercise the independent read selection:
 iverilog -g2012 -s tb_resident_slots -o /tmp/resident_slots.vvp v2/rtl/mm_tile_ram.sv v2/rtl/mm_tile_frontend.sv v2/sim/quick/tb_resident_slots.sv
 vvp /tmp/resident_slots.vvp
 ```
+
+### Plane-at-a-time soft ACC16 and ping/pong operand buffers
+
+Select the complete new profile with `bash v2/scripts/run_route.sh --soft16-plane`
+(VC709, 5 ns, P8/C256/K768/L32). The script sets V2_SOFT16_PLANE for synthesis,
+uses the registered direct-core fixture with RESIDENT_TILES=2, and skips the
+old ACC-DSP placement constraints. Check stage.txt, summary.csv, routed_util.rpt
+and routed_hierarchy.rpt for measured timing and resources. The expected 340
+DSP48E1s implement the packed multiplies.
+
+| Store | Total | Per half | Write address within half |
+|---|---:|---:|---|
+| IA | 256 KiB | 128 KiB | 14-bit row, 8 A8 per row |
+| W | 1 MiB | 512 KiB | 12-bit row, 256 W4 per row |
+
+act_bank and weight_bank select the write half independently. compute_bank
+is {half[0], W_base_row[11:0], IA_base_window[9:0]}. IA starts on a 16-row
+boundary. For K rows require 16*IA_base_window+K <= 16384 and W_base_row+K
+<= 4096. Limits apply per half. The driver owns allocation, swaps halves
+after use, and writes the inactive half while the other is computing.
+Both operands for a compute use the same half. A 720 KiB matrix spans batches.
+
+Issue one compute with digit_plane=g and 1 <= K=k_last+1 <= 768. Each compute
+clears the 16-bit signed fabric accumulator. The command interface requires a
+drain before the next compute. first_tile and weight_code have no arithmetic
+effect in this profile. The output is the unshifted signed plane sum,
+sign-extended to ACC32; FP32 is this partial times the programmed power-of-two
+scale. Reconstruct the integer dot product outside the core by summing
+partial[g] * 4^g over four planes and all K tiles before final dequantization.
+For K=768 the absolute unshifted bound is 24,576.
+
+Regression commands (NumPy required):
+
+```bash
+python3 v2/sim/soft16/run.py --sim vcs
+python3 v2/sim/soft16/run.py --sim vcs --replay build/bg50
+```
+
+The directed case fills and reuses alternating halves, checks dense/skip issue
+counts, compares every partial ACC and FP32 beat under output stalls, and
+checks weighted recombination against A8×W4. The optional replay takes verified
+Phase P operands. Four drains per tile change timing; previous single-drain
+benchmark results apply only to the previous core. Icarus is also supported.

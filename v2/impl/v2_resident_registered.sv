@@ -10,6 +10,13 @@ module v2_resident_registered #(
     parameter integer C = 256,
     parameter integer K_MAX = 768,
     parameter integer ROW_DRAIN_LANES = 0,
+`ifdef V2_SOFT16_PLANE
+    localparam integer BUFFER_MODE = 2, ABW = 1, WBW = 1, CMD_W = 23,
+    localparam integer ACT_AW = 14, WEIGHT_AW = 12,
+`else
+    localparam integer BUFFER_MODE = 1, ABW = 3, WBW = 5, CMD_W = 8,
+    localparam integer ACT_AW = $clog2(K_MAX), WEIGHT_AW = $clog2(K_MAX),
+`endif
     localparam integer LANES = ROW_DRAIN_LANES > 1 ? ROW_DRAIN_LANES : 1,
     localparam integer DIGIT_CMD_W = ROW_DRAIN_LANES > 1 ? 4 : 2,
     localparam integer FLAGS_W = ROW_DRAIN_LANES > 1 ? LANES+1 : 1,
@@ -27,16 +34,17 @@ module v2_resident_registered #(
 
     typedef struct packed {
         logic rst, act_we, weight_we;
-        logic [2:0] act_bank;
-        logic [4:0] weight_bank;
-        logic [K_AW-1:0] act_addr, weight_addr;
+        logic [ABW-1:0] act_bank;
+        logic [WBW-1:0] weight_bank;
+        logic [ACT_AW-1:0] act_addr;
+        logic [WEIGHT_AW-1:0] weight_addr;
         logic [8*P-1:0] act_data;
         logic [4*C-1:0] weight_data;
         logic cfg_we;
         logic [COL_W-1:0] cfg_col;
         logic signed [6:0] cfg_exp;
         logic compute, first_tile;
-        logic [7:0] compute_bank;
+        logic [CMD_W-1:0] compute_bank;
         logic [DIGIT_CMD_W-1:0] digit_cmd; // plane in [1:0], optional weight_code in [3:2].
         logic [K_AW-1:0] k_last;
         logic skip_enable, drain, out_ready;
@@ -87,7 +95,7 @@ module v2_resident_registered #(
 
     (* KEEP_HIERARCHY = "yes" *)
     v2_gemm_core #(
-        .P(P), .C(C), .K_MAX(K_MAX), .RESIDENT_TILES(1),
+        .P(P), .C(C), .K_MAX(K_MAX), .RESIDENT_TILES(BUFFER_MODE),
         .ROW_DRAIN_LANES(ROW_DRAIN_LANES)
     ) u_dut (
         .clk(clk), .rst(cmd.rst),
