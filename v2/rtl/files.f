@@ -11,4 +11,3 @@ v2/rtl/v2_row_drain.sv
 v2/rtl/v2_gemm_core.sv
 v2/rtl/v2_shared_stripe_ram.sv
 v2/rtl/v2_shared_tile_loader.sv
-v2/rtl/v2_buffered_gemm.sv

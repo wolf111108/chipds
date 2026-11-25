@@ -49,10 +49,10 @@ def matrix(f, k, width, bits):
     return (nibbles.astype(np.int32) ^ 8) - 8
 
 
-def make_reference(out, k, tiles):
+def make_reference(out, k, tiles, previous=None):
     skip_issues = 0
     with (out/'act.mem').open() as af, (out/'weight.mem').open() as wf, (out/'plane.mem').open('w') as gf:
-        for _ in range(tiles):
+        for tile in range(tiles):
             a = matrix(af, k, 8, 8)
             w = matrix(wf, k, 256, 4)
             magnitude = np.where(a < 0, ~a, a)
@@ -70,6 +70,18 @@ def make_reference(out, k, tiles):
                         v = partial[row, slot::8]
                         print(packed(v, 32), packed(v.astype(np.float32).view(np.uint32), 32), file=gf)
             np.testing.assert_array_equal(full, a.T @ w)
+            if previous is not None:
+                fp = full.astype(np.float32).view(np.uint32)
+                for slot in range(8):
+                    for row in reversed(range(8)):
+                        for col in range(slot, 256, 8):
+                            fields = previous.readline().split()
+                            if (len(fields) != 5 or list(map(int, fields[:3])) != [tile,row,col]
+                                    or int(fields[3],16) != int(full[row,col]) & 0xffffffff
+                                    or int(fields[4],16) != int(fp[row,col])):
+                                raise ValueError(f'Phase P reference mismatch at {tile}/{row}/{col}')
+        if previous is not None and previous.read().strip():
+            raise ValueError('surplus Phase P reference outputs')
         if af.read().strip() or wf.read().strip():
             raise ValueError('surplus operand rows')
     return skip_issues

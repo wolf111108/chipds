@@ -1,4 +1,6 @@
-# Direct GEMM core input bandwidth sweep
+# Legacy row32 direct GEMM core input bandwidth sweep
+
+For the soft16 plane-per-drain design use [the soft16 measurement suite](../soft16/README.md).
 
 Use the full streaming Phase P replay directory that produced the 1.8992× result. Keep its summary.json, sim/{act,weight}.mem and sim/{dense,skip}/rtl_outputs.mem. When regeneration is needed, use the original trace, steps, BG target and seed. For the default full BG50 seed-42 experiment:
 
@@ -13,7 +15,7 @@ bash v2/scripts/run_route.sh --row32 --acc-column-placement build/bw-core 8 256 
 python3 v2/sim/bandwidth/sweep.py build/bg50 build/bw-sweep --core-dcp build/bw-core/v2_gemm_core_routed.dcp
 ```
 
-Omit --core-dcp for the latency, PE utilization and throughput plots. Each point runs one continuous replay per mode, comparing all output beats and total issues to the original verified stream. The testbench streams act.mem and weight.mem directly to the two local memory write ports. It alternates ping-pong banks, releases a bank after its fourth compute completion, and holds output ready high. This supports the complete 560-tile workload without an external storage capacity requirement. The separate run_buffered.sh integration test exercises the shared BRAM and loader.
+Omit --core-dcp for the latency, PE utilization and throughput plots. Each point runs one continuous replay per mode, comparing all output beats and total issues to the original verified stream. The testbench streams act.mem and weight.mem directly to the two local memory write ports. It alternates ping-pong banks, releases a bank after its fourth compute completion, and holds output ready high. This supports the complete 560-tile workload without an external storage capacity requirement.
 
 The external input budget covers both operands together. For each K row the core accepts 8 bytes of A8 and 128 bytes of W4 on the same edge. At 200 MHz the testbench accrues 5 bytes/cycle per decimal GB/s while a bank is available, carries fractional service between consecutive rows, and issues at most one 136-byte row per cycle. Idle bank waits earn no credit. The physical input ceiling is 27.2 GB/s. The 32, 64 and 128 GB/s cases exercise unrestricted delivery and must match the original replay's elapsed cycles for each mode exactly. Golden results and issue counts are checked at every rate.
 

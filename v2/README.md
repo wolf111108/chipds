@@ -1,6 +1,6 @@
-# 3 MiB 片上缓冲与 digit 平面稀疏 GEMM
+# VC709 稀疏 GEMM core
 
-`v2_buffered_gemm` 是 VC709 的带缓冲顶层，默认 P=8、C=256、K_MAX=768。3 MiB 逻辑容量包括 2,868 KiB 共享 BRAM、12 KiB IA 双缓冲和 192 KiB W4 双缓冲。主机通过 128 位写口一次装入多个 tile，随后用独立的 IA、权重基址选择要计算的 tile。一次装载可只更新 IA，或只更新权重。共享缓冲的地址布局、bank 仲裁和 SmolVLA 调度示例见[接口说明](docs/INTERFACE.md#共享缓冲顶层)。
+当前 soft16 使用核内 1 MiB W 与 256 KiB IA，各分两个半区。每个 digit 平面单独 compute 和 drain。完整 Phase P、带宽扫描及功耗见 [soft16 实验说明](sim/soft16/README.md)。
 
 `v2_gemm_core` 每次 compute 计算一个二位 digit 平面的 P×C 部分和。外部按 K 写入完整 A8/W4 行，命令 `digit_plane[1:0]` 选择 0…3 中的一个平面。前端按每 16 个 K 建立共享有效掩码，依次选出有效 K，以其绝对地址读取权重 SRAM 并送入 PE。全零窗口在稀疏模式中产生零次权重读和零次 PE 发射；最后窗口屏蔽超过 k_last 的位置。
 
@@ -49,8 +49,6 @@ Phase P 回放默认采用 row32，对全部选定 tile 连续仿真，dense 和
 ```bash
 # 32 路整核快速检查：四个 compute、一次排出，覆盖反压及跨 K 块累加
 python3 v2/sim/quick/row_profile.py --p 8 --c 256 --lanes 32 --k 17 --tiles 2 --last-k 3
-# 带缓冲顶层：共享存储、tile 装载、PE 发射与结果回读
-bash v2/scripts/run_buffered.sh
 # 小阵列端到端；包含 PE 与反量化单元测试
 bash v2/scripts/run_quick.sh --p 2 --c 7 --k 17 --last-k 3 --check-all-planes --out build/v2-small
 # 目标阵列，两个 K 块，输出三种模式的周期、数据指纹与对照结果
@@ -68,14 +66,7 @@ bash v2/scripts/run_uvm.sh 101 202 303
 # VC709，Vivado 2018.3，先测小阵列，再测 P8/C256
 bash v2/scripts/run_route.sh build/v2-route-small 2 16 64 5.0
 bash v2/scripts/run_route.sh build/v2-route-full  8 256 768 5.0
-# 3 MiB 带缓冲顶层，包含共享 BRAM 利用率
-bash v2/scripts/run_route.sh --buffered build/v2-route-3mib
-# 同一缓冲核，VC709 差分时钟和片内收发寄存器边界
-bash v2/scripts/run_route.sh --buffered-registered build/v2-route-registered
-# 同一注册边界，核内位权累加与 32 路反量化
-bash v2/scripts/run_route.sh --buffered-registered --row32 build/v2-route-row32
-# 同一器件、时钟和 RTL，将每个输出列的 ACC 放到相邻 DSP 位置
-bash v2/scripts/run_route.sh --buffered-registered --row32 --acc-column-placement build/v2-route-row32-adjacent
+bash v2/scripts/run_route.sh --soft16-plane build/v2-soft16
 ```
 
 row32 的基线实现在 PE 阵列南北向出现 6 级拥塞。同列 ACC 相邻布局用于检验排出移位连线距离对布通率和时序的影响。两组实现的布局距离、拥塞与时序报告见[实现说明](impl/README.md)。

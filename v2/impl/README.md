@@ -1,5 +1,9 @@
 # VC709 核心布局布线
 
+新设计采用 `--soft16-plane` 验证片内寄存边界，采用 `--soft16-core` 生成独立 core 的功耗测量 checkpoint。两者都使用核内 W/IA 双缓冲。参见 [soft16 实验说明](../sim/soft16/README.md)。
+
+以下为历史布局实验记录。旧共享缓冲顶层的复现命令使用 [04e57f0](https://github.com/wolf111108/chipds/tree/04e57f0)。
+
 从仓库根目录运行。脚本调用环境中的 `vivado`，也可用 `VIVADO=/path/to/vivado` 指定程序。
 
 ```bash

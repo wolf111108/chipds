@@ -50,27 +50,6 @@ proc registered_path_reports {} {
     }
 }
 
-# Count primitive cells rather than inferring utilization from logical bytes.
-proc report_buffer_bram {stage shared_words} {
-    set csv "scope,ramb36e1,ramb18e1,bram36_equivalent"
-    foreach {scope subfilter} {top {} shared_loader { && NAME =~ "*u_shared_loader*"}} {
-        set n36 [llength [get_cells -quiet -hierarchical -filter "REF_NAME == RAMB36E1${subfilter}"]]
-        set n18 [llength [get_cells -quiet -hierarchical -filter "REF_NAME == RAMB18E1${subfilter}"]]
-        set bits($scope) [expr {$n36 * 36864 + $n18 * 18432}]
-        append csv "\n$scope,$n36,$n18,[expr {$n36 + $n18 / 2.0}]"
-    }
-    write_text ${stage}_bram.csv $csv
-    set payload_bits [expr {$shared_words * 128}]
-    if {$bits(top) < $payload_bits} {
-        error "BRAM primitives in the full design cannot hold the shared buffer ($payload_bits bits). See ${stage}_bram.csv."
-    }
-    if {$bits(shared_loader) < $payload_bits} {
-        # Rebuilt hierarchy can rename RAMs. The total is a necessary condition,
-        # but does not attribute enough physical BRAM to the shared store.
-        puts "WARNING: BRAM primitives named under u_shared_loader account for $bits(shared_loader) of $payload_bits required bits. Inspect hierarchical utilization for shared-memory inference."
-    }
-}
-
 proc report_acc_placement {p c stage placement} {
     if {[catch {acc_column_placement::report $p $c $stage} message]} {
         if {$placement eq "columns"} {error $message}
@@ -80,7 +59,7 @@ proc report_acc_placement {p c stage placement} {
 
 proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_placement default}} {
     set part xc7vx690tffg1761-2
-    if {$top ni {v2_gemm_core v2_buffered_gemm v2_buffered_registered v2_resident_registered}} {error "Unsupported top: $top"}
+    if {$top ni {v2_gemm_core v2_resident_registered}} {error "Unsupported top: $top"}
     if {![string is integer -strict $row_drain_lanes] || $row_drain_lanes < 0} {
         error "Expected a nonnegative ROW_DRAIN_LANES"
     }
@@ -91,8 +70,8 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
         error "ACC column placement requires ROW_DRAIN_LANES=32"
     }
     set soft16 [expr {$acc_placement eq "soft16"}]
-    if {$soft16 && ($p != 8 || $c != 256 || $k != 768 || $row_drain_lanes != 32 || $top ne "v2_resident_registered")} {
-        error "soft16 requires the registered P8/C256/K768/L32 profile"
+    if {$soft16 && ($p != 8 || $c != 256 || $k != 768 || $row_drain_lanes != 32)} {
+        error "soft16 requires the P8/C256/K768/L32 profile"
     }
     set impl_scripts [list [file join $v2 impl route.tcl] [file join $v2 impl setup_endpoints.tcl]]
     if {$row_drain_lanes == 32 && !$soft16} {
@@ -100,8 +79,7 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
         lappend impl_scripts $adjacency_script
         source $adjacency_script
     }
-    set registered [expr {$top in {v2_buffered_registered v2_resident_registered}}]
-    set buffered [expr {$top in {v2_buffered_gemm v2_buffered_registered}}]
+    set registered [expr {$top eq "v2_resident_registered"}]
     set period [format %.3f $period]
     # Constrain synthesis as well as implementation. Keep the resolved XDC
     # next to the reports so each measured clock / I/O budget is recoverable.
@@ -129,10 +107,7 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     set_property top $top [current_fileset]
     add_files -fileset constrs_1 -norecurse [file normalize $xdc_file]
     set generics [list P=$p C=$c K_MAX=$k ROW_DRAIN_LANES=$row_drain_lanes]
-    if {$buffered} {
-        set shared_words 183552
-        lappend generics SHARED_WORDS=$shared_words
-    }
+    if {$soft16 && !$registered} {lappend generics RESIDENT_TILES=2}
     set generic_args {}
     foreach generic $generics {lappend generic_args -generic $generic}
     set placement_info "acc_placement=$acc_placement"
@@ -145,7 +120,6 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
         synth_design -top $top -mode out_of_context {*}$generic_args
     }
     report_utilization -hierarchical -file synth_hierarchy.rpt
-    if {$buffered} {report_buffer_bram synth $shared_words}
     if {[llength [get_clocks -quiet core_clk]] != 1 ||
         abs([get_property PERIOD [get_clocks core_clk]] - $period) > 0.001} {
         error "Missing or mismatched core_clk constraint"
@@ -214,7 +188,6 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     write_text stage.txt routed_reports
     stage_reports routed
     report_utilization -hierarchical -file routed_hierarchy.rpt
-    if {$buffered} {report_buffer_bram routed $shared_words}
     report_drc -file routed_drc.rpt
     report_high_fanout_nets -max_nets 30 -file routed_fanout.rpt
     if {$registered} {
