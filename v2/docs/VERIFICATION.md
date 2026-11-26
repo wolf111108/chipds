@@ -518,6 +518,32 @@ setup 转负的根因正是这次修复本身：20 条最差 setup 违例**全�
 
 覆盖范围有限：本次只审计 4 组，裸核侧仅 `cfg_col` 有 `max` 数据，其余 `cfg_exp`（448）、`act_*`（1,728）、`weight_*`（2,264）、`rst`（750）等分组未审计，结论不可外推。[配对审计原始报告](evidence/soft16_cfg_timing_audit_37b37ed/README.md)
 
+### scale RAM 写地址缓冲的定向对照实验：目标支路清零，整体仍未闭合
+
+`v2/scripts/try_scale_write_hold.py` 先对 `cfg_col[0]`、`cfg_col[1]` 的全部 1,024 个 scale RAM 端点做全扇出审计，再用临时 RTL 副本在每 8 个 lane 的两个地址位上各插一个恒等 `LUT1`（`DONT_TOUCH`，共 16 个），按原 5 ns、输入 `-min 0 / -max 1 ns` 重新布局布线。仓库 RTL **未修改**。
+
+审计结果确认了筛选前提：两位各 1,024 个端点**全部** hold 失败，最差 hold −0.761 / −0.755，而全扇出最差 setup 就是 +3.730 / +3.732——与上一节 lane 0 单引脚的值完全一致，说明 lane 0 本来就是最差端点。
+
+| 项 | baseline（`aa195d0`） | 本次实验 | 判定 |
+| --- | ---: | ---: | --- |
+| 目标支路 hold 失败 | **2,048** | **0** | ✅ 清零 |
+| 目标支路最差 hold | −0.761 / −0.755 | **+0.065 / +0.108** | ✅ |
+| 目标支路最差 setup | +3.730 / +3.732 | +0.365 / +0.677 | ✅ 仍为正 |
+| 全局 hold 失败 | 7,719 | **5,622** | ✅ −2,097 |
+| 全局 WHS | −0.761 | **−0.544** | ✅ +0.217 |
+| 全局 WNS | +0.005 | **−0.017** | ❌ |
+| setup 失败端点 | 0 | **1** | ❌ |
+| 布线 / 脉宽 | 107,592 全通 / 0 | 107,705 全通 / 0 | ✅ |
+| Slice LUT / LUT1 | 58,667 / 275 | 58,753 / **292（+17）** | 16 个缓冲确实进了网表 |
+
+hold 收益约 0.83 ns、setup 代价约 3.1–3.4 ns（比约 1 : 4），但 setup 未见底——因为该支路原始裕量本是缺口的 4.9 倍。这与上一轮 `ExploreWithAggressiveHoldFix` 用**同一端点** setup 换 hold 的做法本质不同：这里是拿一条纯走线支路的富余 setup 去换 hold。
+
+**唯 1 的 setup 违例与本次改动无关**：`routed_setup_endpoints.tsv` 只有 `u_mm_tile_frontend/remaining_q_reg[7]/C` → `u_mm_tile_frontend/g_w_pipeline.g_weight_group[5].rd_row_q_reg[8]/D`，−0.017 ns，9 级逻辑、route 占 4.652 ns 中的 3.721（80 %）。它在权重读流水线，与 `g_row_drain` 无交集；baseline 的 WNS +0.005 也出自同一模块的另一条路径（`remaining_q_reg[4]` → IA BRAM `ENBWREN`），故属重新实现带来的布局噪声。
+
+按全量 5,622 条端点归类（`after_hold_endpoints.tsv`），**只有写地址一组被消除**，其余原位：weight 流水 2,264（最差 −0.489）、**IA BRAM 1,728（最差 −0.544，`act_data[0]` → `memory_reg_0/DIADI[0]`）**、`rst` 等控制 734、scales 数据 448、`exp_q` 448。因此全局 WHS 已从 `cfg_col` 转移到 **IA BRAM 写数据组**，其形状与本次修好的支路同构（0 逻辑级、纯走线 0.510 ns）。
+
+结论：该技巧**有效且可复用**，但只对 setup 富余的纯走线支路成立；`exp_q` 那组（hold −0.415 / setup 0.709）两侧见底，缓冲方案不适用。本实验的 RTL 改动未进入仓库，转正需补完整功能回归。[定向实验原始报告](evidence/soft16_scale_addr_hold_6ab991b/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205
