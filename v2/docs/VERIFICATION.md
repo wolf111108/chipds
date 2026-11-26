@@ -478,6 +478,25 @@ hold 的 WHS 在四个阶段**恒为 −0.761**，说明它与布局布线无关
 
 **该网表不能视为时序闭合**，只能作为功能活动 SAIF 来源；引用基于它的功耗数值时必须同时标注 setup +0.005 / hold −0.761。若要真正闭合，应在 `core_ooc.xdc` 中为输入端口加入正的 `set_input_delay -min`（模拟上游寄存器保持预算），无需改 RTL。[OOC 原始报告](evidence/soft16_l64_ooc_a4d9244/README.md)
 
+### 裸核 hold 修复尝试：WHS 不变，setup 转负
+
+`bash v2/scripts/route_standalone_core.sh` 复现了上面的基线（+0.005 / −0.761 / 7,719 / 107,592，与 `a4d9244` 逐位相同）。随后 `v2/impl/repair_core_hold.tcl` 打开该 routed DCP，在**未改动任何约束**的前提下跑 `phys_opt_design -directive ExploreWithAggressiveHoldFix`：
+
+| 阶段 | WNS | setup 失败 | WHS | hold 失败 | 布线 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `baseline` | +0.005 | 0 | **−0.761** | 7,719 | 107,592 / 107,592，0 错误 |
+| `postopt` | **−0.645** | **132** | **−0.761** | 7,334 | 108,374 / 108,374，0 错误 |
+
+优化器插入 391 个 LUT1（ZHOLD），自报 **`WHS Gain = 0.000 ns`**、`THS Gain 151.601`、耗时 27 分 45 秒；setup 由通过转负，脚本按设计拒绝写出新 DCP（exit 1）。
+
+**为什么 WHS 不动**：最差路径 `cfg_col[0]` → `scales_reg` 写地址的固定开销为 RAMD32 `WADR0` 保持时间 0.499 + 时钟不确定度 0.235 + DCD−SCD 0.537 = **1.271 ns**，而数据通路只有 0.510 ns 纯走线。即使把走线降为 0，slack 仍是 −1.271 ns。其中 DCD−SCD 是 OOC 建模产物——裸输入端口 `SCD = 0`，而目标 FF 的时钟网络有 0.537 ns 插入延迟；Vivado 同时报 `[Timing 38-242] HD.CLK_SRC of clock port "clk" is not set` 提示这一偏差。
+
+按终点归类（`baseline_hold.tsv` / `postopt_hold.tsv` 全量）：scales RAM 写地址 2,048 → 2,048、scales RAM 数据 448 → 448、IA BRAM 1,728 → 1,728、weight 写流水 2,264 → 2,264，**四大类 6,488 个（84 %）一个未动**；唯一改善是 `cfg_col[3]`/`cfg_col[4]` 驱动的 `exp_q` 寄存器 448 → 60（−388），并新增 5 个 PE 内部违例（−0.008 ~ −0.013）。
+
+setup 转负的根因正是这次修复本身：20 条最差 setup 违例**全部落在同一批 `g_lane[*].exp_q_reg[*]/D`**，最差 −0.645 ns 的路径末段是一个 LUT1 `_buf`（0.569 ns）——即插入的 ZHOLD 缓冲。等于是用同一端点的 setup 换 hold，交换比 0.650 ns setup : 388/7,719 hold。
+
+结论：**在 `set_input_delay -min 0.000` 下这条 hold 缺口不可修**，继续在核内插延迟无效。下一步应改接口预算（正的 `-min` 或虚拟时钟 + 带 latency 的上游时钟），或确认裸核 OOC 的该缺口是否只是 OOC 建模产物。资源代价：Slice LUT 58,667 → 59,048，BRAM / DSP / 寄存器不变。[hold 修复原始报告](evidence/soft16_core_holdfix_4cf082f/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205
