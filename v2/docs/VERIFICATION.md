@@ -525,8 +525,9 @@ File: v2/sim/soft16/tb_stream.sv Line 88
 网表顶层因此把核端口这 6 位标成未连接（`wire [21:16]NLW_u_dut_out_acc_vec_UNCONNECTED;`），
 直接读核端口会看到 `zzzzzz`；`fixture.py` 按 `.D` 采样，取到的是
 `result[out_acc][22..27]`，所以 TB 侧不回读到 `z`。该缺陷只污染 `[21:16]` 的观测：
-首拍期望 `0xFFFFFD8D` 的 `[23:16]` 是 `0xFD`，被镜像成 `0xFF` 后恰好仍与 golden 的
-符号位一致而“看对上”，但它**不能**解释低 16 位的 +205，两个缺陷相互独立。
+首拍期望 `0xFFFFFD8D` 的 `[23:16]` 本身即 `0xFF`（分段为 `[31:24]=FF`、`[23:16]=FF`、
+`[15:8]=FD`、`[7:0]=8D`），镜像后这 6 位取 bit 22..27，同为 `1`，因此仍显示 `0xFF`
+而“看对上”，但它**不能**解释低 16 位的 +205，两个缺陷相互独立。
 
 因此**功耗数值仍未取得**，`power.csv` 未生成。下一步应读 tile 0、plane 0 compute 完成后、
 channel 0 第一次 `row_shift` 生效之前的 `PE[row 7, channel 0]` 累加值：为 `0xFD8D`
