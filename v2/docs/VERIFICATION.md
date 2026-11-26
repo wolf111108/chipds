@@ -497,6 +497,27 @@ setup 转负的根因正是这次修复本身：20 条最差 setup 违例**全�
 
 结论：**在 `set_input_delay -min 0.000` 下这条 hold 缺口不可修**，继续在核内插延迟无效。下一步应改接口预算（正的 `-min` 或虚拟时钟 + 带 latency 的上游时钟），或确认裸核 OOC 的该缺口是否只是 OOC 建模产物。资源代价：Slice LUT 58,667 → 59,048，BRAM / DSP / 寄存器不变。[hold 修复原始报告](evidence/soft16_core_holdfix_4cf082f/README.md)
 
+### `cfg` 路径的 setup/hold 配对审计
+
+`v2/impl/audit_cfg_timing.tcl` 只读地配对裸核与寄存顶层中的同一配置接收端，回答「`cfg_col[0]` 这条短路径自身还有多少 setup 余量」：
+
+| 组 | 类型 | slack | 起点 → 终点 |
+| --- | --- | ---: | --- |
+| `bare_cfg_col` | hold | **−0.761** | `cfg_col[0]` → `g_lane[0].scales_reg_0_3_0_5/RAMA/WADR0` |
+| `bare_cfg_col` | setup | **+3.730** | 同上 |
+| `bare_exp_all` | hold | **−0.380** | `cfg_col[4]` → `g_lane[23].exp_q_reg[6]/D` |
+| `bare_exp_all` | setup | **+0.709** | `cfg_we` → 同上 |
+| `registered_equivalent_ram` | hold | **+0.186** | `launch_q_reg[cfg_col][0]/C` → `g_lane[24].scales_reg_0_3_6_6/RAMA/WADR0` |
+| `registered_equivalent_ram` | setup | **+3.008** | 同上 |
+
+**`cfg_col[0]` 自身的 setup 裕量为 +3.730 ns，是 0.761 ns 缺口的 4.9 倍**，且路径为纯走线、0 逻辑级、两端同属一根 1,024 扇出 net；该位在 `baseline_hold.tsv` 中恰有 1,024 条违例、终点全为 `scales_reg…WADR0/ADR0`，不进入 `exp_q` 组合锥。所以只给这两根地址线串延迟在算术上成立（0.761 后仍余 2.969）。
+
+反之，`g_lane[23].exp_q_reg[6]/D` 的**末级同一个 LUT6** 同时接收 `cfg_col[4]`（`.I4`）与 `cfg_we`（`.I1`），setup 只剩 0.709、hold 已 −0.380，两侧见底。这解释了上一节 `ExploreWithAggressiveHoldFix` 的失败：它插入的 LUT1 贡献 0.569 ns，已超出 0.709。
+
+寄存顶层同一等效端点 hold **+0.186**、setup **+3.008**（整体 WNS +0.146 / 0 失败）。相对裸核恢复 **+0.947 ns**，分解为时钟偏斜 −0.340、不确定度 −0.035、RAMD32 保持时间 −0.238（required 共 −0.613）加数据通路 +0.334；主因是时钟通路对齐，而非布线改善。引用时须同时注意两点：裸核 hold 按 **Slow** corner、寄存按 **Fast** corner 分析；且寄存侧端点是 `g_lane[24]` 的等价 RAM，不是 lane 0 原引脚。寄存整体 WNS 由 `launch_q_reg[rst]/C` → `u_PE…/valid_e5_reg/R` 决定，`cfg_col` 在真实集成中不是关键路径。
+
+覆盖范围有限：本次只审计 4 组，裸核侧仅 `cfg_col` 有 `max` 数据，其余 `cfg_exp`（448）、`act_*`（1,728）、`weight_*`（2,264）、`rst`（750）等分组未审计，结论不可外推。[配对审计原始报告](evidence/soft16_cfg_timing_audit_37b37ed/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205
