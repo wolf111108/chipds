@@ -6,14 +6,19 @@ if {[get_property TOP [current_design]] ne "v2_gemm_core"} {error "Expected bare
 file mkdir $out
 set f [open [file join $out input_fanout.tsv] w]
 puts $f "port\tendpoint\thold_ns\tsetup_ns"
-foreach pattern {cfg_exp* weight_we weight_addr* weight_bank* weight_data*} {
+foreach pattern {rst cfg_col* cfg_exp* weight_we weight_addr* weight_bank* weight_data*} {
     set ports [get_ports $pattern]
     if {![llength $ports]} {error "Missing $pattern"}
     foreach port $ports {
         set endpoints [dict create]
+        set limit 16384
         foreach type {min max} {
-            set paths [get_timing_paths -quiet -from $port -delay_type $type -max_paths 16384 -nworst 1]
-            if {![llength $paths] || [llength $paths] >= 16384} {error "Empty or truncated $port $type"}
+            while {1} {
+                set paths [get_timing_paths -quiet -from $port -delay_type $type -max_paths $limit -nworst 1]
+                if {![llength $paths]} {error "Empty $port $type"}
+                if {[llength $paths] < $limit} {break}
+                set limit [expr {2*$limit}]
+            }
             foreach path $paths {
                 dict set endpoints [get_property ENDPOINT_PIN $path] $type [get_property SLACK $path]
             }

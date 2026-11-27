@@ -128,11 +128,23 @@ module v2_row_drain #(
     wire push = converted_valid[0]; // Every lane shares read_valid_q and rst.
 
     // Separate local copies isolate RAM write data from same-cycle forwarding.
+    wire [LANE_W-1:0] forward_lane [0:(LANES+7)/8-1];
     wire [6:0] forward_exp [0:(LANES+7)/8-1];
     wire [6:0] scale_write_exp [0:(LANES+7)/8-1];
     wire [GROUP_W-1:0] scale_write_address [0:(LANES+7)/8-1];
     for (genvar block_idx=0; block_idx<(LANES+7)/8; block_idx=block_idx+1) begin : g_write_addr_block
 `ifdef V2_BARE_L64_WRITE_BUFFERS
+        // In L64 each lane owns four channels, so lane bits 1 and 2
+        // correspond to cfg_col[3:4] in the forwarding select.
+        for (genvar bit_idx=0; bit_idx<LANE_W; bit_idx=bit_idx+1) begin : g_forward_lane_bit
+            if (bit_idx == 1 || bit_idx == 2) begin : g_buffer
+                (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_lane_buffer (
+                    .I0(cfg_lane[bit_idx]), .O(forward_lane[block_idx][bit_idx])
+                );
+            end else begin : g_direct
+                assign forward_lane[block_idx][bit_idx] = cfg_lane[bit_idx];
+            end
+        end
         for (genvar b=0; b<7; b=b+1) begin : g_exp_bit
             (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_forward_buffer (
                 .I0(cfg_exp[b]), .O(forward_exp[block_idx][b])
@@ -147,6 +159,7 @@ module v2_row_drain #(
             );
         end
 `else
+        assign forward_lane[block_idx] = cfg_lane;
         assign forward_exp[block_idx] = cfg_exp;
         assign scale_write_exp[block_idx] = cfg_exp;
         assign scale_write_address[block_idx] = cfg_group;
@@ -166,6 +179,8 @@ module v2_row_drain #(
 
         reg signed [6:0] scales [0:GROUPS-1];
         wire write_lane = !rst && cfg_we && (cfg_col < C) && (cfg_lane == LANE_W'(lane));
+        wire forward_hit = !rst && cfg_we && (cfg_col < C) &&
+                           (forward_lane[lane/8] == LANE_W'(lane)) && (cfg_group == read_group);
         reg signed [6:0] exp_q;
         reg signed [31:0] sum_q;
         // One local enable per 32-bit lane keeps the credit check off the
@@ -181,7 +196,7 @@ module v2_row_drain #(
             // A colliding config write takes effect immediately. The exponent
             // stays in exp_q until the first accepted row of the next group.
             if (load_scale)
-                exp_q <= (write_lane && cfg_group == read_group) ? forward_exp[lane/8] : scales[read_group];
+                exp_q <= forward_hit ? forward_exp[lane/8] : scales[read_group];
             if (sample_q)
                 sum_q <= read_sums[lane*32 +: 32];
         end
