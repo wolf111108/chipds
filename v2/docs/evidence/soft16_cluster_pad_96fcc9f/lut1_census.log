@@ -1,0 +1,73 @@
+
+****** Vivado v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source /tmp/cen6.tcl
+# open_checkpoint build/soft16-core-96fcc9f/v2_gemm_core_routed.dcp
+Command: open_checkpoint build/soft16-core-96fcc9f/v2_gemm_core_routed.dcp
+
+Starting open_checkpoint Task
+
+Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.07 . Memory (MB): peak = 1549.082 ; gain = 0.000 ; free physical = 76768 ; free virtual = 740594
+INFO: [Netlist 29-17] Analyzing 10558 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-479] Netlist was created with Vivado 2018.3
+INFO: [Device 21-403] Loading part xc7vx690tffg1761-2
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Timing 38-478] Restoring timing data from binary archive.
+INFO: [Timing 38-479] Binary timing data restore complete.
+INFO: [Project 1-856] Restoring constraints from binary archive.
+INFO: [Constraints 18-5170] The checkpoint was created with non-default parameter values which do not match the current Vivado settings.  Mismatching parameters are:
+  general.maxThreads
+INFO: [Project 1-853] Binary constraint restore complete.
+Reading XDEF placement.
+Reading placer database...
+Reading XDEF routing.
+Read XDEF File: Time (s): cpu = 00:00:04 ; elapsed = 00:00:05 . Memory (MB): peak = 3406.449 ; gain = 156.617 ; free physical = 74878 ; free virtual = 738719
+Restored from archive | CPU: 4.700000 secs | Memory: 159.540550 MB |
+Finished XDEF File Restore: Time (s): cpu = 00:00:04 ; elapsed = 00:00:05 . Memory (MB): peak = 3406.449 ; gain = 156.617 ; free physical = 74878 ; free virtual = 738719
+Netlist sorting complete. Time (s): cpu = 00:00:00.03 ; elapsed = 00:00:00.02 . Memory (MB): peak = 3406.449 ; gain = 0.000 ; free physical = 74903 ; free virtual = 738745
+INFO: [Project 1-111] Unisim Transformation Summary:
+  A total of 768 instances were transformed.
+  RAM32M => RAM32M (RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMS32, RAMS32): 768 instances
+
+INFO: [Project 1-604] Checkpoint was created with Vivado v2018.3 (64-bit) build 2405991
+open_checkpoint: Time (s): cpu = 00:00:30 ; elapsed = 00:00:44 . Memory (MB): peak = 3406.449 ; gain = 1857.367 ; free physical = 74904 ; free virtual = 738746
+# set f [open build/soft16-core-96fcc9f/audit/lut1_names.tsv w]
+# puts $f "name"
+# foreach c [get_cells -quiet -hier -filter {REF_NAME == LUT1}] { puts $f [get_property NAME $c] }
+# close $f
+# puts "TOTAL=[llength [get_cells -quiet -hier -filter {REF_NAME == LUT1}]]"
+TOTAL=7886
+# foreach pat {*g_pad_clear* *g_direct_clear* *u_pending_drain* *u_pending_compute* *g_bank_capture* *u_reset_buffer*} {
+#   puts "PAT $pat = [llength [get_cells -quiet -hier -filter "REF_NAME == LUT1 && NAME =~ $pat"]]"
+# }
+PAT *g_pad_clear* = 35
+PAT *g_direct_clear* = 0
+PAT *u_pending_drain* = 6
+PAT *u_pending_compute* = 6
+PAT *g_bank_capture* = 138
+PAT *u_reset_buffer* = 44
+# set g [open build/soft16-core-96fcc9f/audit/hold_endpoints.tsv w]
+# puts $g "slack\tstartpoint\tendpoint"
+# set paths [get_timing_paths -quiet -slack_lesser_than 0 -delay_type min -max_paths 1000 -nworst 1]
+# foreach p $paths {
+#     puts $g "[format %.3f [get_property SLACK $p]]\t[get_property STARTPOINT_PIN $p]\t[get_property ENDPOINT_PIN $p]"
+# }
+# close $g
+# puts "ENDPOINTS=[llength $paths]"
+ENDPOINTS=7
+# set h [open build/soft16-core-96fcc9f/audit/clear_e5_hold.tsv w]
+# puts $h "slack\tinstance\tpad"
+# foreach c [get_cells -quiet -hier -filter {NAME =~ *u_cluster/clear_e5_reg && IS_SEQUENTIAL}] {
+#     set nm [get_property NAME $c]
+#     set pad "direct"
+#     set blk [get_cells -quiet -hier -filter "NAME =~ *g_pad_clear*"]
+#     puts $h "-\t$nm\t$pad"
+# }
+# close $h
+# puts DONE13
+DONE13
+INFO: [Common 17-206] Exiting Vivado at Sat Nov 28 01:34:58 2026...
