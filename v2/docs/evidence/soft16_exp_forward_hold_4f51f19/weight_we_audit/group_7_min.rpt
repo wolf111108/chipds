@@ -1,0 +1,65 @@
+Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2018.3 (lin64) Build 2405991 Thu Dec  6 23:36:41 MST 2018
+| Date         : Fri Nov 27 13:43:43 2026
+| Host         : gpupro6000c running 64-bit Red Hat Enterprise Linux release 8.10 (Ootpa)
+| Command      : report_timing -from [get_ports weight_we] -to {u_mm_tile_frontend/g_w_pipeline.g_weight_group[7].wr_en_q_reg/D} -delay_type min -max_paths 1 -path_type full_clock_expanded -input_pins -file build/soft16-core-504ddc7/weight_we_audit/group_7_min.rpt
+| Design       : v2_gemm_core
+| Device       : 7vx690t-ffg1761
+| Speed File   : -2  PRODUCTION 1.11 2014-09-11
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (MET) :             0.344ns  (arrival time - required time)
+  Source:                 weight_we
+                            (input port clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            u_mm_tile_frontend/g_w_pipeline.g_weight_group[7].wr_en_q_reg/D
+                            (rising edge-triggered cell FDRE clocked by core_clk  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             core_clk
+  Path Type:              Hold (Min at Fast Process Corner)
+  Requirement:            0.000ns  (core_clk rise@0.000ns - core_clk rise@0.000ns)
+  Data Path Delay:        0.900ns  (logic 0.028ns (3.111%)  route 0.872ns (96.889%))
+  Logic Levels:           1  (LUT1=1)
+  Input Delay:            0.000ns
+  Clock Path Skew:        0.280ns (DCD - SCD - CPR)
+    Destination Clock Delay (DCD):    0.280ns
+    Source Clock Delay      (SCD):    0.000ns
+    Clock Pessimism Removal (CPR):    -0.000ns
+  Clock Uncertainty:      0.235ns  ((TSJ^2 + TIJ^2)^1/2 + DJ) / 2 + PE + UU
+    Total System Jitter     (TSJ):    0.071ns
+    Total Input Jitter      (TIJ):    0.000ns
+    Discrete Jitter          (DJ):    0.000ns
+    Phase Error              (PE):    0.000ns
+    User Uncertainty         (UU):    0.200ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                         input delay                  0.000     0.000    
+                                                      0.000     0.000 r  weight_we (IN)
+                         net (fo=7, unset)            0.266     0.266    u_mm_tile_frontend/weight_we
+    SLICE_X40Y137                                                     r  u_mm_tile_frontend/g_w_pipeline.g_weight_group[7].g_write_bit[141].u_write_buffer/I0
+    SLICE_X40Y137        LUT1 (Prop_lut1_I0_O)        0.028     0.294 r  u_mm_tile_frontend/g_w_pipeline.g_weight_group[7].g_write_bit[141].u_write_buffer/O
+                         net (fo=142, routed)         0.606     0.900    u_mm_tile_frontend/g_w_pipeline.g_weight_group[7].write_local_141
+    SLICE_X31Y135        FDRE                                         r  u_mm_tile_frontend/g_w_pipeline.g_weight_group[7].wr_en_q_reg/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock core_clk rise edge)
+                                                      0.000     0.000 r  
+                                                      0.000     0.000 r  clk (IN)
+                         net (fo=85961, unset)        0.280     0.280    u_mm_tile_frontend/clk
+    SLICE_X31Y135        FDRE                                         r  u_mm_tile_frontend/g_w_pipeline.g_weight_group[7].wr_en_q_reg/C
+                         clock pessimism              0.000     0.280    
+                         clock uncertainty            0.235     0.516    
+    SLICE_X31Y135        FDRE (Hold_fdre_C_D)         0.040     0.556    u_mm_tile_frontend/g_w_pipeline.g_weight_group[7].wr_en_q_reg
+  -------------------------------------------------------------------
+                         required time                         -0.556    
+                         arrival time                           0.900    
+  -------------------------------------------------------------------
+                         slack                                  0.344    
+
+
+
+

@@ -653,6 +653,35 @@ setup 的改善是**结构性的而非布局侥幸**：`Logic Levels` 中 CARRY4
 
 结论：**全核仍未在 200 MHz 收敛**（hold 2,281）。建议顺序：`k_last`（10 个、结构最简）→ `rst`（667 个）→ `exp_q` 转发（448 个，setup +1.122 余量充足）；`weight_data`/`addr`/`bank` 的 1,128 个建议先做 D 端/CE 端结构探针再决定。[权重组缓冲原始报告](evidence/soft16_weight_bus_hold_504ddc7/README.md)
 
+### `cfg_exp` 转发缓冲：目标清零，MUX 另一条腿接管
+
+`4f51f19` 在 `v2_row_drain.sv` 中为 8 个反量化 lane 块各加 7 个恒等 `LUT1`（`forward_exp`，共 **56 个**），只接到 `exp_q` 的同拍转发分支，`scales[read_group]` 与上一轮的 `scale_write_exp` 均未改动。
+
+| 项 | `504ddc7` | **`4f51f19`** | 判定 |
+| --- | ---: | ---: | --- |
+| **`cfg_exp` hold 失败** | **448** | **0** | ✅ 验收目标达成 |
+| `cfg_exp` 最差 hold / setup | −0.415 / +1.122 | **+0.056 / +1.305** | ✅ 两侧都改善 |
+| scale 写地址 / 写数据 / IA 三组 | 0 / 0 / 0 | **0 / 0 / 0** | ✅ 全量端点计数为 0 |
+| **WNS / TNS / setup 失败** | +0.064 / 0.000 / 0 | **+0.012 / 0.000 / 0** | ⚠️ 非负但退步 |
+| **hold 失败** | 2,281 | **2,317** | ❌ +36 |
+| **WHS** | −0.489 | **−0.415** | ✅ +0.074 |
+| LUT1 / Slice LUT | 1,782 / 59,959 | **1,840 / 60,127（13.88 %）** | +58 |
+
+三项验收全部满足（896 个 `cfg_exp` 端点归零、scale 写支路与 IA 三组保持 0、WNS 非负）。但**全局 hold 反而 +36**，原因是同一个 `exp_q` 三路选择的**控制腿**接管了违例：
+
+```systemverilog
+if (load_scale)
+    exp_q <= (write_lane && cfg_group == read_group) ? forward_exp[lane/8] : scales[read_group];
+```
+
+`load_scale` / `write_lane` / `cfg_group` 全部由 `cfg_col` 派生，缓冲数据腿后 `cfg_col[3]` 立即成为新最差起点。**`exp_q` 组数量仍是 448**（同一批 `exp_q_reg[*]/D`），但源端口从 `cfg_exp[5]` 变成 `cfg_col[3]`；全量端点中 `cfg_exp` 计数已为 0。
+
+全量 2,317 条归类（求和 1,129 + 704 + 448 + 36 = 2,317）：weight 写流水 1,129（−0.415）、`rst` 等控制 **704**（−0.414，落点变为 `u_pe_array/valid_q_reg[*]/R`）、`exp_q` 448（改由 `cfg_col[3]` 驱动）、`bank_q`/`k_last`/`plane_q` 36。上一轮的 `k_last[3]` −0.489 已消失，**WHS 改善到 −0.415，是历史最好**。`ia_read_setup.rpt` 也从 +0.263 继续改善到 **+0.531**。
+
+**新增 `audit_weight_we.tcl` 的八组对照回答了上一轮遗留问题**：hold 与最短数据路径严格负相关。8 组按 `min data delay` 排（2.013 → 0.546 ns）与按 hold 排（+1.456 → −0.414 ns）几乎一致；唯一失败的 group 2 走线仅 0.546 ns（低于固定开销 0.961），最好的 group 1 走线 2.013 ns。即违例**纯属物理距离**，与 `bel` 类型无关；要修 group 2 需补约 0.415 ns，按单级 LUT1 贡献 0.074 ns 需 **5–6 级**，与上轮估算一致，且 group 1 的 setup 已降到 +0.837，加延迟须同步盯 setup。
+
+结论：**全核仍未在 200 MHz 收敛**（hold 2,317）。建议顺序：`rst`（704 个，需先做配对审计）→ `cfg_col` 控制腿（448 个，setup 余量仅 +0.709 需重测）→ `weight_we` group 2（5–6 级）。`weight_data`/`addr`/`bank` 的 1,128 个暂缓。[转发缓冲原始报告](evidence/soft16_exp_forward_hold_4f51f19/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205
