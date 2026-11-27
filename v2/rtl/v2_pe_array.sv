@@ -74,14 +74,21 @@ module v2_pe_array #(
             // Local synchronous reset for the cluster E5 valid/clear registers.
             // Eight adjacent three-column packs share one reset branch.
             localparam integer RESET_BLOCKS = (C+23)/24;
-            wire [RESET_BLOCKS-1:0] cluster_reset;
+            wire [RESET_BLOCKS-1:0] cluster_reset, cluster_clear;
             for (genvar rb=0; rb<RESET_BLOCKS; rb=rb+1) begin : g_reset_block
 `ifdef V2_BARE_L64_WRITE_BUFFERS
                 (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_reset_buffer (
                     .I0(rst), .O(cluster_reset[rb])
                 );
+                // The E5 clear sinks can land next to their reset driver.
+                // Give each group a minimum-depth clear path; valid_e5 keeps
+                // the original single-stage reset and its setup margin.
+                wire clear_rst;
+                mm_tile_input_delay #(.STAGES(4)) u_clear_reset (.din(rst), .dout(clear_rst));
+                assign cluster_clear[rb] = clear_rst || acc_clear;
 `else
                 assign cluster_reset[rb] = rst;
+                assign cluster_clear[rb] = rst || acc_clear;
 `endif
             end
             for (col_base = 0; col_base < C; col_base = col_base + 3) begin : g_pack
@@ -91,17 +98,10 @@ module v2_pe_array #(
                 for (offset = 0; offset < NC; offset = offset + 1) begin : g_col_enable
                     assign shift_col[offset] = column_shift[col_base + offset];
                 end
-                // Bare L64 route 0b9addb: only these clear_e5 sinks had
-                // negative hold. Other sinks on the same reset taps pass.
-                localparam bit PAD_CLEAR = P == 8 && C == 256 && DRAIN_LANES == 64 &&
-                    ((pair_index == 0 && (col_base == 177 || col_base == 246)) ||
-                     (pair_index == 1 && (col_base == 87  || col_base == 246)) ||
-                     (pair_index == 2 && (col_base == 66  || col_base == 87))  ||
-                     (pair_index == 3 && col_base == 87));
-                v2_pe_cluster #(.NC(NC), .PAD_CLEAR(PAD_CLEAR)) u_cluster (
+                v2_pe_cluster #(.NC(NC), .ACC_CLEAR_INCLUDES_RST(1'b1)) u_cluster (
                     .clk(clk),
                     .rst(cluster_reset[col_base/24]),
-                    .acc_clear(acc_clear),
+                    .acc_clear(cluster_clear[col_base/24]),
                     .valid_e4(valid_q[3]),
                     .weight_code((DRAIN_LANES > 1) ? issue_weight_code : 2'b0),
                     .shift_col(shift_col),
