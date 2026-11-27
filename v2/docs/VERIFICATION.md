@@ -716,6 +716,52 @@ setup 限值，余量很薄，后续若给它加缓冲必须先做配对审计�
 最划算）；`rst`（4,100 端点）数量最大但 setup 只剩 +0.120，需先审计。本轮同时改善
 hold 与 setup，是罕见的双赢。[转发选择位缓冲原始报告](evidence/soft16_lane_select_hold_ee61630/README.md)
 
+### PE cluster 复位局部化：`rst` 减 614，`k_last` 只买到一级
+
+`29c6b2a` 新增 54 个恒等 LUT1：`v2_pe_array.sv` 中每个行对（`P/2 = 4` 组）为
+`RESET_BLOCKS = (C+23)/24 = 11` 个列块各加 1 个，共 **44 个**，让 8 个相邻三列 pack 共享
+一条局部复位支路（`cluster_reset[col_base/24]`）；`mm_tile_frontend.sv` 中为
+`K_AW = clog2(768) = 10` 位 `k_last` 各加 1 个（`capture_k_last`），共 **10 个**。
+IA BRAM 复位保持原支路。同时 `audit_bare_inputs.tcl` 把 `k_last` 纳入逐端点审计。
+
+| 项 | `ee61630` | **`29c6b2a`** | 判定 |
+| --- | ---: | ---: | --- |
+| **`rst → PE cluster` hold 失败** | 731（`rst` 合计） | **117**（cluster 剩 5） | ✅ **−614** |
+| **`clear_e5`/`valid_e5` 端点清零** | — | **683 / 688（99.3 %）** | ✅ |
+| **`k_last` 的 10 个端点** | 10 失败，最差 −0.489 | **10 失败，最差 −0.415** | ❌ 未清零 |
+| **WNS** | +0.120 | **+0.185** | ✅ +0.065 |
+| setup_internal / input / output | +0.131 / +0.120 / +0.351 | **+0.185 / +0.403 / +0.311** | ✅ 全 MET |
+| **hold 失败** | 1,899 | **1,284** | ✅ −615 |
+| WHS / THS | −0.489 / −687.589 | **−0.415 / −500.415** | ✅ |
+| **`rst` 最差 setup** | **+0.120**（= 全核 WNS） | **+0.403** | ✅ 上轮担忧解除 |
+| LUT1 / Slice LUT | 1,855 / 60,091 | **1,956 / 60,374（13.94 %）** | +101 / +283 |
+| 布线 | 108,230 全通 / 0 | **108,402 全通 / 0** | ✅ |
+
+**`rst` 是明确成功**：688 个 `clear_e5`/`valid_e5` 端点中 683 个清零。残留 5 个
+（`clear_e5_reg/D`，最差 −0.414）是单个 LUT1 驱动 16 个负载被摆远造成的扇出问题，非深度不足。
+剩余 112 个 `rst` 失败**全部落在未缓冲分支**（102 个 `R` 引脚如 `compute_done_reg/R`、
+`FSM_sequential_core_cs_reg/R`、`rd_ptr_q_reg[*]_rep_replica_*/R`，最差 −0.321），本轮未覆盖。
+
+**`k_last` 是明确不够**：最差从 −0.489 变 −0.415，差值 **0.074 ns 恰好等于一级 LUT1 的
+hold 贡献**，即 10 个缓冲确实生效但只买到一级。清零需 $\lceil 0.415/0.074 \rceil = 6$ 级级联、
+约 60 个 LUT1；其 setup 余量 +3.728，加级数无风险。
+
+**LUT1 普查解释了 +101 而非 +54**：逐实例导出 1,956 条并与上轮 DCP 同口径对比，得
+`u_reset_buffer` 44、`u_last_buffer` 10（与推导逐字吻合），另有 **`valid_e5_i_1*` 44 个**
+是综合器为反相支路补的 LUT1 —— 因 `valid_e5 <= !rst && valid_e4` 需要反相，而中间插入
+`cluster_reset` 后该网不能再被反相复用。若要压缩，可让 `u_reset_buffer` 正反双相输出。
+
+**功能回归（拖欠九轮）已补齐**：VCS 8 个用例全 PASS —— `bg50-smoke` 与
+`phasep-smoke-jds1x1pf` 回放（L64，dense+skip）、directed（L64 与 L32，K=768，5 tile，
+dense+skip）。同时验证了此前累积未回归的 `multiple_set4` 窗口判据重写、`forward_hit`、
+`forward_exp`、`forward_lane`、`scale_write_exp/address`、`ia_write_data/row` 与
+1,136 个 weight-bus LUT1。
+
+结论：**全核仍未在 200 MHz 收敛**（hold 1,284，WHS −0.415）。setup 三类全为正，可继续加级数。
+下一轮对 `k_last` 应一次加 **6 级级联**（约 60 个 LUT1），不要再来一轮 1 级；
+`rst` 顶层缓冲（112 个）现在有 +0.403 的 setup 余量可吃；`weight_data/addr/bank` 的 1,128 个
+仍不经济。[复位与 K 上限缓冲原始报告](evidence/soft16_klimit_reset_hold_29c6b2a/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205
