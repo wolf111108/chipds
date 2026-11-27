@@ -1053,6 +1053,77 @@ setup 从 +3.728 降到 **+0.708**；`compute`、`skip_enable`、`out_ready` 均
 要同步关注 internal 路径。
 [逐实例 pad 原始报告](evidence/soft16_cluster_pad_96fcc9f/README.md)
 
+### 分组清零支路：`clear_e5` 344/344 清零，`valid_e5` 接手
+
+`3e4609e` 移除硬编码的 7 个 `(pair_index, col_base)` 白名单，改为**每组独立 4 级清零支路**：
+`v2_pe_array.sv` 在每个 `g_reset_block`（共 44 个，覆盖 344 个 cluster）内新增
+`mm_tile_input_delay #(.STAGES(4)) u_clear_reset`，输出 `cluster_clear[rb] = clear_rst || acc_clear`
+接到 cluster 的 `acc_clear` 端口；`v2_pe_cluster.sv` 用新参数
+`ACC_CLEAR_INCLUDES_RST(1'b1)` 把 `clear_e5` 改为 `<= acc_clear`（直连），
+`valid_e5` 保持 `<= !rst && valid_e4` 接原始 1 级 `cluster_reset`。
+
+| 项 | `96fcc9f` | **`3e4609e`** | 判定 |
+| --- | ---: | ---: | --- |
+| **`clear_e5` hold 失败** | **7** | **0 / 344** | ✅ 全组清零 |
+| `clear_e5` 最小值 / 均值 | −0.415 / — | **+0.118 / +0.727** | ✅ |
+| **`valid_e5` hold 失败** | **0** | **3 / 344** | ⚠️ 两腿打地鼠 |
+| **全核 hold 失败** | 7 | **3** | ✅ −4 |
+| **THS** | −2.833 | **−1.174** | ✅ −1.66（降 59 %） |
+| WHS | −0.415 | **−0.414** | 持平 |
+| **WNS** | +0.053 | **+0.049** | ⚠️ 非负但更薄 |
+| setup_internal / input / output | +0.053 / +0.191 / +0.092 | **+0.049 / +0.356 / +0.100** | input 大幅改善 |
+| **LUT1** | 7,886 | **7,986** | +100 |
+| Slice LUT | 65,656（15.16 %） | **65,734（15.17 %）** | +78 |
+| 布线 / 路由错误 | 114,278 全通 | **114,382 全通 / 0** | ✅ |
+| DRC | 1,022 | **1,022（完全相同）** | ✅ 无新增 |
+
+**`clear_e5` 目标完全达成**：新增的 `e5_hold.tsv` 探针逐实例查了全部 688 个 E5 寄存器，
+**344 个 `clear_e5` 全通过**（最差 +0.118、均值 +0.727），上一轮是 7 个失败、最差 −0.415。
+这彻底验证了「问题在共享分支深度而非个别实例」的判断，且**不再需要任何坐标白名单**。
+
+**剩余 3 条已全部从 `clear_e5` 转移到 `valid_e5`** —— 这是继 `exp_q`（`ee61630`）、
+`partial_pending`（`0b9addb`→`96fcc9f`）之后**第三次两腿打地鼠**：加深一条腿，
+违例交给同 cluster 的另一条。
+
+**但这次有本质区别：`valid_e5` 整组比 `clear_e5` 薄得多。** 全量分布：
+
+| 组 | hold < 0 | **hold < 0.15** | **0.15 ~ 0.3** | 最小值 |
+| --- | ---: | ---: | ---: | ---: |
+| `clear_e5` | 0 | **2** | 11 | +0.118 |
+| **`valid_e5`** | **3** | **44** | **71** | −0.414 |
+
+即 `valid_e5` 不是 3 个孤立坏点，而是整组偏薄（44 个低于 +0.15、71 个在 0.15~0.3）。
+
+**WNS 复核结果正是跑之前预警的路径**：
+
+```
+Slack (MET) : +0.049ns
+  Source:      weight_group[5].rd_row_q_reg[10]/C        (FDRE)
+  Destination: weight_group[5].u_mm_tile_ram_weight/memory_reg_28/ADDRBWRADDR[12]  (RAMB36E1)
+  Data Path Delay: 4.273ns  (logic 0.259ns 6.1 % / route 4.014ns 93.9 %)
+  Logic Levels: 0
+```
+
+次差两条形状相同（`weight_group[4]` +0.088、`weight_group[1]` +0.088），
+三条**全部 0 逻辑级、布线占比 ≥93.9 %** —— 纯物理距离，加缓冲无效。
+
+**LUT1 对账**：`u_clear_reset` 精确 **176** = 44 × 4、`u_reset_buffer` 仍 **44**、
+`u_pending_drain` **6**、`g_bank_capture` **138**，上轮 `g_pad_clear` 的 35 已归零。
+设计侧净增 141，实测 +100（差额来自综合优化）。此前预估的「OR 上提可省 300 个 LUT2」
+**未实现** —— LUT2 总量 35,911、Slice LUT 反而 +78。
+
+**功能回归 12/12 PASS**，`overlapping_writes` 连续七轮逐位相同
+（2,262 / 1,932 / 2,226 / 1,838），证实 `clear_e5` 延迟从 cluster 移到 block 后
+有效语义不变。
+
+结论：**全核仍未在 200 MHz 收敛**（hold 3，WHS −0.414）。十三组已零失败，
+只剩 `rst` 一组 3 条 `valid_e5_reg/D`。但从数据看**setup 比 hold 更脆弱**：
+`valid_e5` 无论加几级都要吃 setup，而 setup internal 只剩 **+0.049**，
+且三条最差路径都是同形状的纯布线路径（0 逻辑级、布线 93.9~95.1 %）。
+**建议先稳住 internal 那条纯布线路径**（place 约束或换 `rd_row_q` 位置，0 个 LUT1），
+再回来处理 `valid_e5`，否则可能「修好 hold 却打穿 setup」。
+[分组清零支路原始报告](evidence/soft16_group_clear_reset_3e4609e/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205
