@@ -925,6 +925,72 @@ LUT1，setup 余量 +0.849，且 `[2][3][5][22]` 四位已通过）、**`rst` �
 **`skip_enable`/`compute`** 各 1 条。
 [坐标与复位拆分原始报告](evidence/soft16_waddr_reset_split_174a9cd/README.md)
 
+### 命令捕获缓冲与同步复位分支隔离：hold 8，只差两个根因
+
+`0b9addb` 处理剩余 46 条中的四组。`mm_tile_frontend.sv` 为 `run_bank`（`PAIR_W = 23` 位
+全端口）和 `skip_enable` 各加 6 级（`capture_bank` / `capture_skip`），**IA 首次读仍用
+`run_bank` 直连**以保留首读地址预算；`v2_gemm_core.sv` 把 `partial_pending` 改写为
+`pending_compute ^ drain` 并给 `compute` 加 6 级、给状态机加 `state_rst` 6 级；
+`v2_pe_array.sv` 加 `valid_rst`、`v2_row_drain.sv` 加 `converter_rst`（反量化流水线）；
+`mm_tile_frontend.sv` 拆成两个 `always` 块，`valid_rst`（6 级）管五个有效/完成寄存器、
+`rst`（直连）管命令捕获与窗口状态；`read_valid_q` 去掉 `!rst`（复位由 `control_rst` 分支处理）。
+
+| 项 | `174a9cd` | **`0b9addb`** | 判定 |
+| --- | ---: | ---: | --- |
+| **`compute_bank` hold 失败** | **19** | **0** | ✅ 全部清零 |
+| **`compute` hold 失败** | **1** | **0** | ✅ 全部清零 |
+| **`skip_enable` hold 失败** | **1** | **0** | ✅ 全部清零 |
+| **`rst` hold 失败** | **25** | **7** | ✅ −18（降 72 %） |
+| **全核 hold 失败** | 46 | **8** | ✅ **−38（−83 %）** |
+| **THS** | −16.353 | **−3.108** | ✅ −13（降 81 %） |
+| WHS | −0.415 | **−0.414** | 持平 |
+| **WNS** | +0.165 | **+0.153** | ✅ 非负 |
+| setup_internal / input / output | +0.165 / +0.289 / +0.181 | **+0.158 / +0.190 / +0.153** | ✅ 全 MET |
+| **LUT1** | 7,666 | **7,847** | +181（预测 +174） |
+| Slice LUT | 65,338（15.08 %） | **65,508（15.12 %）** | +170 |
+| 布线 / 路由错误 | 113,961 全通 | **114,312 全通 / 0** | ✅ |
+| DRC | 1,022（全 Warning） | **1,022（完全相同）** | ✅ 无新增 |
+
+**四组清零**：`compute_bank` 全 3,607 个端点通过，最差 hold **+0.050**（余量仅 50 ps），
+setup 从 +3.728 降到 **+0.708**；`compute`、`skip_enable`、`out_ready` 均零失败。
+
+**`rst` 25 → 7，19 个 `R` 引脚全部清零** —— 四条新复位分支（`state_rst` /
+`valid_rst`×2 / `converter_rst`）精确对应上轮的 `compute_done_reg/R`、
+`FSM_sequential_core_cs_reg/R`、`valid_q_reg[0..4]/R`、`u_dequant/valid_q_reg[0..3]/R` 等。
+
+**剩余 8 条只有两个根因**：
+
+**类型 A（7 条）：`rst → clear_e5_reg/D`，扇出问题而非深度不足。** 新增的
+`reset_buffer_fanout.tsv` 探针记录了 44 个 `u_reset_buffer` 的实际负载数：
+**12 个驱 14 负载**、28 个驱 10、4 个驱 8。7 条失败全部落在扇出 14 的那 12 个上
+（pack 177→block 7、66→block 2、246→block 10、87→block 3）。解法是拆分扇出，约 +22 LUT1。
+
+**类型 B（1 条）：`drain → partial_pending_reg/D`，典型两腿打地鼠。**
+`partial_pending_reg/D` 有三条腿，实测 `rst` **+0.784**、`compute` **+0.583**（均安全），
+唯 `drain` 腿 **−0.380**。`compute` 腿被 6 级链推安全后，违例立刻交给未缓冲的 `drain` 腿
+—— 与 `ee61630` 的 `exp_q` MUX 同一模式。
+
+**⚠️ 审计覆盖缺口**：`drain` **不在 `audit_bare_inputs.tcl` 的端口集内**，
+`input_fanout.tsv` 的 `drain` 端点计数为 **0**，因此该腿完全不可见，
+只有 `hold_endpoints.tsv` 的全量导出能反映。下一轮处理 `drain` 前必须先把
+`drain` 加入 `foreach pattern` 列表。
+
+**LUT1 对账**：`g_bank_capture` 精确 **138** = 23 × 6（`PAIR_W` 全端口）、
+`u_skip_capture` 6、`u_valid_reset` 12（两处）、`u_state_reset` 6、
+`u_pending_compute` 6、`u_converter_reset` 6 —— 新增六项合计 **174**，
+总增量 181 的差额 +7 为 `g_plane_bit` 的 +2（复制差异）与残余综合产物 +5。
+
+**功能回归 12/12 PASS**，`overlapping_writes` 连续五轮逐位相同
+（2,262 / 1,932 / 2,226 / 1,838）。本轮改动最深 —— `partial_pending` 改写为 XOR 逻辑、
+`read_valid_q` 去掉复位条件、frontend 拆成两个 `always` 块、四条复位支路错开释放 ——
+全部通过回归验证等价性。
+
+结论：**全核仍未在 200 MHz 收敛**（hold 8，WHS −0.414），但**只差两个根因**：
+把 `drain` 加入审计端口集并加 6 级（**6 个 LUT1**，清 1 条）、拆分 `u_reset_buffer`
+扇出（**约 +22 LUT1**，清 7 条）。**合计约 28 个 LUT1 即可清零全部 8 条**，
+届时 setup 已 0 失败、三类全正（+0.153 / +0.190 / +0.158），WHS 转正即可宣称时序闭合。
+[命令捕获与复位隔离原始报告](evidence/soft16_cmd_capture_reset_0b9addb/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205

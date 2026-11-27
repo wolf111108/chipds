@@ -1,0 +1,78 @@
+
+****** Vivado v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source /tmp/cen5.tcl
+# open_checkpoint build/soft16-core-0b9addb/v2_gemm_core_routed.dcp
+Command: open_checkpoint build/soft16-core-0b9addb/v2_gemm_core_routed.dcp
+
+Starting open_checkpoint Task
+
+Time (s): cpu = 00:00:00.03 ; elapsed = 00:00:00.07 . Memory (MB): peak = 1532.812 ; gain = 0.000 ; free physical = 76838 ; free virtual = 740493
+INFO: [Netlist 29-17] Analyzing 10558 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-479] Netlist was created with Vivado 2018.3
+INFO: [Device 21-403] Loading part xc7vx690tffg1761-2
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Timing 38-478] Restoring timing data from binary archive.
+INFO: [Timing 38-479] Binary timing data restore complete.
+INFO: [Project 1-856] Restoring constraints from binary archive.
+INFO: [Constraints 18-5170] The checkpoint was created with non-default parameter values which do not match the current Vivado settings.  Mismatching parameters are:
+  general.maxThreads
+INFO: [Project 1-853] Binary constraint restore complete.
+Reading XDEF placement.
+Reading placer database...
+Reading XDEF routing.
+Read XDEF File: Time (s): cpu = 00:00:05 ; elapsed = 00:00:05 . Memory (MB): peak = 3423.688 ; gain = 157.617 ; free physical = 74897 ; free virtual = 738554
+Restored from archive | CPU: 4.720000 secs | Memory: 160.081467 MB |
+Finished XDEF File Restore: Time (s): cpu = 00:00:05 ; elapsed = 00:00:05 . Memory (MB): peak = 3423.688 ; gain = 157.617 ; free physical = 74898 ; free virtual = 738554
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.02 . Memory (MB): peak = 3423.688 ; gain = 0.000 ; free physical = 75008 ; free virtual = 738664
+INFO: [Project 1-111] Unisim Transformation Summary:
+  A total of 768 instances were transformed.
+  RAM32M => RAM32M (RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMS32, RAMS32): 768 instances
+
+INFO: [Project 1-604] Checkpoint was created with Vivado v2018.3 (64-bit) build 2405991
+open_checkpoint: Time (s): cpu = 00:00:31 ; elapsed = 00:00:44 . Memory (MB): peak = 3423.688 ; gain = 1890.875 ; free physical = 75007 ; free virtual = 738663
+# set f [open build/soft16-core-0b9addb/audit/lut1_names.tsv w]
+# puts $f "name"
+# foreach c [get_cells -quiet -hier -filter {REF_NAME == LUT1}] { puts $f [get_property NAME $c] }
+# close $f
+# puts "TOTAL=[llength [get_cells -quiet -hier -filter {REF_NAME == LUT1}]]"
+TOTAL=7847
+# foreach pat {*g_bank_capture* *u_skip_capture* *u_valid_reset* *u_state_reset* *u_pending_compute* *u_converter_reset* *u_control_reset* *u_pointer_reset* *u_reset_buffer* *g_write_row* *g_write_data* *g_plane_bit* *g_last_bit*} {
+#   puts "PAT $pat = [llength [get_cells -quiet -hier -filter "REF_NAME == LUT1 && NAME =~ $pat"]]"
+# }
+PAT *g_bank_capture* = 138
+PAT *u_skip_capture* = 6
+PAT *u_valid_reset* = 12
+PAT *u_state_reset* = 6
+PAT *u_pending_compute* = 6
+PAT *u_converter_reset* = 6
+PAT *u_control_reset* = 4
+PAT *u_pointer_reset* = 6
+PAT *u_reset_buffer* = 44
+PAT *g_write_row* = 624
+PAT *g_write_data* = 6144
+PAT *g_plane_bit* = 18
+PAT *g_last_bit* = 60
+# set g [open build/soft16-core-0b9addb/audit/hold_endpoints.tsv w]
+# puts $g "slack\tstartpoint\tendpoint"
+# set paths [get_timing_paths -quiet -slack_lesser_than 0 -delay_type min -max_paths 1000 -nworst 1]
+# foreach p $paths {
+#     puts $g "[format %.3f [get_property SLACK $p]]\t[get_property STARTPOINT_PIN $p]\t[get_property ENDPOINT_PIN $p]"
+# }
+# close $g
+# puts "ENDPOINTS=[llength $paths]"
+ENDPOINTS=8
+# set h [open build/soft16-core-0b9addb/audit/reset_buffer_fanout.tsv w]
+# puts $h "buffer\tloads"
+# foreach b [get_cells -quiet -hier -filter {REF_NAME == LUT1 && NAME =~ *u_reset_buffer*}] {
+#     set net [get_nets -quiet -of_objects [get_pins -quiet $b/O]]
+#     puts $h "[get_property NAME $b]\t[get_property FLAT_PIN_COUNT $net]"
+# }
+# close $h
+# puts DONE12
+DONE12
+INFO: [Common 17-206] Exiting Vivado at Sat Nov 28 00:45:59 2026...
