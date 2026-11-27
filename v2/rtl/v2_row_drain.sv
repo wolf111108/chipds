@@ -127,17 +127,24 @@ module v2_row_drain #(
     wire [LANES-1:0] converted_valid;
     wire push = converted_valid[0]; // Every lane shares read_valid_q and rst.
 
-    // One identity LUT per address bit per eight lanes.
-    // Only the memory write subscript consumes the buffered net.
+    // Local copies feed only the scale RAM write ports. Forwarded config
+    // data retains its direct path to the first-row exponent register.
+    wire [6:0] scale_write_exp [0:(LANES+7)/8-1];
     wire [GROUP_W-1:0] scale_write_address [0:(LANES+7)/8-1];
     for (genvar block_idx=0; block_idx<(LANES+7)/8; block_idx=block_idx+1) begin : g_write_addr_block
 `ifdef V2_BARE_L64_WRITE_BUFFERS
+        for (genvar b=0; b<7; b=b+1) begin : g_exp_bit
+            (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_exp_buffer (
+                .I0(cfg_exp[b]), .O(scale_write_exp[block_idx][b])
+            );
+        end
         for (genvar addr_bit=0; addr_bit<GROUP_W; addr_bit=addr_bit+1) begin : g_write_addr_bit
             (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_addr_buffer (
                 .I0(cfg_group[addr_bit]), .O(scale_write_address[block_idx][addr_bit])
             );
         end
 `else
+        assign scale_write_exp[block_idx] = cfg_exp;
         assign scale_write_address[block_idx] = cfg_group;
 `endif
     end
@@ -165,7 +172,7 @@ module v2_row_drain #(
         );
         always @(posedge clk) begin
             if (write_lane)
-                scales[scale_write_address[lane/8]] <= cfg_exp;
+                scales[scale_write_address[lane/8]] <= scale_write_exp[lane/8];
             // Sample this column's exponent once, alongside the first row.
             // A colliding config write takes effect immediately. The exponent
             // stays in exp_q until the first accepted row of the next group.

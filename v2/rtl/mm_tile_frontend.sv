@@ -73,7 +73,20 @@ module mm_tile_frontend #(
     reg                  last_scheduled_q;
 
     wire [15:0] after_issue = remaining_q & (remaining_q - 16'd1);
-    wire        can_replace = !window_valid_q || !(|after_issue);
+    // Test whether issuing one K empties this window without waiting for
+    // the 16-bit clear-lowest-set-bit carry chain on the BRAM enable path.
+    function automatic multiple_set4(input [3:0] bits);
+        multiple_set4 = (&bits[3:2]) || (&bits[1:0]) ||
+                        ((|bits[3:2]) && (|bits[1:0]));
+    endfunction
+    wire [3:0] active_quads = {|remaining_q[15:12], |remaining_q[11:8],
+                               |remaining_q[7:4],   |remaining_q[3:0]};
+    wire [3:0] multiple_in_quad;
+    for (genvar q=0; q<4; q=q+1) begin : g_window_count
+        assign multiple_in_quad[q] = multiple_set4(remaining_q[4*q +: 4]);
+    end
+    wire        can_replace = !window_valid_q ||
+                              !(multiple_set4(active_quads) || (|multiple_in_quad));
     wire        take_pref = pref_valid_q && can_replace;
     wire        read_a = start || (take_pref && !pref_last);
     localparam integer A_RAM_AW = HALF_BUFFERS ? 10 : WINDOW_AW;
@@ -104,8 +117,6 @@ module mm_tile_frontend #(
             first_set4[0] = !bits[0] && (bits[1] || (!bits[2] && bits[3]));
         end
     endfunction
-    wire [3:0] active_quads = {|remaining_q[15:12], |remaining_q[11:8],
-                               |remaining_q[7:4],   |remaining_q[3:0]};
     wire [1:0] quad = first_set4(active_quads);
     wire [3:0] active_lanes = remaining_q[{quad, 2'b00} +: 4];
     wire [3:0] lane_index = {quad, first_set4(active_lanes)};
