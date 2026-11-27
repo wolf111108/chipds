@@ -866,6 +866,65 @@ setup 从 +3.728～3.760 降到 **+1.827 … +2.563**，最少仍余 +1.827。�
 但 `rst` 最差 setup 已降到 +0.157）、`compute_bank` 等杂项 **25** 条。
 [全宽推广原始报告](evidence/soft16_w4_payload_delay_29d7041/README.md)
 
+### 权重坐标缓冲与 drain 复位拆分：hold 46，setup 反升
+
+`174a9cd` 处理剩余 237 条中最大的两组。`mm_tile_frontend.sv` 把 `g_write_bit` 的
+`else if (b < WRITE_BITS-1)` 分支（12 位地址 + 1 位 bank，共 **13 位** × 8 组）
+也改为 6 级，只把高扇出的 `weight_we`（`b == 141`）保留 1 级；`mm_tile_input_delay`
+参数化为 `#(parameter integer STAGES = 6)`。`v2_row_drain.sv` 把 `rst` 拆成
+`control_rst`（**4 级**，驱动 `reserving_q`/`offer_q`/`room_q` 等调度游标）与
+`pointer_rst`（**6 级**，驱动 `wr_ptr_q`/`rd_ptr_q`），IA BRAM 复位仍走原始 `rst`。
+审计脚本新增 `compute`、`compute_bank*`、`skip_enable`、`out_ready`，
+并为 `compute_bank*` 的空路径加豁免。
+
+| 项 | `29d7041` | **`174a9cd`** | 判定 |
+| --- | ---: | ---: | --- |
+| **`weight_addr` hold 失败** | **96** | **0** | ✅ 全部清零 |
+| **`weight_bank` hold 失败** | **8** | **0** | ✅ 全部清零 |
+| **`rst` hold 失败** | **110** | **25** | ✅ −85（降 77 %） |
+| **全核 hold 失败** | 237 | **46** | ✅ **−191（−81 %）** |
+| **THS** | −84.293 | **−16.353** | ✅ −68（降 81 %） |
+| WHS | −0.415 | **−0.415** | 持平（限值转给 `compute_bank`） |
+| **WNS** | +0.114 | **+0.165** | ✅ **+0.051（改善）** |
+| setup_internal / input / output | +0.114 / +0.157 / +0.156 | **+0.165 / +0.289 / +0.181** | ✅ 三类全升 |
+| **LUT1** | 7,142 | **7,666** | +524（预测 +530） |
+| Slice LUT | 64,948（14.99 %） | **65,338（15.08 %）** | +390 |
+| 布线 / 路由错误 | 113,558 全通 | **113,961 全通 / 0** | ✅ |
+| DRC | 1,022（全 Warning） | **1,022（完全相同）** | ✅ 无新增 |
+
+**`weight_addr` 96 + `weight_bank` 8 全部清零**：hold 最差从 −0.415 变为
+**+0.186 / +0.370**，setup 从 3.728 降到 **+1.669 / +1.238**。`weight_we` 按设计
+保留 1 级，仍零失败（+0.058）。
+
+**`rst` 110 → 25**：`g_row_drain` 相关的 94 条中只剩 **2 条**仍失败
+（`drain_done_reg/D` 与 `read_valid_q_reg/D`，均 −0.380）。`rst` 最差 setup 从
++0.157 改善到 **+0.289**。剩余 25 条分两类：**19 个异步复位端（`R` 引脚）**
+如 `compute_done_reg/R`、`FSM_sequential_core_cs_reg/R`、`u_v2_pe_array/valid_q_reg[0..4]/R`、
+`u_dequant/valid_q_reg[0..3]/R`，它们**仍走原始 `rst` 支路**、本轮未覆盖；
+以及 **6 个 `D` 引脚**（`partial_pending_reg/D` 与 `compute` 共享驱动，
+4 个 `clear_e5_reg/D` 是 cluster 残留）。
+
+**setup 三类全部改善**（internal +0.051、input +0.132、output +0.025），这是本轮最
+反直觉的结果：新增 524 个 LUT1 反而让 WNS 从 +0.114 升到 **+0.165**。原因是 6 级链把
+原本集中在 `g_w_pipeline` 输入侧的压力重新分配，缓解了内部路径竞争。0 个 setup 失败端点。
+
+**drain 复位拆分的语义风险已验证**：`control_rst`（4 级）与 `pointer_rst`（6 级）
+延迟不同，复位释放时刻错开约 2 级 LUT 延迟。因为是同步复位，两者都在同一条
+`posedge clk` 上升沿生效；12 个 VCS 用例全 PASS 且 `overlapping_writes` 逐位不变
+（2,262 / 1,932 / 2,226 / 1,838），证明调度游标与 FIFO 指针没有失配。
+
+**LUT1 对账**：`g_write_row` 精确 **624** = 13 × 8 × 6（104 个顶替原有单级，净增 520）、
+`g_single` 从 112 减到 **8**（正好剩 `weight_we`）、`u_control_reset` **4**、
+`u_pointer_reset` **6**。实测总增 **+524**，与预测 +530 差 6，差额为 `valid_e5`
+反相器（−4）与残余综合产物（−2），与本轮改动无关。
+
+结论：**全核仍未在 200 MHz 收敛**（hold 46，WHS −0.415）。距清零只剩四个小分支：
+**`compute_bank`**（19 条，全局限值 −0.415，但 `PAIR_W = 23` 位单端口，仅需约 138 个
+LUT1，setup 余量 +0.849，且 `[2][3][5][22]` 四位已通过）、**`rst` 的 19 个 `R` 引脚**
+（需单独缓冲分支，setup 余量 +0.289）、**`rst` 的 6 个 `D`** 与
+**`skip_enable`/`compute`** 各 1 条。
+[坐标与复位拆分原始报告](evidence/soft16_waddr_reset_split_174a9cd/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205
