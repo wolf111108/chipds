@@ -52,7 +52,13 @@ module v2_pe_cluster #(
         signs_e2 <= signs_e1;
         signs_e3 <= signs_e2;
         clear_e5 <= ACC_CLEAR_INCLUDES_RST ? acc_clear : (rst || acc_clear);
+`ifdef V2_SOFT16_PLANE
+        // The only consumer is v2_pe_acc.enable. On a reset edge clear_e5
+        // is captured alongside valid_e5 and wins at the next ACC update.
+        valid_e5 <= valid_e4;
+`else
         valid_e5 <= !rst && valid_e4;
+`endif
     end
 
     generate

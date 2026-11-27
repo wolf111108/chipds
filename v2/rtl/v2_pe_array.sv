@@ -71,23 +71,17 @@ module v2_pe_array #(
             assign column_shift = '0;
         end
         for (pair_index = 0; pair_index < P/2; pair_index = pair_index + 1) begin : g_pair
-            // Local synchronous reset for the cluster E5 valid/clear registers.
-            // Eight adjacent three-column packs share one reset branch.
+            // Eight adjacent three-column packs share one E5 clear branch.
             localparam integer RESET_BLOCKS = (C+23)/24;
-            wire [RESET_BLOCKS-1:0] cluster_reset, cluster_clear;
+            wire [RESET_BLOCKS-1:0] cluster_clear;
             for (genvar rb=0; rb<RESET_BLOCKS; rb=rb+1) begin : g_reset_block
 `ifdef V2_BARE_L64_WRITE_BUFFERS
-                (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_reset_buffer (
-                    .I0(rst), .O(cluster_reset[rb])
-                );
                 // The E5 clear sinks can land next to their reset driver.
-                // Give each group a minimum-depth clear path; valid_e5 keeps
-                // the original single-stage reset and its setup margin.
+                // Give each group a minimum-depth clear path.
                 wire clear_rst;
                 mm_tile_input_delay #(.STAGES(4)) u_clear_reset (.din(rst), .dout(clear_rst));
                 assign cluster_clear[rb] = clear_rst || acc_clear;
 `else
-                assign cluster_reset[rb] = rst;
                 assign cluster_clear[rb] = rst || acc_clear;
 `endif
             end
@@ -100,7 +94,7 @@ module v2_pe_array #(
                 end
                 v2_pe_cluster #(.NC(NC), .ACC_CLEAR_INCLUDES_RST(1'b1)) u_cluster (
                     .clk(clk),
-                    .rst(cluster_reset[col_base/24]),
+                    .rst(rst),
                     .acc_clear(cluster_clear[col_base/24]),
                     .valid_e4(valid_q[3]),
                     .weight_code((DRAIN_LANES > 1) ? issue_weight_code : 2'b0),
