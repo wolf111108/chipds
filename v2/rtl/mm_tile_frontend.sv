@@ -56,6 +56,18 @@ module mm_tile_frontend #(
     reg [WINDOW_AW-1:0]  last_window_q;
     reg [3:0]            last_lane_q;
 
+    // Only the command capture registers consume this physical input branch.
+    wire [K_AW-1:0] capture_k_last;
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+    for (genvar kb=0; kb<K_AW; kb=kb+1) begin : g_last_bit
+        (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_last_buffer (
+            .I0(k_last[kb]), .O(capture_k_last[kb])
+        );
+    end
+`else
+    assign capture_k_last = k_last;
+`endif
+
     // RAM outputs hold one lookahead window while the previous window issues.
     reg                  pref_valid_q;
     reg [WINDOW_AW-1:0]  pref_window_q;
@@ -303,8 +315,8 @@ module mm_tile_frontend #(
                 bank_q <= run_bank;
                 skip_q <= skip_enable;
                 plane_q <= digit_plane;
-                last_window_q <= WINDOW_AW'(k_last >> 4);
-                last_lane_q <= 4'(k_last);
+                last_window_q <= WINDOW_AW'(capture_k_last >> 4);
+                last_lane_q <= 4'(capture_k_last);
             end
             if (read_a)
                 pref_window_q <= next_window;

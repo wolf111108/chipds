@@ -65,6 +65,19 @@ module v2_pe_array #(
             assign column_shift = '0;
         end
         for (pair_index = 0; pair_index < P/2; pair_index = pair_index + 1) begin : g_pair
+            // Local synchronous reset for the cluster E5 valid/clear registers.
+            // Eight adjacent three-column packs share one reset branch.
+            localparam integer RESET_BLOCKS = (C+23)/24;
+            wire [RESET_BLOCKS-1:0] cluster_reset;
+            for (genvar rb=0; rb<RESET_BLOCKS; rb=rb+1) begin : g_reset_block
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+                (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_reset_buffer (
+                    .I0(rst), .O(cluster_reset[rb])
+                );
+`else
+                assign cluster_reset[rb] = rst;
+`endif
+            end
             for (col_base = 0; col_base < C; col_base = col_base + 3) begin : g_pack
                 localparam integer NC = (C - col_base < 3) ? C - col_base : 3;
                 wire [2*NC*32-1:0] local_sums, from_above;
@@ -74,7 +87,7 @@ module v2_pe_array #(
                 end
                 v2_pe_cluster #(.NC(NC)) u_cluster (
                     .clk(clk),
-                    .rst(rst),
+                    .rst(cluster_reset[col_base/24]),
                     .acc_clear(acc_clear),
                     .valid_e4(valid_q[3]),
                     .weight_code((DRAIN_LANES > 1) ? issue_weight_code : 2'b0),
