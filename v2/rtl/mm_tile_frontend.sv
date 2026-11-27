@@ -238,12 +238,29 @@ module mm_tile_frontend #(
             (* dont_touch = "true" *) reg [W_BANK_W+W_ADDR_W-1:0] wr_row_q, rd_row_q;
             (* dont_touch = "true" *) reg wr_en_q = 1'b0, rd_en_q = 1'b0;
             reg [WIDTH-1:0] data_q;
+
+            // One local write bus per group. Buffer only the path from the
+            // external ports to the existing write-stage registers.
+            localparam integer WRITE_BITS = 1 + W_BANK_W + W_ADDR_W + WIDTH;
+            wire [WRITE_BITS-1:0] write_inputs =
+                {weight_we, weight_bank, weight_addr, weight_data[128*g +: WIDTH]};
+            wire [WRITE_BITS-1:0] write_local;
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+            for (genvar b=0; b<WRITE_BITS; b=b+1) begin : g_write_bit
+                (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_write_buffer (
+                    .I0(write_inputs[b]), .O(write_local[b])
+                );
+            end
+`else
+            assign write_local = write_inputs;
+`endif
+            wire write_enable = write_local[WRITE_BITS-1];
             always @(posedge clk) begin
-                wr_en_q <= weight_we;
+                wr_en_q <= write_enable;
                 rd_en_q <= schedule;
-                if (weight_we) begin
-                    wr_row_q <= {weight_bank, weight_addr};
-                    data_q <= weight_data[128*g +: WIDTH];
+                if (write_enable) begin
+                    wr_row_q <= write_local[WIDTH +: W_BANK_W+W_ADDR_W];
+                    data_q <= write_local[WIDTH-1:0];
                 end
                 if (schedule)
                     rd_row_q <= {read_half, read_row};
