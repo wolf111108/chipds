@@ -6,7 +6,7 @@ if {[get_property TOP [current_design]] ne "v2_gemm_core"} {error "Expected bare
 file mkdir $out
 set f [open [file join $out input_fanout.tsv] w]
 puts $f "port\tendpoint\thold_ns\tsetup_ns"
-foreach pattern {rst digit_plane* k_last* cfg_col* cfg_exp* weight_we weight_addr* weight_bank* weight_data*} {
+foreach pattern {rst compute compute_bank* skip_enable out_ready digit_plane* k_last* cfg_col* cfg_exp* weight_we weight_addr* weight_bank* weight_data*} {
     set ports [get_ports $pattern]
     if {![llength $ports]} {error "Missing $pattern"}
     foreach port $ports {
@@ -15,7 +15,7 @@ foreach pattern {rst digit_plane* k_last* cfg_col* cfg_exp* weight_we weight_add
         foreach type {min max} {
             while {1} {
                 set paths [get_timing_paths -quiet -from $port -delay_type $type -max_paths $limit -nworst 1]
-                if {![llength $paths]} {error "Empty $port $type"}
+                if {![llength $paths] && ![string match {compute_bank*} $port]} {error "Empty $port $type"}
                 if {[llength $paths] < $limit} {break}
                 set limit [expr {2*$limit}]
             }
@@ -23,6 +23,7 @@ foreach pattern {rst digit_plane* k_last* cfg_col* cfg_exp* weight_we weight_add
                 dict set endpoints [get_property ENDPOINT_PIN $path] $type [get_property SLACK $path]
             }
         }
+        if {![dict size $endpoints]} {puts "No timed fanout for $port"}
         dict for {pin values} $endpoints {
             puts $f [join [list $port $pin [dict get $values min] [dict get $values max]] "\t"]
         }

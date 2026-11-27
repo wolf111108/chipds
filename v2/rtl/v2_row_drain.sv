@@ -50,6 +50,17 @@ module v2_row_drain #(
     reg [ROW_W-1:0] issue_row_q;
     reg [GROUP_W-1:0] emit_group_q;
 
+    // Separate the synchronous control and FIFO-pointer reset loads from
+    // the lane scale writes and combinational ready/valid paths.
+    wire control_rst, pointer_rst;
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+    mm_tile_input_delay #(.STAGES(4)) u_control_reset (.din(rst), .dout(control_rst));
+    mm_tile_input_delay u_pointer_reset (.din(rst), .dout(pointer_rst));
+`else
+    assign control_rst = rst;
+    assign pointer_rst = rst;
+`endif
+
     // Dispatch from the drain command edge, then one beat per free slot.
     // The column-local shift FFs, lane capture enables and execution metadata
     // sample the same reservation. A later stall cannot revoke its slot.
@@ -72,7 +83,7 @@ module v2_row_drain #(
     // The reservation cursor wraps to group 0/bottom at the final dispatch.
     // The output cursor advances only when the consumer accepts a result.
     always @(posedge clk) begin
-        if (rst) begin
+        if (control_rst) begin
             reserving_q <= 1'b0;
             offer_q <= 1'b0;
             room_q <= 1'b0;
@@ -217,7 +228,7 @@ module v2_row_drain #(
     end endgenerate
 
     always @(posedge clk) begin
-        if (rst) begin
+        if (pointer_rst) begin
             wr_ptr_q <= '0;
             rd_ptr_q <= '0;
         end else begin

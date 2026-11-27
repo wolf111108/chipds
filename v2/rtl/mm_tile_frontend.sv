@@ -263,8 +263,11 @@ module mm_tile_frontend #(
 `ifdef V2_BARE_L64_WRITE_BUFFERS
             for (genvar b=0; b<WRITE_BITS; b=b+1) begin : g_write_bit
                 // The low WIDTH bits carry this group's W4 payload.
-                // Address, bank and write enable retain the single-stage path.
+                // Address and bank have the same write-stage capture boundary.
+                // Keep the high-fanout write enable on its shorter path.
                 if (b < WIDTH) begin : g_write_data
+                    mm_tile_input_delay u_delay (.din(write_inputs[b]), .dout(write_local[b]));
+                end else if (b < WRITE_BITS-1) begin : g_write_row
                     mm_tile_input_delay u_delay (.din(write_inputs[b]), .dout(write_local[b]));
                 end else begin : g_single
                     (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_write_buffer (
@@ -353,9 +356,8 @@ module mm_tile_frontend #(
 endmodule
 
 `ifdef V2_BARE_L64_WRITE_BUFFERS
-// Six combinational stages in total. Achieved min/max delays depend on route.
-module mm_tile_input_delay (input wire din, output wire dout);
-    localparam integer STAGES = 6;
+// Combinational identity stages for the bare-core OOC input budget.
+module mm_tile_input_delay #(parameter integer STAGES = 6) (input wire din, output wire dout);
     wire [STAGES:0] tap;
     assign tap[0] = din;
     for (genvar stage=0; stage<STAGES; stage=stage+1) begin : g_stage
