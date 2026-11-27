@@ -57,12 +57,17 @@ module mm_tile_frontend #(
     reg [3:0]            last_lane_q;
 
     // Only the command capture registers consume this physical input branch.
+    wire [1:0] capture_plane;
     wire [K_AW-1:0] capture_k_last;
 `ifdef V2_BARE_L64_WRITE_BUFFERS
+    for (genvar pb=0; pb<2; pb=pb+1) begin : g_plane_bit
+        mm_tile_input_delay u_plane_buffer (.din(digit_plane[pb]), .dout(capture_plane[pb]));
+    end
     for (genvar kb=0; kb<K_AW; kb=kb+1) begin : g_last_bit
         mm_tile_input_delay u_last_buffer (.din(k_last[kb]), .dout(capture_k_last[kb]));
     end
 `else
+    assign capture_plane = digit_plane;
     assign capture_k_last = k_last;
 `endif
 
@@ -257,9 +262,9 @@ module mm_tile_frontend #(
             wire [WRITE_BITS-1:0] write_local;
 `ifdef V2_BARE_L64_WRITE_BUFFERS
             for (genvar b=0; b<WRITE_BITS; b=b+1) begin : g_write_bit
-                // Use channel zero as a routed control experiment before
-                // duplicating a longer delay across the full W4 bus.
-                if (g == 0 && b < 4) begin : g_first_channel
+                // The low WIDTH bits carry this group's W4 payload.
+                // Address, bank and write enable retain the single-stage path.
+                if (b < WIDTH) begin : g_write_data
                     mm_tile_input_delay u_delay (.din(write_inputs[b]), .dout(write_local[b]));
                 end else begin : g_single
                     (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_write_buffer (
@@ -318,7 +323,7 @@ module mm_tile_frontend #(
             if (start) begin
                 bank_q <= run_bank;
                 skip_q <= skip_enable;
-                plane_q <= digit_plane;
+                plane_q <= capture_plane;
                 last_window_q <= WINDOW_AW'(capture_k_last >> 4);
                 last_lane_q <= 4'(capture_k_last);
             end
