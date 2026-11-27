@@ -60,9 +60,7 @@ module mm_tile_frontend #(
     wire [K_AW-1:0] capture_k_last;
 `ifdef V2_BARE_L64_WRITE_BUFFERS
     for (genvar kb=0; kb<K_AW; kb=kb+1) begin : g_last_bit
-        (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_last_buffer (
-            .I0(k_last[kb]), .O(capture_k_last[kb])
-        );
+        mm_tile_input_delay u_last_buffer (.din(k_last[kb]), .dout(capture_k_last[kb]));
     end
 `else
     assign capture_k_last = k_last;
@@ -259,9 +257,15 @@ module mm_tile_frontend #(
             wire [WRITE_BITS-1:0] write_local;
 `ifdef V2_BARE_L64_WRITE_BUFFERS
             for (genvar b=0; b<WRITE_BITS; b=b+1) begin : g_write_bit
-                (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_write_buffer (
-                    .I0(write_inputs[b]), .O(write_local[b])
-                );
+                // Use channel zero as a routed control experiment before
+                // duplicating a longer delay across the full W4 bus.
+                if (g == 0 && b < 4) begin : g_first_channel
+                    mm_tile_input_delay u_delay (.din(write_inputs[b]), .dout(write_local[b]));
+                end else begin : g_single
+                    (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_write_buffer (
+                        .I0(write_inputs[b]), .O(write_local[b])
+                    );
+                end
             end
 `else
             assign write_local = write_inputs;
@@ -342,5 +346,20 @@ module mm_tile_frontend #(
         end
     end
 endmodule
+
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+// Six combinational stages in total. Achieved min/max delays depend on route.
+module mm_tile_input_delay (input wire din, output wire dout);
+    localparam integer STAGES = 6;
+    wire [STAGES:0] tap;
+    assign tap[0] = din;
+    for (genvar stage=0; stage<STAGES; stage=stage+1) begin : g_stage
+        (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_buffer (
+            .I0(tap[stage]), .O(tap[stage+1])
+        );
+    end
+    assign dout = tap[STAGES];
+endmodule
+`endif
 
 `default_nettype wire
