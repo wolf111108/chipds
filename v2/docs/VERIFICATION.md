@@ -577,6 +577,30 @@ setup 的 2 个违例与本次改动无关：`u_mm_tile_frontend/remaining_q_reg
 
 结论：**全核仍未在 200 MHz 收敛**（hold 4,596、setup 2）。下一处可套用同一技巧的是 `act_addr`（setup 1.176 > 缺口 0.542）；`act_bank` 与地址组共享 −0.542 的最差形状，宜一并验证。[IA 写数据实验原始报告](evidence/soft16_ia_data_hold_46ad772/README.md)
 
+### 正式 RTL 纳入四组写缓冲：IA hold 清零，setup 退化
+
+`152a38c` 把此前验证过的两组缓冲（scale 写地址 16 个、IA 写数据 256 个）从临时副本移入 `v2/rtl`，并对每个四 K 条带组新增 11 个恒等 LUT1 缓冲 `{act_bank, act_addr[13:4]}`（4 × 11 = 44 个），总计 **316 个**。启用条件是 `route.tcl` 中新增的 `V2_BARE_L64_WRITE_BUFFERS` 宏，仅当「`--soft16` + 非寄存顶层 + 64 路」时定义，因此板级 `--soft16-plane`（WNS +0.146）不受影响；未定义时 `else` 分支退化为 `assign` 纯别名。`act_addr[3:0]` 仍直接参与 `wr_en` 选条带，未经缓冲。
+
+用正常入口 `bash v2/scripts/run_route.sh --soft16-core build/soft16-core-152a38c 8 256 768 5.000` 布线，约束沿用 5 ns / 0.200 / `-min 0` / `-max 1`：
+
+| 项 | `aa22f80` | **`152a38c`** | 判定 |
+| --- | ---: | ---: | --- |
+| **`act_addr[13:4]` + `act_bank` hold 失败** | **704** | **0** | ✅ 验收目标达成 |
+| `act_data` / scale 写地址 hold 失败 | 0 / 0 | **0 / 0** | ✅ 保持 |
+| IA BRAM 三组合计 | 1,728 | **0** | ✅ −1,728 |
+| 全局 hold 失败 | 4,596 | **3,895** | ✅ −701 |
+| THS | −1,768.624 | **−1,385.113** | ✅ +383.5 |
+| WHS | −0.542 | **−0.494** | ✅ +0.048 |
+| **WNS** | −0.015 | **−0.133** | ❌ **−0.118 退化** |
+| setup 失败 / 布线 | 2 / 107,947 全通 | 2 / 107,992 全通 | 深度变差 |
+| **LUT1** | 548 | **592** | 与预算 591 相符（275+16+256+44） |
+
+全量 3,895 条端点归类（与 `summary.csv` 精确一致）只有 IA 三组被消除，其余原位：weight 流水 2,264（−0.489）、`rst` 等控制 735（−0.415）、scales RAM **数据/使能** 448（−0.494，`cfg_exp[0]` → `scales_reg…/RAMA/I`，不是写地址）、`exp_q` 448（−0.415）。**WHS 限值已转移到 `cfg_exp` 组**，该组在 `../soft16_cfg_timing_audit_37b37ed/` 已证明两侧见底，缓冲方案不适用。
+
+**setup 退化不能归为布局噪声**：同形状路径四轮分别为 +0.005、−0.017、−0.015、**−0.133**，前三次跨度仅 0.022 ns，本次是其 6 倍。最差路径 `remaining_q_reg[5]` → `g_lane[14].../memory_reg_1/ENBWREN`（6 级，route 3.617 / 4.542 ns）中，单条 `read_a` 网（`FO=16`）占 **1.719 ns**，且路径含 phys_opt 的 `p_302_in_repN_alias`、`digit_q[23]_i_1_replica`——与「同模块新增 300 个 LUT1 → 局部拥塞上升 → 工具复制更多 net → 读通路被拉长」的方向一致。另有一条反向路径 `memory_reg_2/CLKBWRCLK` → `remaining_q_reg[4]/D`（−0.012），是新出现的形态。
+
+结论：**704 个端点的验收目标达成，但全核仍未在 200 MHz 收敛**（hold 3,895、setup 2、WNS −0.133）。继续在该模块加缓冲会进一步挤压 `read_a`/`ENBWREN` 通路，需改用拥塞与布局手段。本版 RTL 已入库但尚未做功能回归。[正式布线原始报告](evidence/soft16_ia_addr_hold_152a38c/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205
