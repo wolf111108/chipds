@@ -52,13 +52,15 @@ module v2_row_drain #(
 
     // Separate the synchronous control and FIFO-pointer reset loads from
     // the lane scale writes and combinational ready/valid paths.
-    wire control_rst, pointer_rst;
+    wire control_rst, pointer_rst, converter_rst;
 `ifdef V2_BARE_L64_WRITE_BUFFERS
     mm_tile_input_delay #(.STAGES(4)) u_control_reset (.din(rst), .dout(control_rst));
+    mm_tile_input_delay u_converter_reset (.din(rst), .dout(converter_rst));
     mm_tile_input_delay u_pointer_reset (.din(rst), .dout(pointer_rst));
 `else
     assign control_rst = rst;
     assign pointer_rst = rst;
+    assign converter_rst = rst;
 `endif
 
     // Dispatch from the drain command edge, then one beat per free slot.
@@ -100,7 +102,7 @@ module v2_row_drain #(
             room_q <= room;
             read_group <= reserve_group;
             issue_row_q <= reserve_row_q;
-            read_valid_q <= read_en;
+            read_valid_q <= offer_q && dequant_ready; // Reset is handled above.
             if (begin_drain) begin
                 emit_group_q <= '0;
                 out_row <= BOTTOM_ROW;
@@ -214,7 +216,7 @@ module v2_row_drain #(
 
         wire [31:0] acc, fp32;
         v2_dequant #(.TAG_W(1)) u_dequant (
-            .clk(clk), .rst(rst), .in_valid(read_valid_q),
+            .clk(clk), .rst(converter_rst), .in_valid(read_valid_q),
             .in_acc(sum_q), .in_exp(exp_q), .in_tag(1'b0),
             .out_valid(converted_valid[lane]), .out_acc(acc), .out_fp32(fp32), .out_tag()
         );

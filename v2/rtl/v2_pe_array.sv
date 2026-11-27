@@ -40,8 +40,14 @@ module v2_pe_array #(
     wire [31:0] lane_sum [0:P-1][0:C-1];
     wire [C-1:0] column_shift;
 
+    wire valid_rst;
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+    mm_tile_input_delay u_valid_reset (.din(rst), .dout(valid_rst));
+`else
+    assign valid_rst = rst;
+`endif
     always @(posedge clk) begin
-        if (rst)
+        if (valid_rst)
             valid_q <= 5'b0;
         else
             valid_q <= {valid_q[3:0], issue_valid};

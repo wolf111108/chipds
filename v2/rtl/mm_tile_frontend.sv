@@ -57,9 +57,17 @@ module mm_tile_frontend #(
     reg [3:0]            last_lane_q;
 
     // Only the command capture registers consume this physical input branch.
+    wire [PAIR_W-1:0] capture_bank;
+    wire capture_skip, valid_rst;
     wire [1:0] capture_plane;
     wire [K_AW-1:0] capture_k_last;
 `ifdef V2_BARE_L64_WRITE_BUFFERS
+    // The first IA read still uses run_bank directly on the command edge.
+    for (genvar cb=0; cb<PAIR_W; cb=cb+1) begin : g_bank_capture
+        mm_tile_input_delay u_delay (.din(run_bank[cb]), .dout(capture_bank[cb]));
+    end
+    mm_tile_input_delay u_skip_capture (.din(skip_enable), .dout(capture_skip));
+    mm_tile_input_delay u_valid_reset (.din(rst), .dout(valid_rst));
     for (genvar pb=0; pb<2; pb=pb+1) begin : g_plane_bit
         mm_tile_input_delay u_plane_buffer (.din(digit_plane[pb]), .dout(capture_plane[pb]));
     end
@@ -67,6 +75,9 @@ module mm_tile_frontend #(
         mm_tile_input_delay u_last_buffer (.din(k_last[kb]), .dout(capture_k_last[kb]));
     end
 `else
+    assign capture_bank = run_bank;
+    assign capture_skip = skip_enable;
+    assign valid_rst = rst;
     assign capture_plane = digit_plane;
     assign capture_k_last = k_last;
 `endif
@@ -232,7 +243,7 @@ module mm_tile_frontend #(
         reg [1:0] digit_plane_q;
         always @(posedge clk) begin
             valid_q <= schedule;
-            done_q <= !rst && last_scheduled_q;
+            done_q <= !valid_rst && last_scheduled_q;
             if (schedule) begin
                 digit_q <= window_digit[lane_index];
                 sign_q <= window_sign[lane_index];
@@ -316,26 +327,34 @@ module mm_tile_frontend #(
     // One cycle per retained K; a completely empty window advances in one
     // slot with the W port disabled. Prefetch overlaps mask consumption.
     always @(posedge clk) begin
-        if (rst) begin
+        if (valid_rst) begin
             pref_valid_q <= 1'b0;
             window_valid_q <= 1'b0;
             issue_valid <= 1'b0;
             last_scheduled_q <= 1'b0;
             frontend_done <= 1'b0;
         end else begin
+            if (read_a || take_pref)
+                pref_valid_q <= read_a;
+            if (can_replace)
+                window_valid_q <= pref_valid_q;
+            issue_valid <= issue_next;
+            last_scheduled_q <= window_valid_q && window_last_q && can_replace;
+            frontend_done <= done_next;
+        end
+    end
+
+    always @(posedge clk) begin
+        if (!rst) begin
             if (start) begin
-                bank_q <= run_bank;
-                skip_q <= skip_enable;
+                bank_q <= capture_bank;
+                skip_q <= capture_skip;
                 plane_q <= capture_plane;
                 last_window_q <= WINDOW_AW'(capture_k_last >> 4);
                 last_lane_q <= 4'(capture_k_last);
             end
             if (read_a)
                 pref_window_q <= next_window;
-            if (read_a || take_pref)
-                pref_valid_q <= read_a;
-            if (can_replace)
-                window_valid_q <= pref_valid_q;
             if (take_pref) begin
                 window_q <= pref_window_q;
                 window_last_q <= pref_last;
@@ -343,14 +362,11 @@ module mm_tile_frontend #(
             end else if (schedule) begin
                 remaining_q <= after_issue;
             end
-            issue_valid <= issue_next;
             if (issue_next) begin
                 issue_digit <= digit_next;
                 issue_sign <= sign_next;
                 issue_plane <= plane_next;
             end
-            last_scheduled_q <= window_valid_q && window_last_q && can_replace;
-            frontend_done <= done_next;
         end
     end
 endmodule

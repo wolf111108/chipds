@@ -71,6 +71,12 @@ module v2_gemm_core #(
     localparam [1:0] ST_ISSUE = 2'd1;
     localparam [1:0] ST_TAIL = 2'd2;
     localparam [1:0] ST_DRAIN = 2'd3;
+    wire state_rst;
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+    mm_tile_input_delay u_state_reset (.din(rst), .dout(state_rst));
+`else
+    assign state_rst = rst;
+`endif
     reg [1:0] core_cs;
     reg [1:0] core_ns;
     wire frontend_done;
@@ -98,12 +104,25 @@ module v2_gemm_core #(
 `ifdef V2_SOFT16_PLANE
     // One accepted compute owns the partials until its drain is accepted.
     reg partial_pending;
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+    // Only the ownership FF uses this compute branch. Both commands asserted
+    // together are rejected by cmd_ready, so ownership holds in that case.
+    wire pending_compute;
+    mm_tile_input_delay u_pending_compute (.din(compute), .dout(pending_compute));
+    always @(posedge clk) begin
+        if (state_rst)
+            partial_pending <= 1'b0;
+        else if (core_cs == ST_IDLE && (pending_compute ^ drain))
+            partial_pending <= pending_compute;
+    end
+`else
     always @(posedge clk) begin
         if (rst || drain_start)
             partial_pending <= 1'b0;
         else if (compute_start)
             partial_pending <= 1'b1;
     end
+`endif
     assign cmd_ready = (core_cs == ST_IDLE) && !rst &&
                        !(compute && partial_pending) && !(drain && !partial_pending);
 `else
@@ -137,7 +156,7 @@ module v2_gemm_core #(
     end
 
     always @(posedge clk) begin
-        if (rst) begin
+        if (state_rst) begin
             core_cs <= ST_IDLE;
             compute_done <= 1'b0;
             drain_done <= 1'b0;
