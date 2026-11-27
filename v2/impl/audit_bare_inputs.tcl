@@ -6,7 +6,7 @@ if {[get_property TOP [current_design]] ne "v2_gemm_core"} {error "Expected bare
 file mkdir $out
 set f [open [file join $out input_fanout.tsv] w]
 puts $f "port\tendpoint\thold_ns\tsetup_ns"
-foreach pattern {rst compute compute_bank* skip_enable out_ready digit_plane* k_last* cfg_col* cfg_exp* weight_we weight_addr* weight_bank* weight_data*} {
+foreach pattern {rst compute drain compute_bank* skip_enable out_ready digit_plane* k_last* cfg_col* cfg_exp* weight_we weight_addr* weight_bank* weight_data*} {
     set ports [get_ports $pattern]
     if {![llength $ports]} {error "Missing $pattern"}
     foreach port $ports {

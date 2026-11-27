@@ -91,7 +91,14 @@ module v2_pe_array #(
                 for (offset = 0; offset < NC; offset = offset + 1) begin : g_col_enable
                     assign shift_col[offset] = column_shift[col_base + offset];
                 end
-                v2_pe_cluster #(.NC(NC)) u_cluster (
+                // Bare L64 route 0b9addb: only these clear_e5 sinks had
+                // negative hold. Other sinks on the same reset taps pass.
+                localparam bit PAD_CLEAR = P == 8 && C == 256 && DRAIN_LANES == 64 &&
+                    ((pair_index == 0 && (col_base == 177 || col_base == 246)) ||
+                     (pair_index == 1 && (col_base == 87  || col_base == 246)) ||
+                     (pair_index == 2 && (col_base == 66  || col_base == 87))  ||
+                     (pair_index == 3 && col_base == 87));
+                v2_pe_cluster #(.NC(NC), .PAD_CLEAR(PAD_CLEAR)) u_cluster (
                     .clk(clk),
                     .rst(cluster_reset[col_base/24]),
                     .acc_clear(acc_clear),

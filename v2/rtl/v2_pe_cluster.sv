@@ -9,7 +9,8 @@
 `timescale 1ns/1ps
 `default_nettype none
 module v2_pe_cluster #(
-    parameter integer NC = 3
+    parameter integer NC = 3,
+    parameter bit PAD_CLEAR = 1'b0
 ) (
     input  wire                   clk,       // Rising edge.
     input  wire                   rst,       // Synchronous clear/flush.
@@ -31,6 +32,17 @@ module v2_pe_cluster #(
     // One control driver per physical packing cluster, even for an all-zero tile.
     (* DONT_TOUCH = "yes" *) reg clear_e5;
     (* DONT_TOUCH = "yes" *) reg valid_e5;
+    wire clear_rst;
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+    if (PAD_CLEAR) begin : g_pad_clear
+        // The shared reset branch already supplies the first LUT stage.
+        mm_tile_input_delay #(.STAGES(5)) u_delay (.din(rst), .dout(clear_rst));
+    end else begin : g_direct_clear
+        assign clear_rst = rst;
+    end
+`else
+    assign clear_rst = rst;
+`endif
     wire [6*2*NC-1:0] magnitudes_e3;
     genvar row, col;
     generate
@@ -50,7 +62,7 @@ module v2_pe_cluster #(
         signs_e1 <= {act_neg, weight_neg};
         signs_e2 <= signs_e1;
         signs_e3 <= signs_e2;
-        clear_e5 <= rst || acc_clear;
+        clear_e5 <= clear_rst || acc_clear;
         valid_e5 <= !rst && valid_e4;
     end
 

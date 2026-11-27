@@ -105,14 +105,15 @@ module v2_gemm_core #(
     // One accepted compute owns the partials until its drain is accepted.
     reg partial_pending;
 `ifdef V2_BARE_L64_WRITE_BUFFERS
-    // Only the ownership FF uses this compute branch. Both commands asserted
+    // Only the ownership FF uses these command branches. Both commands asserted
     // together are rejected by cmd_ready, so ownership holds in that case.
-    wire pending_compute;
+    wire pending_compute, pending_drain;
+    mm_tile_input_delay u_pending_drain (.din(drain), .dout(pending_drain));
     mm_tile_input_delay u_pending_compute (.din(compute), .dout(pending_compute));
     always @(posedge clk) begin
         if (state_rst)
             partial_pending <= 1'b0;
-        else if (core_cs == ST_IDLE && (pending_compute ^ drain))
+        else if (core_cs == ST_IDLE && (pending_compute ^ pending_drain))
             partial_pending <= pending_compute;
     end
 `else
