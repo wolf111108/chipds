@@ -1,0 +1,27 @@
+--- build/scale-addr-im1991iw/source/v2/rtl/mm_tile_frontend.sv	2026-11-25 12:41:35.527858000 +0800
++++ build/ia-write-nou5s5xw/source/v2/rtl/mm_tile_frontend.sv	2026-11-27 02:40:06.852050000 +0800
+@@ -115,6 +115,15 @@
+     // Address k is stored in stripe (k mod 16), row floor(k/16). Each
+     // stripe has one independent write enable and a synchronous read port.
+     // The external interface can write K positions in any order.
++
++    wire [8*P-1:0] ia_write_data [0:(WINDOW_SIZE+3)/4-1];
++    for (genvar block_id=0; block_id<(WINDOW_SIZE+3)/4; block_id=block_id+1) begin : g_ia_data_block
++        for (genvar b=0; b<8*P; b=b+1) begin : g_bit
++            (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_data_buffer (
++                .I0(act_data[b]), .O(ia_write_data[block_id][b])
++            );
++        end
++    end
+     genvar lane;
+     genvar token;
+     generate
+@@ -131,7 +140,7 @@
+                 ) u_mm_tile_ram_act (
+                     .clk(clk),
+                     .wr_en(act_we && (4'(act_addr) == 4'(lane))),
+-                    .wr_bank(act_bank), .wr_addr(write_a_window), .wr_data(act_data),
++                    .wr_bank(act_bank), .wr_addr(write_a_window), .wr_data(ia_write_data[lane/4]),
+                     .rd_en(read_a), .rd_bank(read_a_bank), .rd_addr(read_a_window),
+                     .rd_data(act_row)
+                 );
