@@ -103,7 +103,13 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     if {$registered} {lappend files [file join $v2 impl ${top}.sv]}
     add_files -norecurse $files
     foreach f [get_files -quiet *.v] {set_property file_type SystemVerilog $f}
-    if {$soft16} {set_property verilog_define {V2_SOFT16_PLANE} [current_fileset]}
+    if {$soft16} {
+        set defines {V2_SOFT16_PLANE}
+        if {!$registered && $row_drain_lanes == 64} {
+            lappend defines V2_BARE_L64_WRITE_BUFFERS
+        }
+        set_property verilog_define $defines [current_fileset]
+    }
     set_property top $top [current_fileset]
     add_files -fileset constrs_1 -norecurse [file normalize $xdc_file]
     set generics [list P=$p C=$c K_MAX=$k ROW_DRAIN_LANES=$row_drain_lanes]

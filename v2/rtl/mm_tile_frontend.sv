@@ -115,6 +115,30 @@ module mm_tile_frontend #(
     // Address k is stored in stripe (k mod 16), row floor(k/16). Each
     // stripe has one independent write enable and a synchronous read port.
     // The external interface can write K positions in any order.
+    // Four adjacent K stripes share local copies of their BRAM write inputs.
+    // Keep the low four address bits on the original stripe-enable path.
+    localparam integer WRITE_BLOCKS = (WINDOW_SIZE+3)/4;
+    wire [8*P-1:0] ia_write_data [0:WRITE_BLOCKS-1];
+    wire [A_RAM_AW+A_BANK_W-1:0] ia_write_row [0:WRITE_BLOCKS-1];
+    wire [A_RAM_AW+A_BANK_W-1:0] write_row = {act_bank, write_a_window};
+    for (genvar block_id=0; block_id<WRITE_BLOCKS; block_id=block_id+1) begin : g_ia_data_block
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+        for (genvar b=0; b<8*P; b=b+1) begin : g_bit
+            (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_data_buffer (
+                .I0(act_data[b]), .O(ia_write_data[block_id][b])
+            );
+        end
+        for (genvar b=0; b<A_RAM_AW+A_BANK_W; b=b+1) begin : g_row_bit
+            (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_row_buffer (
+                .I0(write_row[b]), .O(ia_write_row[block_id][b])
+            );
+        end
+`else
+        assign ia_write_data[block_id] = act_data;
+        assign ia_write_row[block_id] = write_row;
+`endif
+    end
+
     genvar lane;
     genvar token;
     generate
@@ -131,7 +155,9 @@ module mm_tile_frontend #(
                 ) u_mm_tile_ram_act (
                     .clk(clk),
                     .wr_en(act_we && (4'(act_addr) == 4'(lane))),
-                    .wr_bank(act_bank), .wr_addr(write_a_window), .wr_data(act_data),
+                    .wr_bank(ia_write_row[lane/4][A_RAM_AW +: A_BANK_W]),
+                    .wr_addr(ia_write_row[lane/4][A_RAM_AW-1:0]),
+                    .wr_data(ia_write_data[lane/4]),
                     .rd_en(read_a), .rd_bank(read_a_bank), .rd_addr(read_a_window),
                     .rd_data(act_row)
                 );

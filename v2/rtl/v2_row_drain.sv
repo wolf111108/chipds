@@ -127,6 +127,21 @@ module v2_row_drain #(
     wire [LANES-1:0] converted_valid;
     wire push = converted_valid[0]; // Every lane shares read_valid_q and rst.
 
+    // One identity LUT per address bit per eight lanes.
+    // Only the memory write subscript consumes the buffered net.
+    wire [GROUP_W-1:0] scale_write_address [0:(LANES+7)/8-1];
+    for (genvar block_idx=0; block_idx<(LANES+7)/8; block_idx=block_idx+1) begin : g_write_addr_block
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+        for (genvar addr_bit=0; addr_bit<GROUP_W; addr_bit=addr_bit+1) begin : g_write_addr_bit
+            (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_addr_buffer (
+                .I0(cfg_group[addr_bit]), .O(scale_write_address[block_idx][addr_bit])
+            );
+        end
+`else
+        assign scale_write_address[block_idx] = cfg_group;
+`endif
+    end
+
     genvar lane;
     generate for (lane = 0; lane < LANES; lane = lane + 1) begin : g_lane
         localparam integer CHANNELS_LEFT = C - lane*GROUPS;
@@ -150,7 +165,7 @@ module v2_row_drain #(
         );
         always @(posedge clk) begin
             if (write_lane)
-                scales[cfg_group] <= cfg_exp;
+                scales[scale_write_address[lane/8]] <= cfg_exp;
             // Sample this column's exponent once, alongside the first row.
             // A colliding config write takes effect immediately. The exponent
             // stays in exp_q until the first accepted row of the next group.
