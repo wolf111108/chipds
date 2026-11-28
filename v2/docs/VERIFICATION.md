@@ -1263,6 +1263,67 @@ channel 0 第一次 `row_shift` 生效之前的 `PE[row 7, channel 0]` 累加值
 `read_saif` 解析代价，稳态功耗可只截取数百拍窗口（`BW_SAIF_DURATION_NS` 已由环境变量控制）。
 [功耗回放原始报告](evidence/soft16_power2_bg50_724f633/README.md)
 
+### 裸核功耗回放：SAIF 注解通过，`report_switching_activity` 阻断
+
+`e90e26b` 新增 `--bare-dcp` 与 `freeze-core`，让 16 GB/s 功耗回放直接驱动已收敛的
+裸核网表。冻结、导出与门级回放全部通过，但**尚未取得 W / mJ 实测值**：流程在
+`read_saif` 之后的一行可选诊断命令处中断。
+
+| 项 | 结果 |
+| --- | --- |
+| `freeze-core` | ✅ DCP SHA256 `a7db1f1f…9edee920`，4 文件 0444 |
+| 导出 + 时序门禁 | ✅ WNS +0.104 / WHS +0.049，0 失败；114,309 网络 0 错误 |
+| dense 门级回放 | ✅ `BW_PASS`，7,657 拍，计数与 RTL 逐项一致 |
+| dense SAIF 采集 | ✅ `core.saif` 5,858,131,366 B |
+| **dense SAIF 注解** | ✅ **匹配 242,546 / 244,528（99.19 %）** |
+| **dense 功耗报告** | ❌ **两次中断于 `report_switching_activity`** |
+| **W / mJ** | **无** |
+
+**阻断点**是 `v2/sim/bandwidth/power.tcl` 的
+`report_switching_activity -file switching.rpt`，它没有给对象列表：
+
+```
+ERROR: [Vivado 12-1004] Please provide a list of objects.
+ERROR: [Common 17-39] 'report_switching_activity' failed due to earlier errors.
+```
+
+`help` 显示该命令需要位置参数 `<objects>...`。这是 **`df301c8` 引入的潜伏缺陷**，
+不是 `e90e26b` 造成的：`git show 66a39ff:v2/sim/bandwidth/power.tcl` 第 16 行已有此行，
+而 `--bare-dcp` 之前 `measure.py` 一律走 `registered_power.tcl`，从未执行过这条分支。
+补充测试的 `-all` 写法在同一位置报同样的错，**不能绕过**。
+
+**附带发现：`read_saif` 的 `-out_file` 是性能黑洞。** 第二次运行在同一份 SAIF 上省略
+该选项，墙钟从 **5 h 25 min 16 s** 降到 **6 min 47 s（48 倍）**，CPU 从 8 min 28 s 降到
+6 min 50 s，匹配率完全相同。根因是 NFS 小写：
+
+| 计数器 | 值 |
+| --- | ---: |
+| `wchar` | 4,297,664,989（4.30 GB 逻辑写入） |
+| `syscw` | 39,231,782（3,923 万次写系统调用） |
+| `write_bytes` | 115,336,081,408（115.3 GB 落盘） |
+| 平均每次 `write()` | **109.5 B** |
+| 写放大 | **26.8 ×** |
+
+NFS 最小分配块 4 KB，每次 110 字节的写占满一块，稳态 2,921 次/秒即 11.7 MB/s。
+CPU 占用仅 3.6 %，等待占 `read_saif` 墙钟的 97.4 %。
+`read_saif` 帮助确认省略该选项时信息不落盘，因此改为按需启用：
+
+```tcl
+set saif_args [list -strip_path tb_bw/core]
+if {[info exists ::env(BW_SAIF_MATCH)] && $::env(BW_SAIF_MATCH) ne ""} {
+    lappend saif_args -out_file $::env(BW_SAIF_MATCH)
+}
+eval read_saif $saif_args core.saif
+```
+
+该改动已验证（Tcl `info complete` = 1；未设置 / 设值 / 空串三种状态构造出的命令均正确），
+并同时省掉每次 **6.55 GiB** 的无用输出文件。
+
+`report_switching_activity` 一行**保持原样**并加注释指向证据目录，使缺陷可见。
+论文取数所需的「活动回注覆盖」证据由 `power.log` 的 `Design nets matched` 提供，
+层次分解由 `power_hier.rpt` 提供，均不依赖 `switching.rpt`。
+[裸核功耗回放问题记录](evidence/soft16_power_activity_dump_e90e26b/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。

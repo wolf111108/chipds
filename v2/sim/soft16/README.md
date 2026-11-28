@@ -52,7 +52,9 @@ python3 v2/sim/soft16/measure.py power build/soft16-l64-bw --bare-dcp "$dcp"
 
 短测取第 0 步的前两个 tile。全量沿用 560 个 tile 的 BG50 输入与 16 GB/s dense/skip RTL 计数。脚本在冻结的 DCP 上验证时钟、setup 和 hold，导出功能网表，沿 `tb_bw/core` 的实际端口驱动与读出。两个模式各用独立 SAIF，从首次输入服务到末次 drain_done 计时。采集、回注均对应裸核根层次，输出端始终 ready，缩放指数为 0。每拍比对 ACC、FP32、坐标和掩码，且门级计数须逐项匹配 RTL。功耗为功能活动驱动的 post-route 估计。用各模式的动态功耗乘以自己的端到端时间计算动态能耗。
 
-短测输出在 `build/power2-bare-66a39ff`，全量在 `build/soft16-l64-bw/power16_bare`。各自的 `power.csv` 汇总 W、ms、mJ，`inputs.json` 记录 DCP 和向量哈希。引用结果前检查每个模式的 `saif_match.rpt`、`switching.rpt`（工具支持时）、`power.rpt` 和 `power_hier.rpt` 的活动回注与层次功耗。
+短测输出在 `build/power2-bare-66a39ff`，全量在 `build/soft16-l64-bw/power16_bare`。各自的 `power.csv` 汇总 W、ms、mJ，`inputs.json` 记录 DCP 和向量哈希。引用结果前检查每个模式的 `switching.rpt`（工具支持时）、`power.rpt` 和 `power_hier.rpt` 的活动回注与层次功耗。
+
+`read_saif` 默认不写未匹配网表清单：该清单只随设计规模增长、与活动无关，在完整核上可达数 GB，并且每跑一次都会重新生成。只有排查回注失败时才需要它，设置 `BW_SAIF_MATCH=saif_match.rpt` 即可恢复原有输出。
 
 ## Registered DCP 的 16 GB/s 单核动态功耗
 
