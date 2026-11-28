@@ -1324,6 +1324,47 @@ eval read_saif $saif_args core.saif
 层次分解由 `power_hier.rpt` 提供，均不依赖 `switching.rpt`。
 [裸核功耗回放问题记录](evidence/soft16_power_activity_dump_e90e26b/README.md)
 
+### 裸核两 tile 功耗实测：dense 3.331 W / skip 3.738 W
+
+`d843a93` 修掉 `report_switching_activity` 的阻断（改为传显式探针列表），并把层次报告并入
+同一次 `report_power -hier`，于是一次 SAIF 注解即可同时得到摘要、层次、功耗值与探针报告。
+两模式共用同一份已收敛 DCP（`a7db1f1f…9edee920`），各自生成 SAIF（dense 5,858,131,366 B /
+skip 5,857,301,387 B）。`--resume` 复用已通过校验的采集，墙钟 **15 分 25 秒**。
+
+| 项 | dense | skip |
+| --- | ---: | ---: |
+| **核心动态功耗** | **3.331 W** | **3.738 W** |
+| 总片上功耗（含静态） | 3.712 W | 4.124 W |
+| 拍数 | 7,377 | 4,535 |
+| **端到端延迟** | **0.036885 ms** | **0.022675 ms** |
+| **动态能耗** | **0.122864 mJ** | **0.084759 mJ** |
+| SAIF 匹配 | 99 %（242,546 / 244,528） | 同 |
+
+`component_status.txt` = `All requested hierarchy rows resolved.`，组件表合计与
+`Dynamic (W)` 精确相等，`u_v2_pe_array` 层次值 1.954 W 与组件表 1954.0 mW 一致。
+
+**组件分解**：PE array **58.66 % / 62.23 %**、Weight buffer **31.67 % / 28.25 %**，
+两者合计 **90.3 % / 90.5 %**；其余为 dequant 3.8 / 3.4 %、drain 2.6 / 2.3 %、
+sparse frontend 2.7 / 2.9 %、IA buffer 0.5 / 0.9 %。
+
+**skip 功耗高 12.2 % 但能耗低 31.0 %**：PE 与 IA 的单位时间翻转率上升
+（PE 占比 58.66 → 62.23 %，IA 18 → 34 mW），权重缓冲几乎不变（1055 → 1056 mW），
+而周期数从 7,377 降到 4,535。节省的 38.105 µJ 中 PE 19.331 µJ、权重 14.969 µJ。
+
+**未解决**：`pe_dsp` 探针为 0（`NO_PROBES`），另三组 `ia_bram` 8 / `weight_bram` 2 /
+`drain` 16 全部 `OK`。根因已在 DCP 上逐层实测确定，是**「取前两根引脚」这一启发式对总线引脚无效**，
+两层原因叠加：(1) `P*` 前缀 glob 同时命中 `PATTERNBDETECT`/`PATTERNDETECT`，二者字母序最前且未连接；
+(2) 即使精确匹配 `P`，`get_pins $c/P` 返回的 48 根位引脚按 `P[47]→P[0]` 降序排列，
+而本设计只接了 `P[35:0]`（`.P({NLW_..._UNCONNECTED[47:36], …})`），`lrange 0 1` 取到的
+`P[47]`/`P[46]` 恰好都无连接。`P[20]` 实测有 1 个网络，48 根位引脚合计 36 个网络。
+**不影响** `power.csv`、`component_power.csv`、99.19 % 的回注覆盖与「全部层次行已解析」结论，
+仅缺 `activity_pe_dsp.rpt` 这一份人工抽查明细。
+
+适用范围：本结果是**连续 2 个 tile**，论文中须与完整 **560 tile** 回放区分。
+以两 tile 稳态功率乘完整延迟外推为 dense ≈28.71 mJ、skip ≈17.41 mJ，**属外推不属实测**；
+完整回放受 SAIF 体积（≈1.29 TB）与门级仿真（≈125–155 h）限制，本机无法执行。
+[裸核两 tile 功耗原始报告](evidence/soft16_power_bare_2tile_d843a93/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
