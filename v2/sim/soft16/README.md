@@ -37,7 +37,24 @@ metrics.csv 与控制台报告同一带宽下的端到端加速比（dense 周�
 | core_dynamic_w | routed core 功能网表 SAIF 驱动的 Vivado 动态功耗估计，包含核内 BRAM |
 | energy_mj | core_dynamic_w × latency_ms |
 
-## 16 GB/s 单核动态功耗
+## 裸核收敛 DCP 的 16 GB/s 单核功耗
+
+在实验机的仓库根目录加载 Vivado 2018.3 和 VCS 环境。先把 `66a39ff` 的本地 routed DCP 连同 config.txt、summary.csv 冻结到独立目录。freeze-core 比对已发布的布局布线配置与 timing 汇总，为本地复制品记录 SHA256，并以只读权限保存。冻结目录首次创建后可反复用于短测和全量测试。
+
+```bash
+source /home/lfwang/tools/Xilinx/Vivado/2018.3/settings64.sh
+python3 v2/sim/soft16/measure.py freeze-core \
+  build/soft16-core-66a39ff/v2_gemm_core_routed.dcp build/frozen-66a39ff
+dcp=build/frozen-66a39ff/v2_gemm_core_routed.dcp
+python3 v2/sim/soft16/measure.py power2 build/soft16-l64-bw build/power2-bare-66a39ff --bare-dcp "$dcp" &&
+python3 v2/sim/soft16/measure.py power build/soft16-l64-bw --bare-dcp "$dcp"
+```
+
+短测取第 0 步的前两个 tile。全量沿用 560 个 tile 的 BG50 输入与 16 GB/s dense/skip RTL 计数。脚本在冻结的 DCP 上验证时钟、setup 和 hold，导出功能网表，沿 `tb_bw/core` 的实际端口驱动与读出。两个模式各用独立 SAIF，从首次输入服务到末次 drain_done 计时。采集、回注均对应裸核根层次，输出端始终 ready，缩放指数为 0。每拍比对 ACC、FP32、坐标和掩码，且门级计数须逐项匹配 RTL。功耗为功能活动驱动的 post-route 估计。用各模式的动态功耗乘以自己的端到端时间计算动态能耗。
+
+短测输出在 `build/power2-bare-66a39ff`，全量在 `build/soft16-l64-bw/power16_bare`。各自的 `power.csv` 汇总 W、ms、mJ，`inputs.json` 记录 DCP 和向量哈希。引用结果前检查每个模式的 `saif_match.rpt`、`switching.rpt`（工具支持时）、`power.rpt` 和 `power_hier.rpt` 的活动回注与层次功耗。
+
+## Registered DCP 的 16 GB/s 单核动态功耗
 
 复用原先 `--soft16-plane` 生成的 64 路板级 routed DCP 及同目录的 config.txt、summary.csv。使用 Vivado 2018.3/XSim，先加载 settings64.sh。在仓库根目录运行：
 

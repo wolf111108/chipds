@@ -5,6 +5,8 @@ import csv
 import hashlib
 import json
 import os
+import shutil
+import tempfile
 from pathlib import Path
 import subprocess
 import sys
@@ -122,12 +124,55 @@ def plusargs(tiles, mode, issues, rate):
     return [f'+tiles={tiles}',f'+skip={mode}',f'+issues={issues}',f'+gbps={rate}']
 
 
+def freeze_core(source, dest):
+    source = source.resolve(strict=True)
+    evidence = ROOT/'v2/docs/evidence/soft16_sync_clear_priority_66a39ff'
+    if source.name != 'v2_gemm_core_routed.dcp':
+        raise ValueError('expected bare routed DCP')
+    cfg = (source.parent/'config.txt').read_text().splitlines()
+    required = {'tool=2018.3', 'part=xc7vx690tffg1761-2', 'top=v2_gemm_core',
+                'generics=P=8 C=256 K_MAX=768 ROW_DRAIN_LANES=64 RESIDENT_TILES=2',
+                'period_ns=5.000', 'acc_placement=soft16'}
+    if not required.issubset(cfg):
+        raise ValueError('unexpected bare route configuration')
+    def summary(path):
+        with path.open() as f:
+            return list(csv.DictReader(f))
+    if summary(source.parent/'summary.csv') != summary(evidence/'summary.csv'):
+        raise ValueError('route summary differs from the published 66a39ff result')
+    dest = dest.resolve()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        raise FileExistsError(dest)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        stage = Path(tmp)/'freeze'
+        stage.mkdir()
+        for name in (source.name, 'config.txt', 'summary.csv'):
+            shutil.copyfile(source.parent/name, stage/name)
+        hashes = {p.name: digest(p) for p in stage.iterdir()}
+        if hashes[source.name] != digest(source):
+            raise ValueError('checkpoint changed during copy')
+        manifest = dict(source=str(source), route_revision='66a39ff', sha256=hashes)
+        (stage/'freeze.json').write_text(json.dumps(manifest, indent=2))
+        for p in stage.iterdir():
+            p.chmod(0o444)
+        stage.rename(dest)
+    print(f'Frozen {dest/source.name} SHA256 {hashes[source.name]}', flush=True)
+
+
 def power(args):
     out=args.out.resolve()
-    dcp=args.registered_dcp.resolve(strict=True)
+    bare = args.bare_dcp is not None
+    dcp = (args.bare_dcp if bare else args.registered_dcp).resolve(strict=True)
+    if bare:
+        manifest = json.loads((dcp.parent/'freeze.json').read_text())
+        if (manifest['route_revision'] != '66a39ff' or dcp.name != 'v2_gemm_core_routed.dcp' or
+                any(digest(dcp.parent/n) != manifest['sha256'][n]
+                    for n in (dcp.name, 'config.txt', 'summary.csv'))):
+            raise ValueError('frozen route failed integrity check')
     evidence=ROOT/'v2/docs/evidence/soft16_l64_a4d9244'
     cfg=(dcp.parent/'config.txt').read_text().splitlines()
-    if not {'top=v2_resident_registered','acc_placement=soft16',
+    if not bare and not {'top=v2_resident_registered','acc_placement=soft16',
             'generics=P=8 C=256 K_MAX=768 ROW_DRAIN_LANES=64'}.issubset(cfg):
         raise ValueError('expected the original --soft16-plane row64 registered DCP')
     with (dcp.parent/'summary.csv').open() as f:
@@ -179,15 +224,20 @@ def power(args):
             expected={r['mode']:r for r in csv.DictReader(f) if int(r['gbps'])==16}
         if [r['mode'] for r in rows]!=['dense','skip']:
             raise ValueError('missing RTL results for 16 GB/s dense and skip')
-        area=out/'power16_registered'
+        area=out/('power16_bare' if bare else 'power16_registered')
         area.mkdir(exist_ok=False)
-    report_script=HERE/'registered_power.tcl'
+    report_script=BW/'power.tcl' if bare else HERE/'registered_power.tcl'
     (area/'inputs.json').write_text(json.dumps(dict(dcp=str(dcp),dcp_sha256=digest(dcp),
         source_sha256=original['sha256'],tiles=tiles,issues=issues,
-        sha256={n:digest(out/n) for n in original['sha256']},gbps=16,scope='u_dut'),indent=2))
+        sha256={n:digest(out/n) for n in original['sha256']},gbps=16,scope='tb_bw/core' if bare else 'tb_bw/core/u_dut'),indent=2))
     command(['vivado','-mode','batch','-source',report_script,'-tclargs','export',dcp,area],
             area,area/'export.log')
-    write_adapter(area/'core.v',area/'fixture.svh')
+    env = dict(os.environ, SOFT_LANES='64', BW_TESTBENCH=str(HERE/'tb_stream.sv'))
+    if bare:
+        env.pop('BW_REGISTERED_POWER', None)
+    else:
+        env['BW_REGISTERED_POWER'] = str(report_script)
+        write_adapter(area/'core.v',area/'fixture.svh')
     for idx,row in enumerate(rows):
         mode=row['mode']
         orig=out/'16'/mode
@@ -214,8 +264,7 @@ def power(args):
         (dest/'metrics.txt').write_text(metrics)
         plus=plusargs(tiles,idx,issues[idx],16)
         command(['bash',BW/'power.sh',dcp,area,original['k'],16,start,end,*plus],
-                dest,dest/'power.log',env=dict(os.environ,SOFT_LANES='64',
-                BW_TESTBENCH=str(HERE/'tb_stream.sv'),BW_REGISTERED_POWER=str(report_script)))
+                dest,dest/'power.log',env=env)
         row['core_dynamic_w']=float((dest/'dynamic_w.txt').read_text())
         row['latency_ms']=(end-start)*CLOCK_PERIOD_NS/1e6
         row['energy_mj']=row['core_dynamic_w']*row['latency_ms']
@@ -235,13 +284,23 @@ def main():
         p.add_argument('--allow-subset',action='store_true')
     p=sub.add_parser('power')
     p.add_argument('out',type=Path)
-    p.add_argument('--registered-dcp',type=Path,required=True)
+    checkpoint = p.add_mutually_exclusive_group(required=True)
+    checkpoint.add_argument('--registered-dcp',type=Path)
+    checkpoint.add_argument('--bare-dcp',type=Path,help='checkpoint saved by freeze-core')
     p=sub.add_parser('power2',help='two consecutive BG50 tiles, RTL + registered gate power')
     p.add_argument('out',type=Path,help='existing complete row64 BG50 sweep directory')
     p.add_argument('output',type=Path,help='fresh two-tile result directory')
-    p.add_argument('--registered-dcp',type=Path,required=True)
+    checkpoint = p.add_mutually_exclusive_group(required=True)
+    checkpoint.add_argument('--registered-dcp',type=Path)
+    checkpoint.add_argument('--bare-dcp',type=Path,help='checkpoint saved by freeze-core')
     p.add_argument('--sim',choices=('vcs','iverilog'),default='vcs')
+    p=sub.add_parser('freeze-core',help='archive the closed bare core and hash its checkpoint')
+    p.add_argument('source',type=Path)
+    p.add_argument('dest',type=Path)
     args=parser.parse_args()
+    if args.action=='freeze-core':
+        freeze_core(args.source,args.dest)
+        return
     if args.action in ('power','power2'):
         power(args)
     else:
