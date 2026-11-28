@@ -1,0 +1,131 @@
+
+****** Vivado v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source /home/lfwang/lrn/chipds/v2/sim/bandwidth/power.tcl
+# lassign $argv operation checkpoint dest
+# open_checkpoint $checkpoint
+Command: open_checkpoint /home/lfwang/lrn/chipds/build/frozen-66a39ff/v2_gemm_core_routed.dcp
+
+Starting open_checkpoint Task
+
+Time (s): cpu = 00:00:00.03 ; elapsed = 00:00:00.07 . Memory (MB): peak = 1576.344 ; gain = 0.000 ; free physical = 77294 ; free virtual = 745668
+INFO: [Netlist 29-17] Analyzing 10543 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-479] Netlist was created with Vivado 2018.3
+INFO: [Device 21-403] Loading part xc7vx690tffg1761-2
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Timing 38-478] Restoring timing data from binary archive.
+INFO: [Timing 38-479] Binary timing data restore complete.
+INFO: [Project 1-856] Restoring constraints from binary archive.
+INFO: [Constraints 18-5170] The checkpoint was created with non-default parameter values which do not match the current Vivado settings.  Mismatching parameters are:
+  general.maxThreads
+INFO: [Project 1-853] Binary constraint restore complete.
+Reading XDEF placement.
+Reading placer database...
+Reading XDEF routing.
+Read XDEF File: Time (s): cpu = 00:00:04 ; elapsed = 00:00:05 . Memory (MB): peak = 3405.117 ; gain = 156.617 ; free physical = 75574 ; free virtual = 743949
+Restored from archive | CPU: 4.590000 secs | Memory: 159.751122 MB |
+Finished XDEF File Restore: Time (s): cpu = 00:00:04 ; elapsed = 00:00:05 . Memory (MB): peak = 3405.117 ; gain = 156.617 ; free physical = 75574 ; free virtual = 743949
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.02 . Memory (MB): peak = 3405.117 ; gain = 0.000 ; free physical = 75614 ; free virtual = 743989
+INFO: [Project 1-111] Unisim Transformation Summary:
+  A total of 767 instances were transformed.
+  RAM32M => RAM32M (RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMS32, RAMS32): 767 instances
+
+INFO: [Project 1-604] Checkpoint was created with Vivado v2018.3 (64-bit) build 2405991
+open_checkpoint: Time (s): cpu = 00:00:29 ; elapsed = 00:00:42 . Memory (MB): peak = 3405.117 ; gain = 1828.773 ; free physical = 75612 ; free virtual = 743987
+# if {[get_property TOP [current_design]] ne "v2_gemm_core"} {
+#     error "Expected a core-only v2_gemm_core routed checkpoint"
+# }
+# set clk [get_clocks -of_objects [get_ports clk]]
+# if {[llength $clk] != 1 || abs([get_property PERIOD $clk] - 5.0) > 0.001} {
+#     error "Expected a 5 ns core clock"
+# }
+# if {$operation eq "export"} {
+#     foreach type {max min} {
+#         set path [get_timing_paths -delay_type $type -max_paths 1]
+#         if {[llength $path] != 1 || [get_property SLACK $path] < 0} {
+#             error "Checkpoint fails $type timing"
+#         }
+#     }
+#     report_route_status -file [file join $dest route_status.rpt]
+#     report_timing_summary -file [file join $dest timing.rpt]
+#     write_verilog -mode funcsim -force [file join $dest core.v]
+# } elseif {$operation eq "report"} {
+#     # The unmatched-net listing grows with the design, not with the activity, and
+#     # reaches several gigabytes on a full core. It is only needed when diagnosing
+#     # a failed annotation, so it is written on request rather than every run.
+#     set saif_args [list -strip_path tb_bw/core]
+#     if {[info exists ::env(BW_SAIF_MATCH)] && $::env(BW_SAIF_MATCH) ne ""} {
+#         lappend saif_args -out_file $::env(BW_SAIF_MATCH)
+#     }
+#     eval read_saif $saif_args core.saif
+#     # One annotated design serves both the summary and the hierarchy.
+#     set options [list -hier power -return_string]
+#     if {![catch {help -args report_power} usage] && [string first "-hierarchical_depth" $usage] >= 0} {
+#         lappend options -hierarchical_depth 8
+#     }
+#     set report [report_power {*}$options]
+#     set f [open power.rpt w]
+#     puts $f $report
+#     close $f
+#     if {![regexp {\|\s*Dynamic\s*\(W\)\s*\|\s*([0-9.]+)} $report _ watts] || $watts <= 0} {
+#         error "No positive dynamic power value in report"
+#     }
+#     set matched [regexp -nocase {Design Nets Matched\s*\|\s*([1-9][0-9,]*)} $report]
+#     if {!$matched && [file exists vivado.log]} {
+#         set log [open vivado.log r]
+#         set matched [regexp -line -nocase {^INFO: \[Power 33-26\] Design nets matched = [1-9][0-9,]* of [0-9,]+} [read $log]]
+#         close $log
+#     }
+#     if {!$matched} {error "Missing positive SAIF match count in power.rpt and vivado.log"}
+#     file copy -force power.rpt power_hier.rpt
+#     set audit [open activity_status.tsv w]
+#     puts $audit "group\tprobes\tstatus"
+#     foreach {group filter pin} {
+#         ia_bram {REF_NAME =~ RAMB* && NAME =~ *u_mm_tile_ram_act*} EN*
+#         weight_bram {REF_NAME =~ RAMB* && NAME =~ *u_mm_tile_ram_weight*} EN*
+#         pe_dsp {REF_NAME =~ DSP48* && NAME =~ *u_v2_pe_array*} P*
+#         drain {REF_NAME =~ FD* && NAME =~ *u_row_drain*} D
+#     } {
+#         set probes {}
+#         foreach cell [lrange [get_cells -quiet -hier -filter $filter] 0 15] {
+#             set pins [get_pins -quiet -of_objects $cell -filter "DIRECTION != INOUT && REF_PIN_NAME =~ $pin"]
+#             foreach signal [lrange $pins 0 1] {
+#                 foreach net [get_nets -quiet -of_objects $signal] {lappend probes $net}
+#             }
+#         }
+#         set probes [lsort -unique $probes]
+#         set status NO_PROBES
+#         if {[llength $probes]} {
+#             set status OK
+#             if {[catch {report_switching_activity -file activity_${group}.rpt $probes} message]} {
+#                 set status "ERROR: $message"
+#             }
+#         }
+#         puts $audit "$group\t[llength $probes]\t$status"
+#     }
+#     close $audit
+#     set f [open dynamic_w.txt w]
+#     puts $f $watts
+#     close $f
+# } else {
+#     error "Unknown operation $operation"
+# }
+INFO: [Power 33-167] Parsing SAIF file core.saif
+WARNING: [Power 33-330] Read_saif is trying to annotate activities on clock net and this will be ignored. Users shall manually specify clock net frequency using sdc timing constraints(e.g. create_clock)
+INFO: [Power 33-177] SAIF annotation done from file core.saif
+INFO: [Power 33-26] Design nets matched = 242546 of 244528
+read_saif: Time (s): cpu = 00:06:46 ; elapsed = 00:06:42 . Memory (MB): peak = 4047.855 ; gain = 642.738 ; free physical = 75493 ; free virtual = 743876
+Command: report_power -hier power -return_string -hierarchical_depth 8
+99.189% of nets annotated
+Doing probabilistic computation for the remaining nets
+
+WARNING: [Timing 38-242] The property HD.CLK_SRC of clock port "clk" is not set. In out-of-context mode, this prevents timing estimation for clock delay/skew
+Resolution: Set the HD.CLK_SRC property of the out-of-context port to the location of the clock buffer instance in the top-level design
+3 Infos, 2 Warnings, 0 Critical Warnings and 0 Errors encountered.
+report_power completed successfully
+report_power: Time (s): cpu = 00:00:40 ; elapsed = 00:00:09 . Memory (MB): peak = 4143.117 ; gain = 95.262 ; free physical = 75385 ; free virtual = 743769
+INFO: [Common 17-206] Exiting Vivado at Sat Nov 28 19:55:12 2026...

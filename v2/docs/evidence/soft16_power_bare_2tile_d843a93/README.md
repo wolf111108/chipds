@@ -257,7 +257,7 @@ foreach net $picked {lappend probes $net}
 | `inputs.json` | 冻结 DCP 路径与 SHA256、向量哈希、tiles/issues/gbps、`scope=tb_bw/core` |
 | `resume_run.log` | `--resume` 完整运行输出（含两模式 W 与 mJ） |
 
-### `dense/`、`skip/`（各 6 文件）
+### `dense/`、`skip/`（各 10 文件）
 
 | 文件 | 内容 |
 | --- | --- |
@@ -267,10 +267,26 @@ foreach net $picked {lappend probes $net}
 | `activity_ia_bram.rpt` | IA BRAM 的 `EN*` 引脚活动率抽查 |
 | `activity_weight_bram.rpt` | 权重 BRAM 的 `EN*` 引脚活动率抽查 |
 | `activity_drain.rpt` | drain 寄存器 `D` 引脚活动率抽查 |
+| `gate.log` | 门级回放完整日志，末行 `BW_PASS`，含 `SAIF … close_saif end bytes=` |
+| `report_resume.log` | `--resume` 下该模式的完整 Vivado 报告日志 |
+| `metrics.txt` | 门级计数（与 `rtl/*_metrics.txt` 逐字节相同） |
+| `activity.tcl` | 实际执行的 SAIF 采集脚本 |
 
 `power_hier.rpt` 与 `power.rpt` 内容相同（`d843a93` 用同一次 `report_power -hier` 产出两份），为省体积未重复收录。
 
-**未提交**：`core.saif`（5.86 GB × 2）、`frozen-66a39ff/*.dcp`（62 MB）、`bw_gate.wdb`（193 MB）、`gate.log`（846 KB × 2，关键行已摘录于上）。
+### 其它
+
+| 文件 | 内容 |
+| --- | --- |
+| `export.log` | 导出阶段日志（时序门禁、`report_route_status`、`report_timing_summary`、`write_verilog`） |
+| `vivado.log` | 导出阶段 Vivado 完整日志 |
+| `timing.rpt` | 导出时复算的时序摘要（WNS +0.104 / WHS +0.049 / 0 失败 / 199,210 端点） |
+| `route_status.rpt` | 114,309 可布网络全通、0 路由错误 |
+| `rtl/dense_metrics.txt`、`rtl/skip_metrics.txt` | RTL 回放计数，用于与门级 `metrics.txt` 比对 |
+| `rtl/compile.log` | VCS 编译日志 |
+
+**未提交**：`core.saif`（5.86 GB × 2）、`frozen-66a39ff/*.dcp`（62 MB）、`bw_gate.wdb`（193 MB × 2）、`core.v`（69 MB）。
+这些均可由上方复现命令重新生成，且体积不适合入库。
 
 ---
 

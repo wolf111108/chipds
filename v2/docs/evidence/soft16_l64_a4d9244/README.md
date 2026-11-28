@@ -223,6 +223,7 @@ DRC（`route_routed_drc.rpt`）：`Violations found: 1021`，全部为警告或�
 | 文件 | 内容 |
 | --- | --- |
 | `metrics_sweep.csv` | 七点带宽 × 两模式共 14 行，含 `cycles_per_drain` 与 `drain_lanes` |
+| `sweep_raw/` | 14 组原始 RTL 回放日志与计数，见下节 |
 | `latency_ms.svg` / `pe_util_pct.svg` / `throughput_gmac_s.svg` | 三幅双折线图 |
 | `workload.json` | 输入清单与 issue 数 |
 | `console_sweep.log` | 定向回归 + 扫描的完整标准输出 |
@@ -237,6 +238,43 @@ DRC（`route_routed_drc.rpt`）：`Violations found: 1021`，全部为警告或�
 | `route_routed_fanout.rpt` / `route_routed_hierarchy.rpt` / `route_synth_hierarchy.rpt` | 扇出与层级 |
 | `route_placed_congestion.rpt` | 布局后拥塞 |
 | `route_vivado.log` / `console_route.log` | 完整工具日志 |
+
+### 扫描原始日志 `sweep_raw/`
+
+七个带宽点（2 / 4 / 8 / 16 / 32 / 64 / 128 GB/s）× 两种模式，每个组合一份目录：
+
+```
+sweep_raw/<gbps>/<mode>/{rtl.log, metrics.txt}
+sweep_raw/INDEX.tsv
+```
+
+| 文件 | 内容 |
+| --- | --- |
+| `rtl.log` | 该点的 VCS 回放标准输出，末行 `BW_PASS`（14/14 全部通过） |
+| `metrics.txt` | 十个整数：`start end issues compute drain loadonly control load_compute_overlap load_drain_overlap input_rows` |
+| `INDEX.tsv` | 14 行清单，列出 `bw_pass`、`rtl_log_bytes` 与完整 `metrics_fields` |
+
+**自洽性已验证**：14 组全部满足 `end − start == metrics_sweep.csv` 的 `cycles`。
+
+| gbps | mode | `end` | `start` | `end−start` | CSV `cycles` |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 2 | dense | 5,486,877 | 280 | 5,486,597 | 5,486,597 |
+| 2 | skip | 5,485,467 | 280 | 5,485,187 | 5,485,187 |
+| 4 | dense | 2,745,117 | 280 | 2,744,837 | 2,744,837 |
+| 4 | skip | 2,743,707 | 280 | 2,743,427 | 2,743,427 |
+| 8 | dense | 1,725,289 | 280 | 1,725,009 | 1,725,009 |
+| 8 | skip | 1,372,827 | 280 | 1,372,547 | 1,372,547 |
+| 16 | dense | 1,724,065 | 280 | **1,723,785** | 1,723,785 |
+| 16 | skip | 931,761 | 280 | **931,481** | 931,481 |
+| 32 | dense | 1,723,561 | 280 | 1,723,281 | 1,723,281 |
+| 32 | skip | 931,257 | 280 | 930,977 | 930,977 |
+| 64 | dense | 1,723,561 | 280 | 1,723,281 | 1,723,281 |
+| 64 | skip | 931,257 | 280 | 930,977 | 930,977 |
+| 128 | dense | 1,723,561 | 280 | 1,723,281 | 1,723,281 |
+| 128 | skip | 931,257 | 280 | 930,977 | 930,977 |
+
+起始拍固定为 280，故 `cycles` 与绝对 `end` 相差 280——引用时勿混用两者。
+表中 16 GB/s 的 `1,723,785` / `931,481` 就是端到端加速比 1.850585 的分子分母。
 
 检查点与仿真二进制未提交（`v2_resident_registered_routed.dcp` 58 MB、
 `build/soft16-l64-bw` 等）。

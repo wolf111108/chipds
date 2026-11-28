@@ -1,0 +1,81 @@
+
+****** Vivado v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source /home/lfwang/lrn/chipds/v2/sim/bandwidth/power.tcl
+# lassign $argv operation checkpoint dest
+# open_checkpoint $checkpoint
+Command: open_checkpoint /home/lfwang/lrn/chipds/build/frozen-66a39ff/v2_gemm_core_routed.dcp
+
+Starting open_checkpoint Task
+
+Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.07 . Memory (MB): peak = 1576.355 ; gain = 0.000 ; free physical = 75614 ; free virtual = 746035
+INFO: [Netlist 29-17] Analyzing 10543 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-479] Netlist was created with Vivado 2018.3
+INFO: [Device 21-403] Loading part xc7vx690tffg1761-2
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Timing 38-478] Restoring timing data from binary archive.
+INFO: [Timing 38-479] Binary timing data restore complete.
+INFO: [Project 1-856] Restoring constraints from binary archive.
+INFO: [Constraints 18-5170] The checkpoint was created with non-default parameter values which do not match the current Vivado settings.  Mismatching parameters are:
+  general.maxThreads
+INFO: [Project 1-853] Binary constraint restore complete.
+Reading XDEF placement.
+Reading placer database...
+Reading XDEF routing.
+Read XDEF File: Time (s): cpu = 00:00:04 ; elapsed = 00:00:05 . Memory (MB): peak = 3405.129 ; gain = 156.617 ; free physical = 73814 ; free virtual = 744236
+Restored from archive | CPU: 4.520000 secs | Memory: 159.751122 MB |
+Finished XDEF File Restore: Time (s): cpu = 00:00:04 ; elapsed = 00:00:05 . Memory (MB): peak = 3405.129 ; gain = 156.617 ; free physical = 73814 ; free virtual = 744236
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.02 . Memory (MB): peak = 3405.129 ; gain = 0.000 ; free physical = 73850 ; free virtual = 744272
+INFO: [Project 1-111] Unisim Transformation Summary:
+  A total of 767 instances were transformed.
+  RAM32M => RAM32M (RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMS32, RAMS32): 767 instances
+
+INFO: [Project 1-604] Checkpoint was created with Vivado v2018.3 (64-bit) build 2405991
+open_checkpoint: Time (s): cpu = 00:00:30 ; elapsed = 00:00:42 . Memory (MB): peak = 3405.129 ; gain = 1828.773 ; free physical = 73849 ; free virtual = 744271
+# if {[get_property TOP [current_design]] ne "v2_gemm_core"} {
+#     error "Expected a core-only v2_gemm_core routed checkpoint"
+# }
+# set clk [get_clocks -of_objects [get_ports clk]]
+# if {[llength $clk] != 1 || abs([get_property PERIOD $clk] - 5.0) > 0.001} {
+#     error "Expected a 5 ns core clock"
+# }
+# if {$operation eq "export"} {
+#     foreach type {max min} {
+#         set path [get_timing_paths -delay_type $type -max_paths 1]
+#         if {[llength $path] != 1 || [get_property SLACK $path] < 0} {
+#             error "Checkpoint fails $type timing"
+#         }
+#     }
+#     report_route_status -file [file join $dest route_status.rpt]
+#     report_timing_summary -file [file join $dest timing.rpt]
+#     write_verilog -mode funcsim -force [file join $dest core.v]
+# } elseif {$operation eq "report"} {
+#     read_saif -strip_path tb_bw/core -out_file saif_match.rpt core.saif
+#     if {[llength [info commands report_switching_activity]]} {report_switching_activity -file switching.rpt}
+#     set report [report_power -return_string]
+#     set f [open power.rpt w]
+#     puts $f $report
+#     close $f
+#     if {![regexp {\|\s*Dynamic\s*\(W\)\s*\|\s*([0-9.]+)} $report _ watts] || $watts <= 0} {
+#         error "No positive dynamic power value in report"
+#     }
+#     if {![regexp -nocase {Design Nets Matched\s*\|\s*([1-9][0-9,]*)} $report]} {
+#         error "No matched design nets in power report; inspect saif_match.rpt"
+#     }
+#     report_power -hier power -file power_hier.rpt
+#     set f [open dynamic_w.txt w]
+#     puts $f $watts
+#     close $f
+# } else {
+#     error "Unknown operation $operation"
+# }
+WARNING: [Timing 38-242] The property HD.CLK_SRC of clock port "clk" is not set. In out-of-context mode, this prevents timing estimation for clock delay/skew
+Resolution: Set the HD.CLK_SRC property of the out-of-context port to the location of the clock buffer instance in the top-level design
+get_timing_paths: Time (s): cpu = 00:00:25 ; elapsed = 00:00:05 . Memory (MB): peak = 3471.156 ; gain = 66.027 ; free physical = 73616 ; free virtual = 744039
+report_route_status: Time (s): cpu = 00:00:08 ; elapsed = 00:00:06 . Memory (MB): peak = 3670.512 ; gain = 199.355 ; free physical = 73564 ; free virtual = 743987
+write_verilog: Time (s): cpu = 00:00:03 ; elapsed = 00:00:08 . Memory (MB): peak = 3695.500 ; gain = 0.000 ; free physical = 73486 ; free virtual = 743974
+INFO: [Common 17-206] Exiting Vivado at Sat Nov 28 10:37:20 2026...
