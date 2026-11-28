@@ -1124,6 +1124,87 @@ Slack (MET) : +0.049ns
 再回来处理 `valid_e5`，否则可能「修好 hold 却打穿 setup」。
 [分组清零支路原始报告](evidence/soft16_group_clear_reset_3e4609e/README.md)
 
+### 同步清零优先级：全核 14 条 hold 链清零，setup WNS +0.104
+
+`66a39ff` 没有新增任何缓冲，反而**减少 50 个 LUT1**。做法是识别出 `valid_e5` 与
+`clear_e5` 之间**已存在的语义优先级**：`v2_pe_acc` 的 soft16 分支本身是
+`if (clear) … else if (row_shift) … else if (enable)`，`clear` 最高。
+而 `valid_e5` 的**唯一消费者**是全仓库一处的 `.enable(valid_e5)`
+（`v2_pe_cluster.sv:122`）。复位沿同拍 `clear_e5 ← 1` 与 `valid_e5 ← valid_e4`
+一起被捕获，下一拍累加器先看 `clear_e5` 写 0，`valid_e5` 的取值被完全屏蔽。
+
+| 项 | `3e4609e` | **`66a39ff`** | 判定 |
+| --- | ---: | ---: | --- |
+| **Setup WNS** | +0.049 | **+0.104** | ✅ 翻倍 |
+| **Setup 失败端点** | 0 | **0** | ✅ |
+| **Hold WHS** | −0.414 | **+0.049** | ✅ 由负转正 |
+| **Hold THS** | −1.174 | **0.000** | ✅ 归零 |
+| **Hold 失败端点** | **3** | **0** | ✅ 归零 |
+| WPWS / 脉宽失败 | 1.732 / 0 | **1.732 / 0** | ✅ |
+| 布线 / 路由错误 | 114,382 全通 | **114,309 全通 / 0** | ✅ |
+| **LUT1** | 7,986 | **7,936** | −50 |
+| Slice LUT | 65,734（15.17 %） | **65,636（15.15 %）** | −98 |
+| DRC 条目 | 1,022 | **1,022（逐条相同）** | ✅ 无新增 |
+
+**六类分解全部为正、无违例：** setup internal +0.104 / input +0.122 / output +0.325；
+hold internal **+0.049** / input +0.054 / output +0.397。
+六份 `routed_*.rpt` 的 `Slack (VIOLATED)` 计数**全部为 0**。
+
+**两处 RTL 改动**（`v2_pe_cluster.sv` + `v2_pe_array.sv`，共 +10 / −10）：
+
+```systemverilog
+// v2_pe_cluster.sv：soft16 分支去掉复位项
+`ifdef V2_SOFT16_PLANE
+        valid_e5 <= valid_e4;
+`else
+        valid_e5 <= !rst && valid_e4;
+`endif
+
+// v2_pe_array.sv：删除 44 个 u_reset_buffer，rst 直接给 cluster
+                .rst(rst),   // 原本 cluster_reset[col_base/24]
+```
+
+**复位窗口余量**：`valid_reset`（清 `valid_q`）是 `rst` 的 6 级延迟，`clear_e5` 是
+`rst` 的 5 级延迟（4 级 `u_clear_reset` + 1 级寄存）。`clear_e5` 比 `valid_e5` 迟到 1 拍；
+即便 `rst` 在中途断言，落在「`valid_e5` 已为 1、`clear_e5` 未到」窗口内的累加也会被
+随后到来的 `clear_e5` 抹掉，`rst` 宽度 ≥ 3 拍即无残留。
+
+**全扇出审计**（`audit/input_fanout.tsv`，24,709 端点，非最差 N 条）：
+**hold < 0 为 0、setup < 0 为 0**。`rst` 组 3,771 端点 min_hold **+0.064** /
+min_setup **+0.122**；最薄端口 `cfg_col[5]` / `cfg_col[6]` **+0.054**。
+
+**LUT1 精确对账 7,986 → 7,936（净 −50）**，归一化集合差分（`lut1_diff.tsv`）：
+
+| 归一化实例名 | 删 | 增 | 净 |
+| --- | ---: | ---: | ---: |
+| `g_pair[*].g_reset_block[*].u_reset_buffer` | 44 | 0 | **−44** |
+| `g_pack[*].u_cluster/valid_e5_i_1` | 5 | 0 | **−5** |
+| `g_lane[*].u_dequant/byte_shift_q[*]_i_1` | 32 | 31 | **−1** |
+| `g_lane[*].u_dequant/exponent_q[*]_i_{2,3}` | 56 | 56 | 0（复制编号平移） |
+
+`u_clear_reset` 仍是精确 **176**（44 × 4，分组清零支路完整保留）、`u_valid_reset` 12、
+`g_bank_capture` 138、`u_pending_*` 12 —— 其它缓冲组一个都没动。
+`valid_e5_i_1` 的 5 个反相器全部消失，反证新分支确实被编译（`route.tcl:107` 在
+soft16 分支 `set defines {V2_SOFT16_PLANE}`）。
+
+**最差路径换人（关键）**：删掉缓冲后布局重排，`3e4609e` 那条 0 逻辑级、
+布线占 93.9 % 的 `rd_row_q_reg → weight BRAM ADDRBWRADDR` 路径**直接被甩出瓶颈位**，
+无需任何 place 约束。新最差为
+`u_mm_tile_ram_act/memory_reg_3/CLKBWRCLK → remaining_q_reg[9]/D`，
+4.668 ns（logic 1.972 / route 2.696 = 57.8 %，**4 逻辑级** LUT5×1 + LUT6×3），
+有逻辑可优化，不是纯距离。
+
+**各阶段轨迹**：placed **−0.054** → opt **+0.893** → physopt **+0.110** → routed **+0.104**，
+与历史各轮相同形态（布线从 opt 的乐观值上吃掉约 0.79 ns）。
+
+**功能回归 12/12 PASS**，默认配置 `issues`（15360 / 9979）与
+`overlapping_writes`（2262 / 1932 / 2226 / 1838）**与前七轮逐位相同**，
+证明去掉 `valid_e5` 的复位项没有改变任何有效周期的行为。
+
+结论：**`66a39ff` 在 200 MHz（5.000 ns）下全核 setup 与 hold 均满足**，
+hold 违例链 7,719 → 1,899 → 1,284 → 1,261 → 237 → 46 → 8 → 7 → 3 → **0** 全部清零。
+[同步清零优先级原始报告](evidence/soft16_sync_clear_priority_66a39ff/README.md)
+
 ### 两 tile 门级回放：适配器读到 6 个错位的 D 引脚
 
 ### 两 tile 门级回放：首个输出拍低 16 位相差 205
