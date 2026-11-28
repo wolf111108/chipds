@@ -52,7 +52,7 @@ python3 v2/sim/soft16/measure.py power build/soft16-l64-bw --bare-dcp "$dcp"
 
 短测取第 0 步的前两个 tile。全量沿用 560 个 tile 的 BG50 输入与 16 GB/s dense/skip RTL 计数。脚本在冻结的 DCP 上验证时钟、setup 和 hold，导出功能网表，沿 `tb_bw/core` 的实际端口驱动与读出。两个模式各用独立 SAIF，从首次输入服务到末次 drain_done 计时。采集、回注均对应裸核根层次，输出端始终 ready，缩放指数为 0。每拍比对 ACC、FP32、坐标和掩码，且门级计数须逐项匹配 RTL。功耗为功能活动驱动的 post-route 估计。用各模式的动态功耗乘以自己的端到端时间计算动态能耗。
 
-短测输出在 `build/power2-bare-66a39ff`，全量在 `build/soft16-l64-bw/power16_bare`。各自的 `power.csv` 汇总 W、ms、mJ，`inputs.json` 记录 DCP 和向量哈希。引用结果前检查每个模式的 `switching.rpt`（工具支持时）、`power.rpt` 和 `power_hier.rpt` 的活动回注与层次功耗。
+短测输出在 `build/power2-bare-66a39ff`，全量在 `build/soft16-l64-bw/power16_bare`。各自的 `power.csv` 汇总 W、ms、mJ，`inputs.json` 记录 DCP 和向量哈希。引用结果前检查每个模式的 `activity_status.tsv` 与 `activity_*.rpt`、`power.rpt` 和 `power_hier.rpt` 的活动回注与层次功耗。
 
 `read_saif` 默认不写未匹配网表清单：该清单只随设计规模增长、与活动无关，在完整核上可达数 GB，并且每跑一次都会重新生成。只有排查回注失败时才需要它，设置 `BW_SAIF_MATCH=saif_match.rpt` 即可恢复原有输出。
 
@@ -89,3 +89,18 @@ python3 v2/sim/soft16/measure.py power2 build/soft16-l64-bw build/power2-bg50 \
 用 `tail -f build/power2-bg50/dense/gate.log` 查看 SAIF 打开、逐层对象查询、分批注册、采样和关闭的时间戳及仿真计数。切换到 skip 后查看同目录结构。power.csv 给出两种模式的单核动态功耗与短测能量，各模式保留 core.saif、saif_match.rpt、power.rpt。两块的实际稀疏率可由 1−skip_issues/5760 计算；50% 是完整输入的组稀疏率。
 
 各模式目录还会为找到的 BRAM、DSP 和 drain 探针输出 activity_*.rpt。结合活动来源和 saif_match.rpt 判断回注覆盖。
+
+## 从已有裸核短测恢复并导出功能模块功耗
+
+等待已有门级进程结束，在同一个仓库根目录加载 Vivado 2018.3 环境，再运行：
+
+```bash
+python3 v2/sim/soft16/measure.py power2 build/soft16-l64-bw \
+  build/power2-bare-66a39ff --bare-dcp build/frozen-66a39ff/v2_gemm_core_routed.dcp --resume
+```
+
+每种模式采集一次整核活动。恢复时核验已发布的 DCP、向量哈希、门级 BW_PASS、关闭 SAIF 时的字节数和 RTL 计数，再复用该 SAIF 重做报告。缺少整个模式目录时，使用此前导出的网表启动该模式。保留未完成的目录会触发错误，便于检查现场。恢复入口用于已发布的两个 tile 配置。全量仍使用 `measure.py power`。
+
+`power.csv` 的平均动态功耗和能量覆盖各模式自己的端到端窗口。`component_power.csv` 输出 dense/skip 各模块的 mW、占总动态功耗百分比、µJ，以及 dense 减 skip 的 µJ。PE 含阵列内移位。前端扣除 IA 和 W 缓冲，排出模块扣除反量化器，其余动态功耗作为残差（含未分摊的公共资源）。器件静态功耗单看 `power.rpt`。层次读数受工具输出精度影响。缺失实例、工具给出的上限或无法分解的项留空，原因见 `component_status.txt`。单独重做表格用 `python3 v2/sim/soft16/component_power.py build/power2-bare-66a39ff`。
+
+对每个模式，先检查 `power.rpt` / `vivado.log` 的 SAIF 匹配，再检查 `activity_status.tsv` 和 IA/W BRAM、PE DSP、drain 四份 `activity_*.rpt` 的样本网及活动来源。OK 表示成功生成抽查报告。各模块使用同一次注解；抽查覆盖和层次功耗可分解性分别判断。短测数值只代表两块输入。

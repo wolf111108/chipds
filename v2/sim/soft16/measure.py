@@ -5,6 +5,7 @@ import csv
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -191,30 +192,48 @@ def power(args):
     smoke=args.action=='power2'
     if smoke:
         area=args.output.resolve()
-        area.mkdir(parents=True,exist_ok=False)
-        source=out
-        out=area/'rtl'
-        out.mkdir()
-        tiles=2
-        k=original['k']
-        for name in ('act.mem','weight.mem'):
-            with (source/name).open('rb') as src, (out/name).open('wb') as dst:
-                for _ in range(tiles*k):
-                    dst.write(src.readline())
-        issues=[4*k*tiles, make_reference(out,k,tiles,lanes=64)]
-        with (source/'plane.mem').open('rb') as src:
-            published=b''.join(src.readline() for _ in range(tiles*4*32))
-        if published!=(out/'plane.mem').read_bytes():
-            raise ValueError('two-tile scoreboard differs from the published BG50 prefix')
-        run_cmd=compile_replay(out,k,64,args.sim)
-        rows=[]
-        for idx,mode in enumerate(('dense','skip')):
-            dest=out/'16'/mode
-            dest.mkdir(parents=True)
-            for name in original['sha256']:
-                (dest/name).symlink_to(out/name)
-            command([*run_cmd,*plusargs(tiles,idx,issues[idx],16)],dest,dest/'rtl.log')
-            rows.append(dict(gbps=16,mode=mode,tiles=tiles,issues=issues[idx],output_beats=256))
+        if getattr(args, 'resume', False):
+            if not bare:
+                raise ValueError('--resume requires the frozen bare core')
+            saved = json.loads((area/'inputs.json').read_text())
+            out = area/'rtl'
+            tiles, k = 2, original['k']
+            issues = saved['issues']
+            published = ROOT/'v2/docs/evidence/soft16_power_activity_dump_e90e26b/inputs.json'
+            baseline = json.loads(published.read_text())
+            for key in ('tiles','gbps','scope','sha256','source_sha256','issues','dcp_sha256'):
+                if saved[key] != baseline[key]:
+                    raise ValueError(f'resume manifest differs from published short test: {key}')
+            if saved['dcp_sha256'] != digest(dcp) or any(
+                    digest(out/n) != h for n,h in saved['sha256'].items()):
+                raise ValueError('resume DCP or two-tile vectors changed')
+            rows = [dict(gbps=16,mode=m,tiles=tiles,issues=issues[i],output_beats=256)
+                    for i,m in enumerate(('dense','skip'))]
+        else:
+            area.mkdir(parents=True,exist_ok=False)
+            source=out
+            out=area/'rtl'
+            out.mkdir()
+            tiles=2
+            k=original['k']
+            for name in ('act.mem','weight.mem'):
+                with (source/name).open('rb') as src, (out/name).open('wb') as dst:
+                    for _ in range(tiles*k):
+                        dst.write(src.readline())
+            issues=[4*k*tiles, make_reference(out,k,tiles,lanes=64)]
+            with (source/'plane.mem').open('rb') as src:
+                published=b''.join(src.readline() for _ in range(tiles*4*32))
+            if published!=(out/'plane.mem').read_bytes():
+                raise ValueError('two-tile scoreboard differs from the published BG50 prefix')
+            run_cmd=compile_replay(out,k,64,args.sim)
+            rows=[]
+            for idx,mode in enumerate(('dense','skip')):
+                dest=out/'16'/mode
+                dest.mkdir(parents=True)
+                for name in original['sha256']:
+                    (dest/name).symlink_to(out/name)
+                command([*run_cmd,*plusargs(tiles,idx,issues[idx],16)],dest,dest/'rtl.log')
+                rows.append(dict(gbps=16,mode=mode,tiles=tiles,issues=issues[idx],output_beats=256))
     else:
         tiles=original['tiles']
         issues=original['issues']
@@ -227,11 +246,12 @@ def power(args):
         area=out/('power16_bare' if bare else 'power16_registered')
         area.mkdir(exist_ok=False)
     report_script=BW/'power.tcl' if bare else HERE/'registered_power.tcl'
-    (area/'inputs.json').write_text(json.dumps(dict(dcp=str(dcp),dcp_sha256=digest(dcp),
-        source_sha256=original['sha256'],tiles=tiles,issues=issues,
-        sha256={n:digest(out/n) for n in original['sha256']},gbps=16,scope='tb_bw/core' if bare else 'tb_bw/core/u_dut'),indent=2))
-    command(['vivado','-mode','batch','-source',report_script,'-tclargs','export',dcp,area],
-            area,area/'export.log')
+    if not getattr(args, 'resume', False):
+        (area/'inputs.json').write_text(json.dumps(dict(dcp=str(dcp),dcp_sha256=digest(dcp),
+            source_sha256=original['sha256'],tiles=tiles,issues=issues,
+            sha256={n:digest(out/n) for n in original['sha256']},gbps=16,scope='tb_bw/core' if bare else 'tb_bw/core/u_dut'),indent=2))
+        command(['vivado','-mode','batch','-source',report_script,'-tclargs','export',dcp,area],
+                area,area/'export.log')
     env = dict(os.environ, SOFT_LANES='64', BW_TESTBENCH=str(HERE/'tb_stream.sv'))
     if bare:
         env.pop('BW_REGISTERED_POWER', None)
@@ -258,18 +278,32 @@ def power(args):
             if end-start!=int(ref['cycles']) or counters!=[int(ref[k]) for k in keys]:
                 raise ValueError(f'{mode}: counters differ from published 16 GB/s results')
         dest=area/mode
-        dest.mkdir()
-        for name in original['sha256']:
-            (dest/name).symlink_to(out/name)
-        (dest/'metrics.txt').write_text(metrics)
-        plus=plusargs(tiles,idx,issues[idx],16)
-        command(['bash',BW/'power.sh',dcp,area,original['k'],16,start,end,*plus],
-                dest,dest/'power.log',env=env)
+        if getattr(args, 'resume', False) and dest.exists():
+            gate = (dest/'gate.log').read_text()
+            size = re.search(r'^SAIF \d+ close_saif end bytes=(\d+)$', gate, re.M)
+            if ('BW_PASS' not in gate.splitlines() or not size or int(size[1]) <= 0 or
+                    int(size[1]) != (dest/'core.saif').stat().st_size or
+                    (dest/'metrics.txt').read_text() != metrics or
+                    any(digest(dest/n) != h for n,h in saved['sha256'].items())):
+                raise ValueError(f'{mode}: incomplete or inconsistent gate run. Preserve it and finish it before resuming.')
+            command(['vivado','-mode','batch','-source',report_script,'-tclargs','report',dcp],
+                    dest,dest/'report_resume.log',env=env)
+        else:
+            dest.mkdir()
+            for name in original['sha256']:
+                (dest/name).symlink_to(out/name)
+            (dest/'metrics.txt').write_text(metrics)
+            plus=plusargs(tiles,idx,issues[idx],16)
+            command(['bash',BW/'power.sh',dcp,area,original['k'],16,start,end,*plus],
+                    dest,dest/'power.log',env=env)
         row['core_dynamic_w']=float((dest/'dynamic_w.txt').read_text())
         row['latency_ms']=(end-start)*CLOCK_PERIOD_NS/1e6
         row['energy_mj']=row['core_dynamic_w']*row['latency_ms']
         print(f"{mode}: {row['core_dynamic_w']} W, {row['energy_mj']:.6f} mJ",flush=True)
     save_csv(area/'power.csv',rows)
+    if bare:
+        from component_power import write_components
+        write_components(area, rows)
 
 
 def main():
@@ -289,7 +323,8 @@ def main():
     checkpoint.add_argument('--bare-dcp',type=Path,help='checkpoint saved by freeze-core')
     p=sub.add_parser('power2',help='two consecutive BG50 tiles, RTL + registered gate power')
     p.add_argument('out',type=Path,help='existing complete row64 BG50 sweep directory')
-    p.add_argument('output',type=Path,help='fresh two-tile result directory')
+    p.add_argument('output',type=Path,help='two-tile result directory')
+    p.add_argument('--resume',action='store_true',help='reuse validated two-tile bare-core gate captures')
     checkpoint = p.add_mutually_exclusive_group(required=True)
     checkpoint.add_argument('--registered-dcp',type=Path)
     checkpoint.add_argument('--bare-dcp',type=Path,help='checkpoint saved by freeze-core')

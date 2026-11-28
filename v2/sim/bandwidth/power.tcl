@@ -26,22 +26,52 @@ if {$operation eq "export"} {
         lappend saif_args -out_file $::env(BW_SAIF_MATCH)
     }
     eval read_saif $saif_args core.saif
-    # KNOWN BLOCKER: this call aborts the run on 2018.3 because it is given no
-    # object list. Adding -all does not help; see the evidence note in
-    # v2/docs/evidence/soft16_power_activity_dump_e90e26b/. Left unchanged here
-    # so the defect stays visible instead of being silently swallowed.
-    if {[llength [info commands report_switching_activity]]} {report_switching_activity -file switching.rpt}
-    set report [report_power -return_string]
+    # One annotated design serves both the summary and the hierarchy.
+    set options [list -hier power -return_string]
+    if {![catch {help -args report_power} usage] && [string first "-hierarchical_depth" $usage] >= 0} {
+        lappend options -hierarchical_depth 8
+    }
+    set report [report_power {*}$options]
     set f [open power.rpt w]
     puts $f $report
     close $f
     if {![regexp {\|\s*Dynamic\s*\(W\)\s*\|\s*([0-9.]+)} $report _ watts] || $watts <= 0} {
         error "No positive dynamic power value in report"
     }
-    if {![regexp -nocase {Design Nets Matched\s*\|\s*([1-9][0-9,]*)} $report]} {
-        error "No matched design nets in power report; rerun with BW_SAIF_MATCH=<file> to list them"
+    set matched [regexp -nocase {Design Nets Matched\s*\|\s*([1-9][0-9,]*)} $report]
+    if {!$matched && [file exists vivado.log]} {
+        set log [open vivado.log r]
+        set matched [regexp -line -nocase {^INFO: \[Power 33-26\] Design nets matched = [1-9][0-9,]* of [0-9,]+} [read $log]]
+        close $log
     }
-    report_power -hier power -file power_hier.rpt
+    if {!$matched} {error "Missing positive SAIF match count in power.rpt and vivado.log"}
+    file copy -force power.rpt power_hier.rpt
+    set audit [open activity_status.tsv w]
+    puts $audit "group\tprobes\tstatus"
+    foreach {group filter pin} {
+        ia_bram {REF_NAME =~ RAMB* && NAME =~ *u_mm_tile_ram_act*} EN*
+        weight_bram {REF_NAME =~ RAMB* && NAME =~ *u_mm_tile_ram_weight*} EN*
+        pe_dsp {REF_NAME =~ DSP48* && NAME =~ *u_v2_pe_array*} P*
+        drain {REF_NAME =~ FD* && NAME =~ *u_row_drain*} D
+    } {
+        set probes {}
+        foreach cell [lrange [get_cells -quiet -hier -filter $filter] 0 15] {
+            set pins [get_pins -quiet -of_objects $cell -filter "DIRECTION != INOUT && REF_PIN_NAME =~ $pin"]
+            foreach signal [lrange $pins 0 1] {
+                foreach net [get_nets -quiet -of_objects $signal] {lappend probes $net}
+            }
+        }
+        set probes [lsort -unique $probes]
+        set status NO_PROBES
+        if {[llength $probes]} {
+            set status OK
+            if {[catch {report_switching_activity -file activity_${group}.rpt $probes} message]} {
+                set status "ERROR: $message"
+            }
+        }
+        puts $audit "$group\t[llength $probes]\t$status"
+    }
+    close $audit
     set f [open dynamic_w.txt w]
     puts $f $watts
     close $f
