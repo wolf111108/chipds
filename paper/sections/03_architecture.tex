@@ -1,0 +1,75 @@
+\section{共享位组稀疏 GEMM 微架构}
+\subsection{存储、索引与发射}
+\begin{figure*}[t]
+ \centering
+ \includegraphics[width=\textwidth]{fig2_architecture.pdf}
+ \caption{当前核的数据通路与验证边界。IA 与 W 各分为两个半区，后台装载与前台执行重叠；四平面复用同一份 A8/W4。共享有效 K 驱动权重读取和 PE 发射。核外整数归并、偏置和离群值路径以边界外组件标出。\src{E1,E3}}
+ \label{fig:architecture}
+\end{figure*}
+
+\pmark{III-A-P1}
+图~\ref{fig:architecture} 给出整体架构。核内 256 KiB 激活缓存和 1 MiB 权重缓存分别分为两个半区，当前块执行时可向另一半区装载下一块。
+每个 tile 装载一次完整 A8/W4，随后依次执行四个数位平面。
+前端每次读取 16 个 K 位置，完成补偿数位的共享有效掩码；有效位置依次转换为绝对 K 地址，读取 $W[k,:]$ 并送入阵列。
+全零窗口保留一个扫描槽，产生零次权重读取和外积发射。\src{E1}
+
+\pmark{III-A-P2}
+控制过程依次完成命令捕获、窗口扫描、有效 K 发射、流水排空与结果排出。
+符号、数位幅值与权重地址在流水线中对齐；新平面开始时清零局部累加器，排出完成后才复用其状态。
+双缓冲隐藏下一 tile 的部分装载时间。Dense 与 Skip 模式装入完全相同的原始 A/W 数据，区别集中在核内权重行读和有效外积数。\src{E1,E3}
+
+\subsection{六乘积打包与阵列映射}
+\pmark{III-B-P1}
+令两个激活幅值为 $u_0,u_1\in[0,4]$，三个 W4 权重幅值为 $v_0,v_1,v_2\in[0,8]$。构造
+\begin{equation}
+ X=u_0+2^{18}u_1,\qquad
+ Y=v_0+2^6v_1+2^{12}v_2 .
+ \label{eq:packing}
+\end{equation}
+$XY$ 中六个乘积分别位于 0、6、12、18、24、30 位起点；每项至多为 $4\times8=32<2^6$，各六位槽互不进位串扰。
+$X,Y$ 均处于 DSP48E1 有符号输入的非负范围。解包后按激活与权重符号异或恢复七位有符号乘积，送往独立累加器。\src{E1}
+
+\begin{figure}[t]
+ \centering
+ \includegraphics[width=\columnwidth]{fig_packing_slots.pdf}
+ \caption{六乘积无重叠打包。字段间距由补偿后的幅值上界决定；六个独立结果经符号恢复后分别累加。\src{E1}}
+ \label{fig:packing}
+\end{figure}
+
+% 提前声明双栏结果图，正文引用仍在第四节。
+\begin{figure*}[t]
+ \centering
+ \includegraphics[width=\textwidth]{fig3_performance.pdf}
+ \caption{当前核在 BG50 受控输入下的 RTL 结果。左：输入预算与核级加速，L32/L64 使用各自 Dense 为基线。右：16 GB/s 下的总周期组成；已隐藏装载只计一次。\src{E3,E4}}
+ \label{fig:performance}
+\end{figure*}
+
+\pmark{III-B-P2}
+$P8/C256$ 阵列由四对词元与每对 85 个三列簇构成，共 $4\times85=340$ 个乘法 DSP；末列的八个乘积由逻辑实现。
+同一输出规模的 $2\times2$ 规则映射需 512 个 DSP，故乘法 DSP 的结构计数减少 33.6\%。
+更高打包密度涉及重叠恢复、符号校正和尾部处理；当前选择优先保证无重叠解包和清楚的阵列映射。整核 LUT/Slice 的净收益仍需同合同布局布线对照。\src{E1,E7}
+
+\subsection{单平面累加与并行排出}
+\pmark{III-C-P1}
+对每个 $K_{\mathrm{tile}}\le768$ 的数位平面，任意前缀部分和满足
+\begin{equation}
+ \left|\sum_{k=0}^{j} d_g(a_{p,k})w_{k,c}\right|
+ \le 4\times8\times768=24\,576<2^{15},
+ \label{eq:accbound}
+\end{equation}
+其中 $d_g=(1-2s)u_g$。因此 2,048 个局部累加器可使用有符号 ACC16。
+该边界要求每个平面和 K 块分别归约；四平面的位权留给核外 ACC32 重建。整数参考应先作符号扩展，再按 $1,4,16,64$ 加权并跨 K 块相加，最后按配置加入一次偏置和统一反量化。\src{E0,E1}
+
+\pmark{III-C-P2}
+单平面归约使每个 tile 需要四次排出。64 路排出时每路负责四列，$P8/C256$ 每平面需要 32 个有效输出拍，加控制与流水开销实计 39 拍；32 路配置对应 71 拍。\src{E3,E4}
+核外四平面归并属于完整投影路径；本文核级计时截止于末次排出，系统模型另行计入归并与写回。
+
+\pmark{III-C-P3}
+为避免重复计算已重叠的装载时间，将总周期分解为
+\begin{equation}
+ C_{\mathrm{core}}=C_{\mathrm{compute}}+C_{\mathrm{drain}}
+ +C_{\mathrm{load\mbox{-}only}}+C_{\mathrm{ctrl}} .
+ \label{eq:cycles}
+\end{equation}
+其中计算项包含有效发射、全零窗口扫描和流水开销，装载项只计尚未隐藏的服务时间。
+该分解将稀疏率映射到可核查的周期项，并为输出并行度和输入带宽的选择提供同一评价尺度。

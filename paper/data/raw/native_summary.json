@@ -1,0 +1,113 @@
+{
+  "stage": "full",
+  "steps": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "shape_M_K_N": [
+    50,
+    720,
+    2048
+  ],
+  "p": 8,
+  "c": 256,
+  "manifest_sha256": "88c22affdab034869a9bdd2d81ca272720b31559f361121007fafe715f2890ab",
+  "architecture": "row32",
+  "lanes": 32,
+  "simulator": "vcs",
+  "dut": "v2_gemm_core/direct local SRAM",
+  "sram_loads_per_mode": 560,
+  "drains_per_mode": 560,
+  "dequant_exponent": 0,
+  "output_positions_per_mode": 1146880,
+  "drain_order": "ascending channel group, descending token within each group",
+  "pe_shift_event": "pe_valid && dequant_ready shifts only the selected channel group",
+  "output_beat_event": "out_valid && out_ready",
+  "scale_reuse": "latch per-channel exponents on the first accepted token of each group and reuse them for all tokens in that group",
+  "stream_timing": {
+    "dense": {
+      "first_load_start": 261,
+      "first_drain_done": 3968,
+      "last_drain_done": 1673701,
+      "cold_tile_cycles": 3708,
+      "mean_cycles_between_completions": 2987.0
+    },
+    "skip": {
+      "first_load_start": 261,
+      "first_drain_done": 3294,
+      "last_drain_done": 1248181,
+      "cold_tile_cycles": 3034,
+      "mean_cycles_between_completions": 2226.9892665474063
+    }
+  },
+  "streaming_core_speedup": 1.3409831231303904,
+  "schedule": "streaming",
+  "simulator_runs_per_mode": 1,
+  "dsp_model": "behavioral",
+  "output_backpressure": false,
+  "local_git_head": "d6957a0517181b6f6e47f662cb17aea747e03f0c",
+  "source_sha256": {
+    "v2/rtl/files.f": "7f22cc1454a830ba5e67c40716b856ca07cc60417434253c8f4b534fac462782",
+    "v2/sim/quick/tb_v2_row_stream.sv": "2a3bc6e59dbb188a14315a960f508e7825e062a08424454d4ca5c9f1979ee945",
+    "v2/sim/quick/profile.py": "4090a8fe614de5d69fd2ab9477aec303c0bfeb6b3f55814a72c2be59a9f8f003",
+    "v2/rtl/mm_tile_ram.sv": "2018d5750bb4c04fce13f67e34983076a2eddf5e70fb7f08a40c51c9c6638a0f",
+    "v2/rtl/mm_tile_frontend.sv": "6d735ada926e71b7735b3651e07fb808902244b8fabec417536849e606efb1e8",
+    "v2/rtl/v2_pe_dsp.sv": "37dedb30e30059f591699df338faffbfdd28a5d8cdb805ae0200127ede5550cb",
+    "v2/rtl/v2_pe_acc.sv": "d0cb6a9114acbf461fda4e14ed0b649e45146f531d1af45089a1e9d3ecf902ba",
+    "v2/rtl/v2_pe_cluster.sv": "18915d0b310979eb229dc689eb25991a6ef21ad6c2191abc0d907b4b405b19d1",
+    "v2/rtl/v2_pe_array.sv": "153b203c2ac411757980b5ece6eda10eeb1a199b3d8ba22884d0cdda4a207f65",
+    "v2/rtl/v2_dequant.sv": "bed9e804abe31454b20247835e23ff7f067aecf1194e9b5da4a8477b4c62af5b",
+    "v2/rtl/v2_result_drain.sv": "fbe7f5afa30f1fdbbe2b4fc0ad7af40b84ecf8b7cbb0a088aa10637af975cb05",
+    "v2/rtl/v2_row_drain.sv": "e074d574b0cc3c57c5c6c4230b5a6641b2c6ffbf35413fc7c15f55d2b6a48c95",
+    "v2/rtl/v2_gemm_core.sv": "438377d2adcae8c33414f7162e1541e9c4ffec4bb0281d92fe603156d865c152",
+    "v2/rtl/v2_shared_stripe_ram.sv": "289eb728f26732c789734b4be86e96328b7007504722396dde90479cda548632",
+    "v2/rtl/v2_shared_tile_loader.sv": "e9c6acbea862cdc7c6194d6bb1d1a799d22229fa98e0fc390bf20bc3bfd9352b",
+    "v2/rtl/v2_buffered_gemm.sv": "36d8e2f334f0f0d01533a6ffd1300609ac92f98184f8f693b185198953791ca8"
+  },
+  "k_max": 768,
+  "output_tiles": 560,
+  "unique_outputs_checked_per_mode": 1024000,
+  "plane_commands_per_mode": 2240,
+  "totals": {
+    "dense": {
+      "issued_groups": 1612800,
+      "compute_cycles": 1632960,
+      "local_load_cycles": 403200,
+      "drain_cycles": 39760,
+      "end_to_end_cycles": 1673441,
+      "output_beats": 35840,
+      "pe_group_shifts": 35840,
+      "scale_loads": 4480,
+      "pe_stall_cycles": 0,
+      "load_compute_overlap_cycles": 363420,
+      "load_drain_overlap_cycles": 39060,
+      "load_unoverlapped_cycles": 720
+    },
+    "skip": {
+      "issued_groups": 1176960,
+      "compute_cycles": 1207440,
+      "local_load_cycles": 403200,
+      "drain_cycles": 39760,
+      "end_to_end_cycles": 1247921,
+      "output_beats": 35840,
+      "pe_group_shifts": 35840,
+      "scale_loads": 4480,
+      "pe_stall_cycles": 0,
+      "load_compute_overlap_cycles": 363420,
+      "load_drain_overlap_cycles": 39060,
+      "load_unoverlapped_cycles": 720
+    }
+  },
+  "measured_skip_fraction": 0.2702380952380953,
+  "compute_speedup": 1.3524150268336315,
+  "status": "PASS"
+}
+

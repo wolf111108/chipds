@@ -1,0 +1,41 @@
+\section{位组稀疏机会与设计约束}
+\subsection{精确数位分解与共享判零}
+\pmark{II-A-P1}
+设 A8 补码激活为 $a$，符号位为 $s$，第 $g$ 个二位字段为 $b_g\in[0,3]$。沿用 RTL 的取反与最低组补偿，可写为
+\begin{equation}
+\begin{aligned}
+ u_g&=(1-s)b_g+s\bigl(3-b_g+\mathbf{1}_{g=0}\bigr),\\
+ a&=(1-2s)\sum_{g=0}^{3}4^g u_g,\qquad 0\le u_g\le4 .
+\end{aligned}
+\label{eq:digits}
+\end{equation}
+负数取反后表示 $|a|-1$，最低数位加一恢复 $|a|$，因此该表示精确。
+例如 $-4=(11111100)_2$ 的带符号数位为 $(-4,0,0,0)$；判零必须在补偿后进行。此时 BG 的概念宽度为两位，送入乘法器的幅值需要三位。\src{E1}
+
+\begin{figure*}[t]
+ \centering
+ \includegraphics[width=\textwidth]{fig1_sparsity_mechanism.pdf}
+ \caption{补偿数位、共享判零与原生机会。原生统计来自一条动作块中同一 gate 投影的十个去噪步；负数最低位组的补偿在判零前完成。四平面的共享跳过率按候选发射数加权。\src{E1,E2}}
+ \label{fig:opportunity}
+\end{figure*}
+
+\pmark{II-A-P2}
+阵列一次发射复用同一 $k$ 地址的 $C$ 个权重，更新 $P\times C$ 个部分和。
+定义 $Z_{g,k}=\bigwedge_{p\in\mathcal V}(u_g(a_{p,k})=0)$，其中 $\mathcal V$ 仅包含尾块中的有效词元。
+只有 $Z_{g,k}=1$ 才跳过整次外积；其余情形仍共享一次权重读。
+共享跳过率 $\rho$ 的分母为四个平面、全部 K 地址和输出 tile 的候选发射数，标量零位率仅用于描述输入分布。
+
+\subsection{真实机会与参数取舍}
+\pmark{II-B-P1}
+原生输入采自 LIBERO Goal task 0 首个动作块，覆盖
+\texttt{expert.layers.0.mlp.gate\_proj} 的十个去噪步；每步 $M=50,K=720,N=2048$，采用 A8W4O8 与 1\% 离群值保护设置。\src{E0,E2}
+图~\ref{fig:opportunity} 中四平面的共享跳过率依次为 1.32\%、2.33\%、10.63\%、93.81\%，合计 27.02\%。
+最高平面贡献全部跳过次数的 86.78\%。
+这些零组属于给定量化与离群值路由下的整数分支，直接支持按平面执行及独立判零。
+
+\pmark{II-B-P2}
+共享词元数 $P$ 同时控制广播复用和联合判零的粒度。若某平面的单词元零率为 $q_g$，在独立假设下共享零率为 $q_g^P$；实际词元相关性需通过轨迹直接统计。
+因此减小 $P$ 带来更多跳过机会，同时改变分块数、尾块利用率和存储组织。
+OBS 与 PUSH 同样揭示了分块粒度对存储复用和计算利用率的共同作用。\src{S3,S4}
+本文以八词元广播、256 输出列和可整齐划分的词元对为约束，固定 $P=8,C=256$ 为已实现工作点。
+该工作点的全局最优性仍需在固定 $PC=2048$、相同存储与频率下进行 $P$ 扫描验证。

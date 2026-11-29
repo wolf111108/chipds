@@ -1,0 +1,21 @@
+flowchart TD
+  ROOT["II｜可行性与设计约束"]:::decision
+  II_A_P1["II-A-P1｜建立输入数值合同"]:::text
+  ROOT --> II_A_P1
+  II_A_P2["II-A-P2｜定义硬件可利用稀疏"]:::text
+  II_A_P1 --> II_A_P2
+  II_B_P1["II-B-P1｜量化实际机会"]:::text
+  II_B_P2["II-B-P2｜提前说明数据流取舍"]:::text
+  II_B_P1 --> II_B_P2
+  NUM["E1｜补偿数位与a=-4示例"]:::evidence
+  TRACE["E2｜四平面计数"]:::evidence
+  P["待测P扫描｜复用、零组和尾块"]:::decision
+  NUM -->|"精确重构"| II_A_P1
+  NUM -->|"同表示判零"| II_A_P2
+  TRACE -->|"真实机会"| II_B_P1
+  P -->|"参数取舍"| II_B_P2
+  II_A_P2 -->|"统计口径"| II_B_P1
+classDef text fill:#EAF3F6,stroke:#3F91AB,color:#26333B;
+classDef evidence fill:#EAF1E7,stroke:#8FB986,color:#26333B;
+classDef prediction fill:#F7EEEE,stroke:#C8787B,color:#26333B;
+classDef decision fill:#F0ECF6,stroke:#9885C4,color:#26333B;

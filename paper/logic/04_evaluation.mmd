@@ -1,0 +1,37 @@
+flowchart TD
+  ROOT["IV｜验证与系统闭环"]:::decision
+  IV_A_P1["IV-A-P1｜固定比较合同"]:::text
+  ROOT --> IV_A_P1
+  IV_A_P2["IV-A-P2｜证明规模可实现"]:::text
+  IV_A_P1 --> IV_A_P2
+  IV_B_P1["IV-B-P1｜建立原生证据并隔离预测"]:::prediction
+  IV_A_P2 --> IV_B_P1
+  IV_B_P2["IV-B-P2｜解释收益兑现条件"]:::text
+  IV_B_P1 --> IV_B_P2
+  IV_C_P1["IV-C-P1｜完成L64选择论证"]:::text
+  IV_B_P2 --> IV_C_P1
+  IV_C_P2["IV-C-P2｜用功率乘时长回答能量"]:::text
+  IV_C_P1 --> IV_C_P2
+  IV_D_P1["IV-D-P1｜闭合应用动机"]:::prediction
+  IV_C_P2 --> IV_D_P1
+  IV_D_P2["IV-D-P2｜将缺口变为复核任务"]:::text
+  IV_D_P1 --> IV_D_P2
+  MATCH["同输入同核｜仅切skip"]:::evidence
+  PPA["E5｜裸核布线"]:::evidence
+  NATIVE["E2与P1｜RTL及预测分开"]:::evidence
+  BW["E3/E4｜带宽及排出"]:::evidence
+  ENERGY["E6｜功率乘各自时长"]:::evidence
+  SCENE["P2｜阶段时间设定"]:::prediction
+  NEXT["X1至X7｜补测"]:::decision
+  MATCH -->|"合同"| IV_A_P1
+  PPA -->|"实现"| IV_A_P2
+  NATIVE -->|"限定证据"| IV_B_P1
+  BW -->|"收益条件"| IV_B_P2
+  BW -->|"选择L64"| IV_C_P1
+  ENERGY -->|"能量"| IV_C_P2
+  SCENE -->|"系统换算"| IV_D_P1
+  NEXT -->|"替换预测"| IV_D_P2
+classDef text fill:#EAF3F6,stroke:#3F91AB,color:#26333B;
+classDef evidence fill:#EAF1E7,stroke:#8FB986,color:#26333B;
+classDef prediction fill:#F7EEEE,stroke:#C8787B,color:#26333B;
+classDef decision fill:#F0ECF6,stroke:#9885C4,color:#26333B;

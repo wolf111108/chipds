@@ -1,0 +1,20 @@
+flowchart TD
+  E2["历史原生RTL｜1.341倍"]:::evidence
+  E3["当前BG50 RTL｜1.851倍"]:::evidence
+  P1["当前原生预测｜1.328倍"]:::prediction
+  X1["X1｜当前原生完整回放"]:::decision
+  X3["X3｜同合同packing与ACC PPA"]:::decision
+  X5["X5｜逐层及系统计时"]:::decision
+  X6["X6｜代表窗口及板级能量"]:::decision
+  F["复核后结论｜原生核及完整投影收益"]:::text
+  E2 -->|"发射与空窗校准"| P1
+  E3 -->|"当前开销校准"| P1
+  P1 -->|"待复核"| X1
+  X1 --> X5
+  X3 --> F
+  X5 --> F
+  X6 --> F
+classDef text fill:#EAF3F6,stroke:#3F91AB,color:#26333B;
+classDef evidence fill:#EAF1E7,stroke:#8FB986,color:#26333B;
+classDef prediction fill:#F7EEEE,stroke:#C8787B,color:#26333B;
+classDef decision fill:#F0ECF6,stroke:#9885C4,color:#26333B;

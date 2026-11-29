@@ -1,0 +1,50 @@
+% !TeX program = xelatex
+% 中文参考稿；来源快照与预测假设见 sources.md / data/derived_numbers.json。
+% Overleaf: Compiler = XeLaTeX; Main document = main.tex.
+\documentclass[journal]{IEEEtran}
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\IfFileExists{FandolSong-Regular.otf}{
+  \setCJKmainfont{FandolSong-Regular}[BoldFont=FandolSong-Bold]
+  \setCJKsansfont{FandolHei-Regular}[BoldFont=FandolHei-Bold]
+}{
+  \setCJKmainfont{Noto Serif CJK SC}[BoldFont=Noto Serif CJK SC Bold]
+  \setCJKsansfont{Noto Sans CJK SC}[BoldFont=Noto Sans CJK SC Bold]
+}
+\IfFontExistsTF{TeX Gyre Termes}{\setmainfont{TeX Gyre Termes}}{}
+\usepackage{amsmath,amssymb,booktabs,array,graphicx,xcolor}
+\usepackage[hidelinks]{hyperref}
+\definecolor{ours}{HTML}{3F91AB}
+\definecolor{baseline}{HTML}{909DA7}
+\definecolor{sparse}{HTML}{8FB986}
+\definecolor{coral}{HTML}{C8787B}
+\definecolor{purple}{HTML}{9885C4}
+\renewcommand{\abstractname}{摘要}
+\renewcommand{\IEEEkeywordsname}{关键词}
+\renewcommand{\figurename}{图}
+\renewcommand{\tablename}{表}
+\newcommand{\src}[1]{\textsuperscript{\textcolor{ours}{[#1]}}}
+\newcommand{\pmark}[1]{\phantomsection\label{p:#1}\ifdefined\ShowParagraphIDs{\textcolor{coral}{\scriptsize[#1]}\,}\fi}
+\newcommand{\pred}{\textcolor{coral}{解析预测}}
+\newcommand{\design}{\textcolor{purple}{设定算例}}
+\graphicspath{{figures/}}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\abovedisplayskip}{5pt plus 1pt minus 1pt}
+\setlength{\belowdisplayskip}{5pt plus 1pt minus 1pt}
+\hyphenation{FPGA DSP GEMM}
+\title{面向视觉语言动作模型的\\共享位组稀疏与 DSP 打包 GEMM 核}
+\author{}
+\markboth{TCAS-II 中文参考稿 · 含明确标注的解析预测 · 2026年11月}{共享位组稀疏 GEMM 核}
+\begin{document}
+\maketitle
+\input{sections/00_abstract}
+\input{sections/01_introduction}
+\input{sections/02_opportunity}
+\input{sections/03_architecture}
+\input{sections/04_evaluation}
+\input{sections/05_conclusion}
+% 本版按要求暂不生成参考文献表。来源代号的逐项映射见 sources.md。
+% 正式稿须将 src 标记替换为 cite，并把第5页右栏保留给参考文献。
+\end{document}

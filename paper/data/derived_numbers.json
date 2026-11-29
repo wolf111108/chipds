@@ -1,0 +1,143 @@
+{
+  "source_commit": "a0301a517b99ab7554dd82f0411bb9b2f0946da0",
+  "validation": {
+    "raw_sha256_verified": 12,
+    "bandwidth_rows_checked": 28,
+    "a8_values_checked": 256,
+    "packing_magnitude_tuples_checked": 18225,
+    "new_rtl_experiment_run": false
+  },
+  "native_trace": {
+    "type": "recorded_statistics",
+    "planes": [
+      {
+        "plane": 0,
+        "candidates": 403200,
+        "issued": 397864,
+        "zero": 5336,
+        "skip_pct": 1.323412698412696
+      },
+      {
+        "plane": 1,
+        "candidates": 403200,
+        "issued": 393792,
+        "zero": 9408,
+        "skip_pct": 2.3333333333333317
+      },
+      {
+        "plane": 2,
+        "candidates": 403200,
+        "issued": 360336,
+        "zero": 42864,
+        "skip_pct": 10.630952380952385
+      },
+      {
+        "plane": 3,
+        "candidates": 403200,
+        "issued": 24968,
+        "zero": 378232,
+        "skip_pct": 93.80753968253968
+      }
+    ],
+    "skip_pct": 27.02380952380953,
+    "highest_plane_share_pct": 86.7823054331865,
+    "historical_rtl_core_speedup": 1.3409831231303904,
+    "historical_rtl_dense_ms": 8.367205,
+    "historical_rtl_skip_ms": 6.239605
+  },
+  "native_current_prediction": {
+    "type": "analytical_prediction",
+    "old_fixed_cycles_per_command": 9,
+    "new_fixed_cycles_per_command": 10,
+    "plane_commands": 2240,
+    "native_issues": 1176960,
+    "inferred_empty_window_equivalent_cycles": 10320,
+    "predicted_compute_cycles": 1209680,
+    "drain_cycles": 87360,
+    "load_only_cycles_assumed": 1224,
+    "control_cycles": 1,
+    "total_cycles": 1298265,
+    "latency_ms": 6.491325,
+    "speedup": 1.3277605111437187,
+    "assumptions": [
+      "same native trace and tile order",
+      "same effective empty-window scan behavior",
+      "current nonempty-command overhead calibrated by dense RTL",
+      "16 GB/s input service",
+      "no additional unhidden load beyond first tile",
+      "output continuously ready",
+      "no external four-plane merge, bias, FP outliers, requantization, or writeback in timing"
+    ]
+  },
+  "bg50_rtl": {
+    "type": "recorded_rtl",
+    "bandwidth_gbps": 16,
+    "dense_cycles": 1723785,
+    "skip_cycles": 931481,
+    "speedup": 1.8505852507995333,
+    "dense_ms": 8.618925,
+    "skip_ms": 4.657405,
+    "effective_gops": 316.60549168474716,
+    "dense_ceiling_gops": 204.8,
+    "l64_skip_latency_reduction_vs_l32_pct_at_16": 7.145413348405693,
+    "l64_skip_latency_reduction_vs_l32_pct_at_8": 0.009324858396930757
+  },
+  "structural_arithmetic": {
+    "type": "structural_count",
+    "dsp_2x3": 340,
+    "tail_products": 8,
+    "dsp_2x2": 512,
+    "dsp_reduction_pct": 33.59375,
+    "acc16_magnitude_bound": 24576,
+    "input_bytes_560_tiles": 54835200,
+    "output_acc32_bytes_with_padding": 18350080
+  },
+  "routed_resources": {
+    "type": "recorded_eda",
+    "bare_l64": {
+      "lut": 65636,
+      "ff": 77875,
+      "occupied_slice": 21957,
+      "dsp": 340
+    },
+    "fixture_l32": {
+      "lut": 54349,
+      "ff": 75462,
+      "occupied_slice": 18858,
+      "dsp": 340
+    },
+    "fixture_l64": {
+      "lut": 59860,
+      "ff": 83193,
+      "occupied_slice": 20521,
+      "dsp": 340
+    }
+  },
+  "two_tile_power": {
+    "type": "saif_post_route_estimate",
+    "dense_dynamic_w": 3.331,
+    "skip_dynamic_w": 3.738,
+    "dense_energy_uj": 122.86393500000001,
+    "skip_energy_uj": 84.75915,
+    "dynamic_energy_reduction_pct": 31.013808079645177,
+    "dynamic_power_increase_pct": 12.218552987090959,
+    "latency_reduction_pct": 38.52514572319371
+  },
+  "system_scenario": {
+    "type": "assumed_scenario",
+    "baseline": "same heterogeneous deployment with dense GEMM core",
+    "vlm_ms": 30,
+    "transfer_ms": 10,
+    "expert_gemm_dense_ms": 80,
+    "expert_rest_ms": 20,
+    "incremental_merge_ms": 0,
+    "all_mapped_gemms_assumed_speedup": 1.3277605111437187,
+    "dense_plan_ms": 140,
+    "predicted_expert_ms": 80.25182954950878,
+    "predicted_plan_ms": 120.25182954950878,
+    "dense_plan_hz": 7.142857142857143,
+    "predicted_plan_hz": 8.315881793617875,
+    "merge_budget_ms": 19.748170450491216,
+    "qualification": "not a hardware latency prediction; all absolute inputs are scenario assumptions"
+  }
+}

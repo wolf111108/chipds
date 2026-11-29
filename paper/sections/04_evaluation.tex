@@ -1,0 +1,104 @@
+\section{实现、设计折中与结果}
+\subsection{评估协议与可实现性}
+\pmark{IV-A-P1}
+本文使用固定快照 \texttt{a0301a5} 中保存的 RTL 回放与实现记录。\src{E1--E7}
+核级成对比较固定输入、精度、阵列和输出持续就绪条件，仅切换 \texttt{skip\_enable}。
+计时从首次输入服务至末块排空；输入 GB/s 表示本地写口的仿真服务预算。
+原生轨迹覆盖十步、560 个输出 tile；BG50 在同一轨迹上以 seed 42 增补共享零数位，改变 178,285 个激活元素，并针对派生输入重新计算整数参考。\src{E2,E3}
+两者分别用于应用机会验证与受控带宽分析。
+
+\pmark{IV-A-P2}
+表~\ref{tab:implementation} 总结当前裸核的布局布线结果。器件为 VC709 对应的 XC7VX690T-2，Vivado 2018.3 在 5 ns 约束下完成布线，建立与保持裕量均为正。\src{E5}
+该结果支持 200 MHz 工作点的实现；最高可达频率须通过独立周期扫描确定。
+
+\begin{table}[t]
+\caption{当前裸核资源与实现条件（布局布线记录）}
+\label{tab:implementation}
+\centering\footnotesize
+\begin{tabular}{@{}lr@{\qquad}lr@{}}
+\toprule
+参数 / 资源 & 数值 & 参数 / 资源 & 数值\\
+\midrule
+$P\times C$ & $8\times256$ & $K_{\rm tile}$ 上限 & 768\\
+ACC / 排出路数 & 16 / 64 & DSP48E1 & 340\\
+LUT & 65,636 & FF & 77,875\\
+RAMB36E1 & 320 & 时钟约束 & 200 MHz\\
+WNS & $+0.104$ ns & WHS & $+0.049$ ns\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{原生输入、受控输入与带宽}
+\pmark{IV-B-P1}
+表~\ref{tab:latency} 将三类证据分别列出。原生输入的历史 ACC32/32 路配置共发射
+$1\,612\,800\rightarrow1\,176\,960$ 次，计算窗口加速 1.352 倍，连续核级加速 1.341 倍，整数结果核对通过。\src{E2}
+当前 ACC16/L64 的原生条目为\pred{}：由旧发射数和每命令九拍开销反推等效空窗开销 10,320 拍，代入当前每命令十拍开销，预测计算 1,209,680 拍，加 87,360 拍排出、1,224 拍未隐藏装载和一拍控制，得到 1,298,265 拍。\src{P1}
+该预测保留逐块发射模式与装载可隐藏假设，等待当前核完整回放复核。
+
+\begin{table}[t]
+\caption{核级延迟对照；200 MHz，Dense/Skip 使用同一输入}
+\label{tab:latency}
+\centering\footnotesize
+\begin{tabular}{@{}p{0.45\columnwidth}rrr@{}}
+\toprule
+输入 / 配置 / 证据类型 & Dense & Skip & 加速\\
+ & \multicolumn{2}{c}{ms} & 倍\\
+\midrule
+原生 / 历史 ACC32-L32 / RTL & 8.367 & 6.240 & 1.341\\
+原生 / ACC16-L64 / \pred & 8.619 & 6.491 & 1.328\\
+BG50 / ACC16-L64 / RTL & 8.619 & 4.657 & 1.851\\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\raggedright\scriptsize 当前配置采用 16 GB/s 输入预算；历史配置首块未隐藏装载为 720 拍。
+跨行差值同时含输入或架构变化。\src{E2,E3,P1}
+\end{table}
+
+
+
+\pmark{IV-B-P2}
+图~\ref{fig:performance} 表明，16 GB/s 时 BG50 的计算周期由 1,635,200 降至 842,896，排出与未隐藏装载均保持不变，节省的 792,304 拍全部转化为总周期下降。
+2 GB/s 时加速仅为 1.0003 倍，提前完成的计算时间被输入等待占据。
+32 GB/s 以上结果重合，与写口每拍最多 136 B、200 MHz 下 27.2 GB/s 的服务上限一致。\src{E3}
+按原始有效矩阵的 737,280,000 个 MAC、每 MAC 两次操作计，16 GB/s 下 Skip 为 316.61 GOPS 稠密等效吞吐。
+物理阵列每拍执行 2,048 个数位乘积，A8 稠密执行需要四平面，其理想稠密上限为 204.8 GOPS。
+
+\subsection{排出取舍与动态能量}
+\pmark{IV-C-P1}
+排出并行度的作用可由同一 BG50 轨迹的 L32/L64 对照定位。饱和供数时，每平面减少 32 拍，2,240 次排出共节省 71,680 拍，核级加速由 1.790 倍提高至 1.851 倍。
+8 GB/s 时，L64 的 Skip 未隐藏装载比 L32 增加 71,552 拍，几乎吸收排出节省。\src{E3,E4}
+两条加速曲线各用自身 Dense 归一化；此时 L32 倍率更高，两者 Skip 的绝对时延接近。
+16 GB/s 下 L64 使 Skip 绝对时延较 L32 再降 7.15\%，因此本文为充足供数的目标点选用 L64。
+对应寄存器夹具的实现记录为 LUT $54\,349\rightarrow59\,860$、FF $75\,462\rightarrow83\,193$，DSP/BRAM 均保持 340/320；该资源对照与表~\ref{tab:implementation} 的裸核边界分别报告。\src{E4a}
+
+\begin{figure}[t]
+ \centering
+ \includegraphics[width=\columnwidth]{fig4_power_energy.pdf}
+ \caption{同一冻结裸核、BG50、16 GB/s、连续两 tile 的 SAIF 活动驱动布线后估计。占比以各模式自身总量为分母，能量按各自运行时长计算。\src{E6}}
+ \label{fig:energy}
+\end{figure}
+
+\pmark{IV-C-P2}
+图~\ref{fig:energy} 中 Dense/Skip 分别运行 36.885/22.675 $\mu$s，平均动态功率为 3.331/3.738 W，动态能量为 122.864/84.759 $\mu$J。
+运行时间缩短 38.5\%，覆盖平均动态功率增加 12.2\% 的代价，动态能量下降 31.0\%。
+估计包含核内 BRAM，样本范围为两 tile；完整轨迹能量与板级能耗需要独立测量。\src{E6}
+
+% 参考稿末页双栏平衡；增删正文后可移除此手动换栏。
+\newpage
+\subsection{回到规划频率与后续验证}
+\pmark{IV-D-P1}
+对式~\eqref{eq:system} 中被加速的 GEMM，系统收益遵循
+\begin{equation}
+ T_{\mathrm{plan,new}}
+ =T_{\mathrm{VLM}}+T_{\mathrm{xfer}}
+ +T_{\mathrm{GEMM}}/S_G+T_{\mathrm{rest}}
+ +\Delta T_{\mathrm{merge}} .
+ \label{eq:systemgain}
+\end{equation}
+采用引言的\design{}，再设 Expert 内 GEMM/其余运算为 80/20 ms，假定所有被映射投影均取得 $S_G=1.3278$ 倍加速且额外归并代价暂为零，Expert 延迟由 100 降至 80.25 ms，总规划由 140 降至 120.25 ms，频率由 7.14 升至 8.32 Hz。\src{P2}
+这些数值展示指标换算；各层加速、GPU 阶段延迟与 $\Delta T_{\mathrm{merge}}$ 均须用目标部署测量替换。
+该算例给出的额外开销预算为 19.75 ms，超过该预算将抵消规划收益。
+
+\pmark{IV-D-P2}
+完成系统论证需要三组成对实验：当前核的原生 560-tile 连续回放；固定精度、存储、输出合同与目标频率的 $P$/packing/ACC 消融；覆盖整数归并、浮点离群值、非线性和跨设备通信的完整 Expert 计时。
+任务质量由相同量化策略的成功率与置信区间单独验证。BG50 用于硬件敏感性研究，质量评估采用原生闭环输入。
