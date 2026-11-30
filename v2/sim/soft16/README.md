@@ -202,3 +202,19 @@ python3 v2/sim/soft16/weight_reuse.py rtl-suite "$exp" --sim vcs
 | `snapshot_wait_cycles` | 下一平面已算完，drain 请求等待前一快照排完的周期数 |
 
 周期校验为 `cycles = compute_cycles + drain_cycles − compute_drain_overlap + load_only_cycles + control_cycles`。延迟以 5 ns/拍换算，吞吐为有效 MAC 数除以该延迟，PE 利用率沿用发射拍数除以端到端周期。
+
+### 50% BG 输入的六组 ACC 快照对照
+
+在已有 12 组端点之外单独运行 6 组 average。裸核、5 ns 时钟、64 路排出、128 B IA/W 写口、合计 16 GB/s 输入额度、持续 ready 的输出和逐平面 scoreboard 均沿用端点实验。三种配置依次为每 tile 重载 W、每块 W 连用 7 个 IA tile、W 驻留并开启结果寄存器快照。各跑 dense 和 skip。每一组都从首个装载周期持续计到最后一次排空。
+
+默认取已发布的 Phase P BG50 回放第 0 步（56 个 tile），用于和两档端点对照同一矩阵规模。准备程序按已归档 SHA256 核对原始完整 IA/W，从历史顺序（步、M 块、N 块）重排为（步、N 块、M 块），验证每组驻留的 7 份 W 完全相同，并为新顺序生成 golden。各去噪步分别取该步实际的 W。使用已保存的 `build/bg50` 或含有对应 `act.mem` 和 `weight.mem` 的 `build/soft16-l64-bw`。
+
+```bash
+exp=build/gate-snapshot-bg50
+python3 v2/sim/soft16/average_snapshot.py prepare "$exp" --replay build/bg50 &&
+python3 v2/sim/soft16/average_snapshot.py rtl "$exp" --sim vcs
+```
+
+- **重放历史十步**：在新的输出目录上给 `prepare` 追加 `--all-steps`。每次仿真连续处理 560 个 tile，一个时钟窗口覆盖十步。脚本将生成的逐平面参考恢复到历史顺序，并与已发布的 64 路 golden 核对 SHA256。单步 dense/skip 的预期发射数为 161,280/80,640，十步为 1,612,800/806,400。
+- **按同一随机权重比较低、中、高三档**：在新的输出目录上将 `--replay build/bg50` 换为 `--matched-suite build/gate-acc-snapshot16`。此模式复用端点实验的随机 W4 和种子，生成恰好 50% 的合成 IA。历史 Phase P 模式使用采集后注零的 IA 和真实权重，两种来源分别标记在 CSV 的 `source`。
+- 六组通过后，终端列出各配置 dense/skip 的实测周期和加速比。`$exp/metrics.csv` 还包括吞吐、延迟、PE 发射利用率、compute/drain 重叠拍数、同模式相对重载与单 ACC 驻留的加速比。历史十步的吞吐分子为 737,280,000 个有效 MAC，单步为 73,728,000。

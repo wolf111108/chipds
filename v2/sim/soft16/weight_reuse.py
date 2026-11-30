@@ -70,7 +70,8 @@ def build(work, sim, snapshot=False):
     return compile_replay(work, K, LANES, sim, ia_window=True, snapshot=snapshot)
 
 
-def measure(root, serial_run, snapshot_run=None):
+def measure(root, serial_run, snapshot_run=None, steps=1):
+    tiles = steps*TILES
     data = json.loads((root/'inputs.json').read_text())
     if data['shape'] != [M,K,N] or any(digest(root/f) != data['sha256'][f] for f in FILES):
         raise ValueError('input shape or file digest mismatch')
@@ -89,7 +90,7 @@ def measure(root, serial_run, snapshot_run=None):
                 elif not link.samefile(root/src):
                     raise ValueError(f'unexpected input link {link}')
             target = data['issues'][mode]
-            command([*run, *plusargs(TILES, mode, target, RATE), f'+reuse_tiles={reuse}'],
+            command([*run, *plusargs(tiles, mode, target, RATE), f'+reuse_tiles={reuse}'],
                     out, out/'rtl.log')
             log = (out/'rtl.log').read_text()
             match = re.search(r'^INPUT_WRITES ia=(\d+) weight=(\d+)$',log,re.M)
@@ -103,13 +104,13 @@ def measure(root, serial_run, snapshot_run=None):
             start,end,issues,compute,drain,load,ctrl,lc,ld,writes = map(int,(out/'metrics.txt').read_text().split())
             cycles = end-start
             nbytes = 128*(ia+w)
-            if (issues != target or ia != TILES*(K//16) or writes != w or w != TILES//reuse*K
+            if (issues != target or ia != tiles*(K//16) or writes != w or w != tiles//reuse*K
                     or cycles != compute+drain-cd+load+ctrl or lc <= 0 or cycles*RATE*CLOCK_PERIOD_NS < nbytes
                     or (cd>0) != (schedule=='snapshot_resident') or cd>min(compute,drain)
                     or triple>min(cd,lc,ld) or max(concurrent_issues,concurrent_beats)>cd or stalls):
                 raise ValueError(f'inconsistent counts in {out}')
             latency_ns = cycles*CLOCK_PERIOD_NS
-            row = dict(schedule=schedule, mode=name, tiles=TILES, gbps=RATE, bg_percent=data['bg_percent'],
+            row = dict(schedule=schedule, mode=name, tiles=tiles, gbps=RATE, bg_percent=data['bg_percent'],
                        cycles=cycles, latency_ms=latency_ns/1e6, issues=issues,
                        compute_cycles=compute, drain_cycles=drain, load_only_cycles=load,
                        control_cycles=ctrl, load_compute_overlap=lc, load_drain_overlap=ld,
@@ -118,7 +119,7 @@ def measure(root, serial_run, snapshot_run=None):
                        issues_while_draining=concurrent_issues, beats_while_computing=concurrent_beats,
                        ia_writes=ia, weight_writes=w, ia_bytes=128*ia, weight_bytes=128*w,
                        input_bytes=nbytes, pe_util_pct=100*issues/cycles,
-                       throughput_gmac_s=M*K*N/latency_ns)
+                       throughput_gmac_s=steps*M*K*N/latency_ns)
             rows.append(row)
             print(f'{schedule} {name}: {cycles} cycles, {w} W writes, {nbytes} input bytes', flush=True)
     cycles_by_case = {(r['schedule'], r['mode']): r['cycles'] for r in rows}
