@@ -144,3 +144,24 @@ python3 v2/sim/soft16/bg_extremes.py high-bandwidth build/bg-extremes32 --ia-win
 该选项为裸核设置 `IA_WINDOW_WRITE=1`。每次写入一个 8 token × 16 K 的 A8 窗口，地址以 K 为单位，按 16 对齐。总线从低位开始依次放置每个 K 的 8 个 token，每个 token 占 1 B。W4 端口每次写同一 K 的 256 个通道。两路分别使能，共享每拍的外部字节额度；当额度充足时可以同时写入。每个 bank 填满当前 tile 的操作数后再用于计算。
 
 结果写入 `high-bandwidth-ia128/metrics.csv`。按相同 gbps 和 mode 对比两个 CSV，查看 `ia_writes`、`weight_writes`、装载与计算重叠、端到端周期、PE 利用率和吞吐。32 个 K=720 的 tile 应产生 1,440 次 IA 写入和 23,040 次权重写入。200 MHz 下双口同拍可写 256 B，瞬时峰值 51.2 GB/s；每个窗口对应 16 拍权重写入，按整 tile 折算的持续有效带宽上限为 27.2 GB/s。`input_cap_gbps` 与 `sustained_payload_cap_gbps` 分别给出指定外部带宽下的两项上限。原 DCP 对应窄写口，宽口测试使用 RTL。
+
+### Gate projection 权重驻留对照（16 GB/s，RTL）
+
+在同一个 200 MHz、64 路 drain 的裸核上比较两种装载调度。IA 写口为 128 B，权重写口为 128 B，两者共享每拍 80 B 的输入额度，输出始终 ready。从首块装载计时到最后一次 drain 完成。加载 VCS 和带 NumPy 的 Python 环境后，在仓库根目录执行：
+
+```bash
+exp=build/gate-wreuse16
+python3 v2/sim/soft16/weight_reuse.py prepare "$exp" &&
+python3 v2/sim/soft16/weight_reuse.py rtl "$exp"
+```
+
+输入是合成的单次 gate projection，形状为 [50,720] × [720,2048]。8 个输出通道块各有独立的 W4，每个块遍历相同的 7 个 IA 块，共 56 个输出 tile。尾块保留 2 个 token，另 6 行填零并校验输出。默认目标 BG 零组比例 90.58%，在编码后按有效 token 校验；需要另一稀疏度时用新的目录并给 prepare 传入 `--bg-percent 23.91`。四次回放共用矩阵、tile 顺序和逐平面 ACC/FP32 golden。
+
+| 调度 | 半区交替粒度 | IA 写入（128 B） | W 写入（128 B） | 输入字节 |
+|---|---|---:|---:|---:|
+| reload | 每个输出 tile | 2,520 | 40,320 | 5,483,520 |
+| resident | 每个 256 通道块 | 2,520 | 5,760 | 1,059,840 |
+
+resident 在一个半区装入 1 份 W 和 7 份 IA 后开始本组计算。7 份 IA 的起始窗口为 0、45、90、135、180、225、270，W 基址始终为零。计算本组时另一个半区可装载下一组。最后一个 IA 的第四平面完成计算后，该半区可交还给装载任务。两种调度均按通道块重新装载 IA；驻留组的首次装载和最后排空均计入端到端指标。
+
+`metrics.csv` 包含 reload/dense、reload/skip、resident/dense、resident/skip。用 `speedup_vs_reload` 比较同一模式的调度收益，用 `speedup_vs_dense` 比较同一调度的稀疏收益。字节数来自写口使能计数，吞吐按 50 个有效 token 的 MAC 数计算。各运行目录保留 `rtl.log` 和 `metrics.txt`。

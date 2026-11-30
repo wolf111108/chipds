@@ -19,20 +19,20 @@ FILES = ('act.mem', 'weight.mem', 'plane.mem')
 MODES = ('dense', 'skip')
 
 
-def generate_ia(rng, zero):
+def generate_ia(rng, zero, tokens=8):
     """Sample signed A8 conditioned on the RTL zero mask at each K and plane."""
     values = np.arange(-128, 128, dtype=np.int16)
     magnitude = np.where(values < 0, ~values, values)
     digits = (magnitude[:, None] >> np.arange(0, 8, 2)) & 3
     digits[:, 0] += values < 0
     nonzero = digits != 0
-    result = np.empty((len(zero), 8), dtype=np.int16)
+    result = np.empty((len(zero), tokens), dtype=np.int16)
     for code in range(16):
         mask = (code & (1 << np.arange(4))) != 0
         pending = np.flatnonzero(np.all(zero == mask, axis=1))
         candidates = np.flatnonzero(~nonzero[:, mask].any(axis=1))
         while pending.size:
-            sample = rng.choice(candidates, size=(pending.size, 8))
+            sample = rng.choice(candidates, size=(pending.size, tokens))
             good = (nonzero[sample].any(axis=1) == ~mask).all(axis=1)
             result[pending[good]] = values[sample[good]]
             pending = pending[~good]

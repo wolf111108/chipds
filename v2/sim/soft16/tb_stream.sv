@@ -4,7 +4,9 @@ module tb_bw;
     localparam LANES=`SOFT_LANES, GROUPS=256/LANES, BEATS=8*GROUPS;
     parameter K=`BW_K;
     localparam ROW_BYTES = 8 + 128;
-    integer gbps, service;
+    localparam IA_WINDOWS = (K+15)/16;
+    integer gbps, service, reuse_tiles=1;
+    reg group_loaded=0;
     reg clk=0, rst=1;
     always #2.5 clk=~clk;
     reg cfg_we=0, compute=0, drain=0;
@@ -22,7 +24,7 @@ module tb_bw;
     `ifdef BW_IA_WINDOW
     localparam IA_WINDOW = 1;
     reg weight_write=0;
-    reg [9:0] ia_write_k=0;
+    reg [13:0] ia_write_k=0;
     reg [1023:0] act_data=0;
     `else
     localparam IA_WINDOW = 0;
@@ -76,8 +78,9 @@ module tb_bw;
         end
         if (weight_write) begin
             writes++;
-            if (tile_addr==K-1) loaded++;
+            if (!IA_WINDOW && tile_addr==K-1) loaded++;
         end
+        if (group_loaded) loaded+=reuse_tiles;
         if (first_edge>0 && cycle>=first_edge && (drained<tiles*4 || drain_done)) begin
             if (computing && draining) $fatal(1,"overlapping core commands");
             if (computing) compute_cycles++;
@@ -111,34 +114,36 @@ module tb_bw;
     end
     `ifdef BW_IA_WINDOW
     task automatic fill_banks;
-        integer t, row, next_ia, credit, lane;
+        integer t, row, ia_window_idx, credit, lane, offset_k;
         reg [63:0] ia_row;
         credit=0;
         first_edge=cycle+1;
-        for (t=0;t<tiles;t++) begin
-            while (t>=released+2) begin
+        for (t=0;t<tiles;t+=reuse_tiles) begin
+            while (t>=2*reuse_tiles && released<t-reuse_tiles) begin
                 credit=0;
                 @(negedge clk);
             end
-            tile_bank=t%2;
+            tile_bank=(t/reuse_tiles)%2;
             serving=1;
             row=0;
-            next_ia=0;
-            while (row<K) begin
+            ia_window_idx=0;
+            while (row<K || ia_window_idx<IA_WINDOWS*reuse_tiles) begin
                 credit=credit+service;
                 // Reserve the IA window before its first W row. Both ports may fire.
-                if (next_ia<K && credit>=128 && (next_ia<=row || credit>=256)) begin
-                    ia_write_k=next_ia;
+                if (ia_window_idx<IA_WINDOWS*reuse_tiles && credit>=128 &&
+                    (ia_window_idx*16<=row || row==K || credit>=256)) begin
+                    ia_write_k=ia_window_idx*16;
+                    offset_k=(ia_window_idx%IA_WINDOWS)*16;
                     act_data='0;
-                    for (lane=0;lane<16 && next_ia+lane<K;lane++) begin
+                    for (lane=0;lane<16 && offset_k+lane<K;lane++) begin
                         if ($fscanf(act_fd,"%h",ia_row)!=1) $fatal(1,"short IA stream");
                         act_data[64*lane +: 64]=ia_row;
                     end
                     act_we=1;
-                    next_ia+=16;
+                    ia_window_idx++;
                     credit-=128;
                 end
-                if (row<next_ia && credit>=128) begin
+                if (row<K && row<ia_window_idx*16 && credit>=128) begin
                     if ($fscanf(weight_fd,"%h",weight_data)!=1) $fatal(1,"short W stream");
                     tile_addr=row;
                     weight_write=1;
@@ -147,7 +152,9 @@ module tb_bw;
                 end
                 // Only fractional beat credit carries; unused whole beats aren't banked.
                 credit=credit%128;
+                group_loaded=(row==K && ia_window_idx==IA_WINDOWS*reuse_tiles);
                 @(negedge clk);
+                group_loaded=0;
                 act_we=0;
                 weight_write=0;
             end
@@ -192,7 +199,8 @@ module tb_bw;
             while(loaded<=t) @(negedge clk);
             for(g=0;g<4;g++) begin
                 while(!cmd_ready) @(negedge clk);
-                compute_bank={t[0],22'b0}; compute=1; first_tile=(g==0); digit_plane=g;
+                compute_bank={1'((t/reuse_tiles)%2),12'd0,10'((t%reuse_tiles)*IA_WINDOWS)};
+                compute=1; first_tile=(g==0); digit_plane=g;
                 @(negedge clk); compute=0;
                 while(!cmd_ready) @(negedge clk);
                 drain=1; @(negedge clk); drain=0;
@@ -206,6 +214,10 @@ module tb_bw;
         golden=$fopen("plane.mem","r");
         if (!act_fd || !weight_fd || !golden) $fatal;
         if (!$value$plusargs("gbps=%d",gbps) || gbps<1) $fatal(1,"missing input rate");
+        if (!$value$plusargs("reuse_tiles=%d",reuse_tiles)) reuse_tiles=1;
+        if (reuse_tiles<1) $fatal(1,"invalid reuse_tiles");
+        if (tiles%reuse_tiles || reuse_tiles*IA_WINDOWS>1024 || (!IA_WINDOW && reuse_tiles!=1))
+            $fatal(1,"invalid group size for replay or bank");
         service=5*gbps;
         if (service>(IA_WINDOW ? 256 : ROW_BYTES)) service=IA_WINDOW ? 256 : ROW_BYTES;
         skip_enable=mode;
@@ -218,7 +230,8 @@ module tb_bw;
             run_core();
         join
         while(drained<4*tiles) @(negedge clk);
-        if(beats!=tiles*4*BEATS || writes!=tiles*K || completed_planes!=4*tiles) $fatal(1,"incomplete output");
+        if(beats!=tiles*4*BEATS || writes!=(tiles/reuse_tiles)*K || completed_planes!=4*tiles) $fatal(1,"incomplete output");
+        if(loaded!=tiles || released!=tiles || drained!=4*tiles) $fatal(1,"incomplete schedule");
         if(ia_writes!=tiles*(IA_WINDOW ? ((K+15)/16) : K)) $fatal(1,"IA write count mismatch");
         $display("INPUT_WRITES ia=%0d weight=%0d",ia_writes,writes);
         if(issues!=target_issues) $fatal(1,"issue count mismatch");
