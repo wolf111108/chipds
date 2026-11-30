@@ -5,10 +5,11 @@
 set -euo pipefail
 v2_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 mode=core
+window_profile=row
 lanes=0
 acc_column_placement=0
 usage() {
-    echo "Usage: bash v2/scripts/run_route.sh [--soft16-core | --resident-registered | --soft16-plane] [--row32 [--acc-column-placement]] [out_dir [P [C [K_MAX [period_ns]]]]]"
+    echo "Usage: bash v2/scripts/run_route.sh [--soft16-core | --window-serial | --window-snapshot | --resident-registered | --soft16-plane] [--row32 [--acc-column-placement]] [out_dir [P [C [K_MAX [period_ns]]]]]"
 }
 while [[ ${1:-} == --* ]]; do
     case $1 in
@@ -21,6 +22,9 @@ while [[ ${1:-} == --* ]]; do
         --soft16-core)
             if [[ $mode != core ]]; then usage >&2; exit 2; fi
             mode=soft16_core ;;
+        --window-serial|--window-snapshot)
+            if [[ $mode != core ]]; then usage >&2; exit 2; fi
+            mode=soft16_core; window_profile=${1#--window-} ;;
         --row32) lanes=32 ;;
         --acc-column-placement) acc_column_placement=1 ;;
         --help) usage; exit 0 ;;
@@ -29,6 +33,10 @@ while [[ ${1:-} == --* ]]; do
     shift
 done
 if [[ $mode == soft16* && $lanes == 0 ]]; then lanes=64; fi
+if [[ $window_profile != row && $lanes != 64 ]]; then
+    echo "Window replay profiles require 64 drain lanes." >&2
+    exit 2
+fi
 if (( acc_column_placement && lanes != 32 )) || [[ $mode == soft16* && $acc_column_placement == 1 ]]; then
     echo "--acc-column-placement requires --row32" >&2
     exit 2
@@ -57,6 +65,10 @@ if (( lanes )); then
         profile=${profile}_acc_columns
         top_arg+=(columns)
     fi
+fi
+if [[ $window_profile != row ]]; then
+    profile=${profile}_window_${window_profile}
+    top_arg+=("$window_profile")
 fi
 period=${5:-5.000}
 out=${1:-"$v2_dir/../build/${profile}_p${p}_c${c}_k${k}_$(date +%Y%m%d_%H%M%S)"}

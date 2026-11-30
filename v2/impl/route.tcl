@@ -57,7 +57,7 @@ proc report_acc_placement {p c stage placement} {
     }
 }
 
-proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_placement default}} {
+proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_placement default} {window_profile row}} {
     set part xc7vx690tffg1761-2
     if {$top ni {v2_gemm_core v2_resident_registered}} {error "Unsupported top: $top"}
     if {![string is integer -strict $row_drain_lanes] || $row_drain_lanes < 0} {
@@ -70,10 +70,20 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
         error "ACC column placement requires ROW_DRAIN_LANES=32"
     }
     set soft16 [expr {$acc_placement eq "soft16"}]
+    if {$window_profile ni {row serial snapshot}} {error "Unknown IA/ACC profile: $window_profile"}
+    set window_write [expr {$window_profile ne "row"}]
+    if {$window_write && (!$soft16 || $top ne "v2_gemm_core" || $row_drain_lanes != 64)} {
+        error "Window replay requires the bare soft16 core with 64 drain lanes"
+    }
     if {$soft16 && ($p != 8 || $c != 256 || $k != 768 || $row_drain_lanes ni {32 64})} {
         error "soft16 requires the P8/C256/K768 with 32 or 64 drain lanes"
     }
     set impl_scripts [list [file join $v2 impl route.tcl] [file join $v2 impl setup_endpoints.tcl]]
+    if {$window_profile eq "snapshot"} {
+        set snapshot_script [file join $v2 impl report_snapshot_paths.tcl]
+        lappend impl_scripts $snapshot_script
+        source $snapshot_script
+    }
     if {$row_drain_lanes == 32 && !$soft16} {
         set adjacency_script [file join $v2 impl acc_column_placement.tcl]
         lappend impl_scripts $adjacency_script
@@ -103,8 +113,10 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     if {$registered} {lappend files [file join $v2 impl ${top}.sv]}
     add_files -norecurse $files
     foreach f [get_files -quiet *.v] {set_property file_type SystemVerilog $f}
+    set defines {}
     if {$soft16} {
         set defines {V2_SOFT16_PLANE}
+        if {$window_profile eq "snapshot"} {lappend defines V2_ACC_SNAPSHOT}
         if {!$registered && $row_drain_lanes == 64} {
             lappend defines V2_BARE_L64_WRITE_BUFFERS
         }
@@ -114,11 +126,12 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     add_files -fileset constrs_1 -norecurse [file normalize $xdc_file]
     set generics [list P=$p C=$c K_MAX=$k ROW_DRAIN_LANES=$row_drain_lanes]
     if {$soft16 && !$registered} {lappend generics RESIDENT_TILES=2}
+    if {$window_write} {lappend generics IA_WINDOW_WRITE=1}
     set generic_args {}
     foreach generic $generics {lappend generic_args -generic $generic}
     set placement_info "acc_placement=$acc_placement"
     if {$acc_placement eq "columns"} {append placement_info "\nacc_stack_order=serpentine_after_quantiles"}
-    write_text config.txt "tool=[version -short]\npart=$part\ntop=$top\ngenerics=$generics\nperiod_ns=$period\nthreads=4\n$placement_info\nimpl_scripts=$impl_scripts\nfiles=[join $files \n]"
+    write_text config.txt "tool=[version -short]\npart=$part\ntop=$top\ngenerics=$generics\nperiod_ns=$period\nthreads=4\n$placement_info\nwindow_profile=$window_profile\nverilog_defines=$defines\nimpl_scripts=$impl_scripts\nfiles=[join $files \n]"
     write_text stage.txt synth_design
     if {$registered} {
         synth_design -top $top {*}$generic_args
@@ -126,6 +139,10 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
         synth_design -top $top -mode out_of_context {*}$generic_args
     }
     report_utilization -hierarchical -file synth_hierarchy.rpt
+    if {$window_write} {
+        set ia_bits [llength [get_ports -filter {DIRECTION == IN && NAME =~ "act_data*"}]]
+        if {$ia_bits != 16 * 8 * $p} {error "Expected a full IA window at the core boundary, found $ia_bits bits"}
+    }
     if {[llength [get_clocks -quiet core_clk]] != 1 ||
         abs([get_property PERIOD [get_clocks core_clk]] - $period) > 0.001} {
         error "Missing or mismatched core_clk constraint"
@@ -170,7 +187,7 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
             puts "WARNING: Could not report post-physopt ACC shift sources: $message"
         }
     }
-    if {$acc_placement eq "columns"} {
+    if {$acc_placement eq "columns" || $window_write} {
         # Preserve the actual placement for inspection or a route retry after congestion.
         write_checkpoint -force ${top}_physopt.dcp
     }
@@ -211,6 +228,7 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     lassign [slack_summary [read_text routed_timing.rpt]] wns tns sf whs ths hf wpws pf
     write_text summary.csv "p,c,k_max,period_ns,dsp48e1_synth,full_nets,route_errors,wns_ns,tns_ns,setup_failing,whs_ns,ths_ns,hold_failing,wpws_ns,pulse_failing\n$p,$c,$k,$period,$dsp_count,$full,$errors,$wns,$tns,$sf,$whs,$ths,$hf,$wpws,$pf"
     report_setup_endpoints routed_setup_endpoints.tsv $sf
+    if {$window_profile eq "snapshot"} {report_snapshot_paths}
     if {$sf || $hf || $pf} {
         write_text stage.txt routed_timing_failed
         error "Routed, timing missed: WNS=$wns WHS=$whs WPWS=$wpws ns (summary.csv)"
@@ -228,8 +246,8 @@ if {[lindex $argv 0] eq "--setup-endpoints"} {
 }
 
 set v2 [file normalize [file join [file dirname [info script]] ..]]
-if {[llength $argv] ni {4 5 6 7} || [catch {implement $v2 {*}$argv} message]} {
-    if {![info exists message]} {set message "Expected: P C K_MAX period_ns ?top? ?row_drain_lanes? ?default|columns?"}
+if {[llength $argv] ni {4 5 6 7 8} || [catch {implement $v2 {*}$argv} message]} {
+    if {![info exists message]} {set message "Expected: P C K_MAX period_ns ?top? ?row_drain_lanes? ?default|columns|soft16? ?row|serial|snapshot?"}
     puts stderr $message
     exit 1
 }

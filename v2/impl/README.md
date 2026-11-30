@@ -1,6 +1,31 @@
 # VC709 核心布局布线
 
-新设计采用 `--soft16-plane` 验证片内寄存边界，采用 `--soft16-core` 生成独立 core 的功耗测量 checkpoint。两者都使用核内 W/IA 双缓冲。参见 [soft16 实验说明](../sim/soft16/README.md)。
+## 当前 gate projection 的 200 MHz 裸核回归
+
+在已加载 Vivado 2018.3 的服务器上，从仓库根目录运行。先测双 ACC 版本。命令省略输出目录时，会在 `build/` 下为本次运行创建独立目录。
+
+```bash
+bash v2/scripts/route_standalone_core.sh --window-snapshot --postroute-opt build/gate-snapshot-200m
+# 单 ACC 对照，采用同一写口、约束与优化策略
+bash v2/scripts/route_standalone_core.sh --window-serial --postroute-opt build/gate-serial-200m
+```
+
+两组都实现 `v2_gemm_core`，器件为 `xc7vx690tffg1761-2`，P8/C256/K_MAX768、64 路输出、`RESIDENT_TILES=2`、`IA_WINDOW_WRITE=1`。IA 和 W 各有一个 1,024 bit 写口。两个配置共同启用 `V2_SOFT16_PLANE` 和裸核物理写口缓冲 `V2_BARE_L64_WRITE_BUFFERS`。双 ACC 额外启用 `V2_ACC_SNAPSHOT`，每个 PE 有 16 bit 结果快照。综合后检查 IA 写口宽度、340 个乘法 DSP 和 BRAM 容量下限。两次实现即可覆盖这组硬件对照，BG 稀疏率和 W 重载次数由[功能回放](../sim/soft16/README.md)选择。
+
+OOC 单时钟约束为 5.000 ns，uncertainty 为 0.200 ns，输入和输出延迟均为 max 1.000 ns、min 0.000 ns。以 `config.txt` 确认宏和参数，以 `source_revision.txt` 确认源码版本。旧窄写口裸核 `66a39ff` 的 WNS +0.104 ns、WHS +0.049 ns 仅适用于该次实现。
+
+| 运行结果 | 查看内容 |
+|---|---|
+| 布线中断 | `stage.txt` 指明阶段。布局后有 `placed_congestion.rpt`。完成布线前物理优化后有 `v2_gemm_core_physopt.dcp`，可重开检查拥塞和布局。 |
+| 首次完整布线 | `summary.csv` 给出全局 WNS/TNS、WHS/THS、脉宽及失败端点数。`route_status.rpt` 给出布通计数。`routed_util.rpt`、`routed_hierarchy.rpt` 用于比较 LUT、FF、BRAM、DSP。 |
+| 定位快照路径 | `routed_{setup,hold}_{internal,input,output}.rpt` 区分核内和接口路径。`snapshot_bank.txt` 记录按综合名称找到的快照触发器数。`snapshot_{setup,hold}_{to_bank,from_bank}.rpt` 列出进入和离开快照寄存器的最差路径，结合 `routed_fanout.rpt` 检查控制扇出。若寄存器被改名，查看 DCP 和全局报告。 |
+| 布通后时序违例 | `--postroute-opt` 从本轮 routed DCP 运行一次 `ExploreWithHoldFix`。`postroute/summary.csv` 分别记录优化前后的 setup、hold、脉宽和布通计数。复验通过的 DCP 位于 `postroute/`。省略此开关可只测首次布线。 |
+
+脚本将报告和日志汇入 `timing_evidence.tar.gz`，DCP 单独保留。命令成功退出表示首次布线或所选补救轮次满足时序，且所有可布网络均已布通。对照两组时应对齐阶段，例如比较两份根目录的 `summary.csv`。本实验验证裸核在给定片内接口预算下的实现；板级寄存边界和外接 DDR 需各自的实现结果。
+
+## 早期 soft16 与共享缓冲实验
+
+窄 IA 写口的 soft16 采用 `--soft16-plane` 验证片内寄存边界，采用 `--soft16-core` 生成独立 core 的功耗测量 checkpoint。两者都使用核内 W/IA 双缓冲。参见 [soft16 实验说明](../sim/soft16/README.md)。
 
 以下为历史布局实验记录。旧共享缓冲顶层的复现命令使用 [04e57f0](https://github.com/wolf111108/chipds/tree/04e57f0)。
 

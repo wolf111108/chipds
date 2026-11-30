@@ -4,6 +4,8 @@
 
 `v2_gemm_core` 每次 compute 计算一个二位 digit 平面的 P×C 部分和。外部按 K 写入完整 A8/W4 行，命令 `digit_plane[1:0]` 选择 0…3 中的一个平面。前端按每 16 个 K 建立共享有效掩码，依次选出有效 K，以其绝对地址读取权重 SRAM 并送入 PE。全零窗口在稀疏模式中产生零次权重读和零次 PE 发射；最后窗口屏蔽超过 k_last 的位置。
 
+当前 128 B IA 窗口写入、双 ACC 快照版本的 200 MHz 布线测试入口为 `bash v2/scripts/route_standalone_core.sh --window-snapshot --postroute-opt`。同宽单 ACC 对照与报告说明见[布局布线回归](impl/README.md#当前-gate-projection-的-200-mhz-裸核回归)。
+
 **32 路配置**（`ROW_DRAIN_LANES=32`）支持核内位权累加。一次写入 A8/W4，每个平面发一个 compute，依次令 `weight_code=0,1,2,3` 得到完整整数点积，最后统一反量化。P8/C256 时，每路负责连续 8 个输出通道，例如 lane 16 负责 128 至 135。每路锁存当前通道的指数，按 token 7 至 0 接收完该通道的 8 个 ACC，再切换到相邻通道。每次输入握手让当前 32 列各下移一格，一个 tile 共传输 64 个向量。输出坐标、有效掩码与背压语义见[接口说明](docs/INTERFACE.md#32-路位权累加与通道优先排出)。
 
 原标量配置（默认参数 0）下，同一平面可跨 K tile 续加。drain 提供未计入 digit 位权的 ACC32 和逐列 PoT 反量化的 FP32。外围可配置平面指数 a+w+2g，让 FP32 表示该平面对完整点积的贡献，再在核外合并各平面。整数全精度对照、浮点舍入边界及配置示例见 [接口合同](docs/INTERFACE.md)。
