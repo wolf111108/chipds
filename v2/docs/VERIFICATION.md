@@ -1488,6 +1488,46 @@ WNS +0.104 / WHS +0.049 **不覆盖**本版本；`drain_q` 按 8×256 PE 推算�
 weight=5760`；`high` 档 `reload`/`resident` 六组与 `22b173a` 逐拍相同。
 [双寄存器 ACC 快照原始报告](evidence/gate_acc_snapshot_6a37d3b/README.md)
 
+### 50 % BG 中间点：定位权重驻留的拐点
+
+上一节只有 23.91 % / 90.58 % 两个端点，无法判断 `resident` 相对 `reload` 何时转为正收益。
+`35238ba` 补上 50 % 档（`average_snapshot.py`），并支持用
+`--matched-suite build/gate-acc-snapshot16` 复用 23.91 / 90.58 两档的同一份 `resident_w.mem`
+（SHA256 `87f9770a…`）与同一 `generate_ia` 生成法，使三档唯一变量就是稀疏率。
+
+三档同图（matched-suite，56 tile，16 GB/s，200 MHz）：
+
+| BG 零组 | `reload` skip | `resident` skip | `snapshot_resident` skip | 双寄存器增益 |
+| ---: | ---: | ---: | ---: | ---: |
+| 23.9087 % | 134,921 | 135,353 | **126,879** | 1.0668× |
+| **50.0000 %** | 92,841 | 93,273 | **84,799** | **1.0999×** |
+| 90.5804 % | 69,045 | 29,785 | **21,311** | 1.3976× |
+
+`skip / dense`（`snapshot_resident`）：1.3039× / **1.9510×** / 7.7631×。
+三档 dense 逐拍相同（`reload` 173,481、`resident` 173,913、`snapshot` 165,439），
+证明输入只在零掩码上不同，同图可比。
+
+**中间点的价值**：`reload` 的 skip 周期随稀疏率单调下降，但 `resident` 不是。
+50 % 档 `resident` 仍比 `reload` **慢 432 拍**，与 23.91 % 档精确相同。原因仍是首装量——
+`resident` 每组建装 132,480 B（720 W 行 + 315 IA 窗），`reload` 每 tile 装 97,920 B
+（720 + 45），差 34,560 B ÷ 80 = **432 拍**。只有高稀疏端计算短到让装载无法隐藏时，
+权重驻留才转为正收益（90.58 % 档 −39,260 拍）。两个端点各自都不足以定位这个拐点。
+
+`load_compute_drain_overlap` 随稀疏率单调上升：760（23.91 %）→ **1,292（50 %）** → 5,016（90.58 %），
+而 `compute_drain_overlap` 第 6 次给出一致的 **8,474**、`exposed_drain` 恒为 **262**。
+至此该常数已在 6 组独立输入（3 档 × 2 数据源）上验证。
+
+**两套 50 % 数据不可混用**：归档 Phase P 版（`--replay build/phasep-full-96l85t12`，
+`act.mem` `9d6b097f…` / `weight.mem` `ce747e99…` 已与 `workload.json` 核对）给出
+`reload skip` 94,057、`resident skip` 94,489、`snapshot skip` 86,015，比 matched-suite
+各多 **1,216 拍 `compute`**。零组总数同为 10,080，但零组落在哪些 K 位置不同，
+窗口填充效率因此不同。三档趋势图必须用 matched-suite；Phase P 版只用于说明真实工作负载。
+
+自洽校验：`BW_PASS` 6/6 + 6/6；`cycles == compute + drain − cd + load + ctrl` 12/12；
+`cd > 0` 仅 `snapshot_resident`；`cd ≤ min(compute, drain)`；`snapshot_wait == 0`；
+`INPUT_WRITES ia=2520 weight=5760`；`unique_zero_groups = 10,080 = 20,160/2`，`issues` 精确 2:1。
+[50 % BG 六组对照原始报告](evidence/gate_snapshot_bg50_35238ba/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
