@@ -104,3 +104,21 @@ python3 v2/sim/soft16/measure.py power2 build/soft16-l64-bw \
 `power.csv` 的平均动态功耗和能量覆盖各模式自己的端到端窗口。`component_power.csv` 输出 dense/skip 各模块的 mW、占总动态功耗百分比、µJ，以及 dense 减 skip 的 µJ。PE 含阵列内移位。前端扣除 IA 和 W 缓冲，排出模块扣除反量化器，其余动态功耗作为残差（含未分摊的公共资源）。器件静态功耗单看 `power.rpt`。层次读数受工具输出精度影响。缺失实例、工具给出的上限或无法分解的项留空，原因见 `component_status.txt`。单独重做表格用 `python3 v2/sim/soft16/component_power.py build/power2-bare-66a39ff`。
 
 对每个模式，先检查 `power.rpt` / `vivado.log` 的 SAIF 匹配，再检查 `activity_status.tsv` 和 IA/W BRAM、PE DSP、drain 四份 `activity_*.rpt` 的样本网及活动来源。OK 表示成功生成抽查报告。各模块使用同一次注解；抽查覆盖和层次功耗可分解性分别判断。短测数值只代表两块输入。
+
+## Phase O 稀疏率端点，16 GB/s 连续 32 tile
+
+在仓库根目录加载 VCS、Vivado 2018.3，Python 环境需有 NumPy。以下三步可分开运行。首次 prepare 使用新目录，power 中断后可重跑最后一条。
+
+```bash
+exp=build/bg-extremes32
+script=v2/sim/soft16/bg_extremes.py
+python3 "$script" prepare "$exp" &&
+python3 "$script" rtl "$exp" &&
+python3 "$script" power "$exp" --bare-dcp build/frozen-66a39ff/v2_gemm_core_routed.dcp
+```
+
+默认值取整张表的端点：low 为 Expert q_proj full-pack 23.91%，high 为 Expert pv native 90.58%。若论文要求端点采用同一统计口径，在 prepare 指定 `--profile full-pack`（23.91% / 90.51%）或 `--profile native`（24.32% / 90.58%）。所有硬件工况都用满 8 个 token、K=720、256 列和 4 平面；profile 仅选择目标百分比。每档有 92,160 个 (tile,K,plane) 组。将目标数四舍五入至最近整组，以固定种子随机选择位置，再按实际有符号 A8 digit 编码对每组的 8 个 token 条件采样。低端点的零组位置包含在高端点中。每档保留每 tile、每 plane 的计数和文件哈希。随机 W4 在两档共用；同一档 dense/skip 共用 IA、W 和 golden。该实验隔离总体 BG 稀疏率的影响，算子真实形状、逐平面偏斜和时间相关性需由模型 trace 描述。
+
+每档每模式只启动一次 32 tile 连续回放，原 testbench 交替使用两个 bank，虚拟输入接口每拍提供 80 B 额度（每行耗 136 B），输出始终 ready。检查逐平面 ACC/FP32、坐标、计数、活动 bank 写冲突和实际装载计算重叠。根目录 `metrics.csv` 共四行；吞吐以完整矩阵 MAC 数计，PE 利用率为 issues/端到端周期。比较每档自身 dense 和 skip 的加速比。
+
+power 复用已收敛 DCP 的 post-route 功能网表，用对应输入重放四个工况。每个工况单独采集整个端到端窗口的 SAIF，包含首块装载和最终排空。门级输出、RTL 计数和 SAIF 关闭字节数校验通过后汇总。相同输入已完成的门级采集可复用以重新出报告。保留四份 SAIF 及门级日志，默认关闭大体积未匹配网表清单。输出 `power/power.csv`（W、mJ、动态 GOPS/W，1 MAC=2 OP）和 `power/{low,high}/component_power.csv`；各模式目录下保留原始 Vivado 报告及活动来源抽查。
