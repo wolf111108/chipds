@@ -17,6 +17,7 @@ module mm_tile_frontend #(
     parameter integer K_MAX = 64,
     parameter integer K_AW = (K_MAX > 1) ? $clog2(K_MAX) : 1,
     parameter integer RESIDENT_TILES = 0,
+    parameter bit IA_WINDOW_WRITE = 0, // One aligned 16-K word per IA write when enabled.
     localparam integer HALF_BUFFERS = RESIDENT_TILES == 2,
     localparam integer A_ADDR_W = HALF_BUFFERS ? 14 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
     localparam integer W_ADDR_W = HALF_BUFFERS ? 12 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
@@ -29,7 +30,7 @@ module mm_tile_frontend #(
     input  wire                   act_we,
     input  wire [A_BANK_W-1:0] act_bank,
     input  wire [A_ADDR_W-1:0]        act_addr,
-    input  wire [8*P-1:0]         act_data,      // P signed A8; token 0 at LSB.
+    input  wire [(IA_WINDOW_WRITE ? 16 : 1)*8*P-1:0]         act_data, // K-major, token 0 in low byte.
     input  wire                   weight_we,
     input  wire [W_BANK_W-1:0] weight_bank,
     input  wire [W_ADDR_W-1:0]        weight_addr,
@@ -151,18 +152,20 @@ module mm_tile_frontend #(
 
     // Address k is stored in stripe (k mod 16), row floor(k/16). Each
     // stripe has one independent write enable and a synchronous read port.
-    // The external interface can write K positions in any order.
-    // Four adjacent K stripes share local copies of their BRAM write inputs.
-    // Keep the low four address bits on the original stripe-enable path.
+    // Narrow writes select one stripe using the low address bits. Wide writes
+    // update all stripes at one aligned K base, K offset zero at the LSB.
+    // Four adjacent stripes share the local BRAM bank/address wiring.
     localparam integer WRITE_BLOCKS = (WINDOW_SIZE+3)/4;
-    wire [8*P-1:0] ia_write_data [0:WRITE_BLOCKS-1];
+    localparam integer BLOCK_DATA_W = (IA_WINDOW_WRITE ? 4 : 1)*8*P;
+    wire [BLOCK_DATA_W-1:0] ia_write_data [0:WRITE_BLOCKS-1];
     wire [A_RAM_AW+A_BANK_W-1:0] ia_write_row [0:WRITE_BLOCKS-1];
     wire [A_RAM_AW+A_BANK_W-1:0] write_row = {act_bank, write_a_window};
     for (genvar block_id=0; block_id<WRITE_BLOCKS; block_id=block_id+1) begin : g_ia_data_block
+        localparam integer DATA_BASE = IA_WINDOW_WRITE ? block_id*BLOCK_DATA_W : 0;
 `ifdef V2_BARE_L64_WRITE_BUFFERS
-        for (genvar b=0; b<8*P; b=b+1) begin : g_bit
+        for (genvar b=0; b<BLOCK_DATA_W; b=b+1) begin : g_bit
             (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_data_buffer (
-                .I0(act_data[b]), .O(ia_write_data[block_id][b])
+                .I0(act_data[DATA_BASE+b]), .O(ia_write_data[block_id][b])
             );
         end
         for (genvar b=0; b<A_RAM_AW+A_BANK_W; b=b+1) begin : g_row_bit
@@ -171,7 +174,7 @@ module mm_tile_frontend #(
             );
         end
 `else
-        assign ia_write_data[block_id] = act_data;
+        assign ia_write_data[block_id] = act_data[DATA_BASE +: BLOCK_DATA_W];
         assign ia_write_row[block_id] = write_row;
 `endif
     end
@@ -181,6 +184,7 @@ module mm_tile_frontend #(
     generate
         for (lane=0; lane<WINDOW_SIZE; lane=lane+1) begin : g_lane
             if (lane < K_MAX) begin : g_present
+                localparam integer DATA_BIT = IA_WINDOW_WRITE ? (lane%4)*8*P : 0;
                 wire [8*P-1:0] act_row;
                 wire [P-1:0]   signs;
                 wire [3*P-1:0] digits;
@@ -191,10 +195,10 @@ module mm_tile_frontend #(
                     .WIDTH(8*P), .K_MAX(A_DEPTH), .K_AW(A_RAM_AW), .BANK_BITS(A_BANK_W)
                 ) u_mm_tile_ram_act (
                     .clk(clk),
-                    .wr_en(act_we && (4'(act_addr) == 4'(lane))),
+                    .wr_en(act_we && (IA_WINDOW_WRITE || (4'(act_addr) == 4'(lane)))),
                     .wr_bank(ia_write_row[lane/4][A_RAM_AW +: A_BANK_W]),
                     .wr_addr(ia_write_row[lane/4][A_RAM_AW-1:0]),
-                    .wr_data(ia_write_data[lane/4]),
+                    .wr_data(ia_write_data[lane/4][DATA_BIT +: 8*P]),
                     .rd_en(read_a), .rd_bank(read_a_bank), .rd_addr(read_a_window),
                     .rd_data(act_row)
                 );

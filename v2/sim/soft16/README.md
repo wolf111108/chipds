@@ -131,4 +131,16 @@ power 复用已收敛 DCP 的 post-route 功能网表，用对应输入重放四
 python3 v2/sim/soft16/bg_extremes.py high-bandwidth build/bg-extremes32
 ```
 
-16、20、24、27、28、32 GB/s 分别运行。配对输入端口每拍最多写一行（8 B A8 + 128 B W4），在 200 MHz 下封顶 27.2 GB/s。28 和 32 两档使用相同服务节奏，程序逐模式核对周期分解相同。结果写入 `high-bandwidth/metrics.csv`，原 16 GB/s 结果和功耗文件保留。每个加速比均相对于同档 dense。比较 `load_only_cycles`、`compute_cycles`、`cycles`、`speedup_vs_dense`，同时查看输入最低服务拍数 `input_floor_cycles`、端到端发射率 `pe_util_pct` 和计算阶段发射率 `compute_issue_pct`。该对照只测性能。饱和档仍有每拍一行的物理接口限制。
+16、20、24、27、28、32、64、128 GB/s 分别运行。配对输入端口每拍最多写一行（8 B A8 + 128 B W4），在 200 MHz 下封顶 27.2 GB/s。28 和 32 两档使用相同服务节奏，程序逐模式核对周期分解相同。结果写入 `high-bandwidth/metrics.csv`，原 16 GB/s 结果和功耗文件保留。每个加速比均相对于同档 dense。比较 `load_only_cycles`、`compute_cycles`、`cycles`、`speedup_vs_dense`，同时查看输入最低服务拍数 `input_floor_cycles`、端到端发射率 `pe_util_pct` 和计算阶段发射率 `compute_issue_pct`。该对照只测性能。饱和档仍有每拍一行的物理接口限制。
+
+### 128 B IA 写口对照
+
+在相同 high 输入目录上运行宽口版本：
+
+```bash
+python3 v2/sim/soft16/bg_extremes.py high-bandwidth build/bg-extremes32 --ia-window
+```
+
+该选项为裸核设置 `IA_WINDOW_WRITE=1`。每次写入一个 8 token × 16 K 的 A8 窗口，地址以 K 为单位，按 16 对齐。总线从低位开始依次放置每个 K 的 8 个 token，每个 token 占 1 B。W4 端口每次写同一 K 的 256 个通道。两路分别使能，共享每拍的外部字节额度；当额度充足时可以同时写入。每个 bank 填满当前 tile 的操作数后再用于计算。
+
+结果写入 `high-bandwidth-ia128/metrics.csv`。按相同 gbps 和 mode 对比两个 CSV，查看 `ia_writes`、`weight_writes`、装载与计算重叠、端到端周期、PE 利用率和吞吐。32 个 K=720 的 tile 应产生 1,440 次 IA 写入和 23,040 次权重写入。200 MHz 下双口同拍可写 256 B，瞬时峰值 51.2 GB/s；每个窗口对应 16 拍权重写入，按整 tile 折算的持续有效带宽上限为 27.2 GB/s。`input_cap_gbps` 与 `sustained_payload_cap_gbps` 分别给出指定外部带宽下的两项上限。原 DCP 对应窄写口，宽口测试使用 RTL。

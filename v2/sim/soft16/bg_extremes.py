@@ -125,26 +125,35 @@ def rtl(root, sim):
     save_csv(root/'metrics.csv',rows)
 
 
-def high_bandwidth(root, sim):
+def high_bandwidth(root, sim, ia_window=False):
     area = root/'high'
     data = inputs(area)
-    dest = root/'high-bandwidth'
+    dest = root/('high-bandwidth-ia128' if ia_window else 'high-bandwidth')
     dest.mkdir(exist_ok=True)
     work = dest/'compile'
     work.mkdir(exist_ok=True)
-    run = compile_replay(work,K,LANES,sim)
+    run = compile_replay(work,K,LANES,sim,ia_window=ia_window)
     rows = []
     saturated = {}
-    row_bytes = 8 + 128  # tb_stream.sv accepts at most one paired operand row per cycle
-    for rate in (16,20,24,27,28,32):
-        service = min(rate*CLOCK_PERIOD_NS,row_bytes)
+    row_bytes = 8 + 128  # useful IA and W bytes per K position
+    port_bytes = 256 if ia_window else row_bytes
+    for rate in (16,20,24,27,28,32,64,128):
+        service = min(rate*CLOCK_PERIOD_NS,port_bytes)
         for row in rtl_rows(area,data,run,rate,dest/str(rate)):
+            log = (dest/str(rate)/row['mode']/'rtl.log').read_text()
+            counts = re.search(r'^INPUT_WRITES ia=(\d+) weight=(\d+)$',log,re.M)
+            expected_ia = TILES*((K+15)//16 if ia_window else K)
+            if not counts or tuple(map(int,counts.groups())) != (expected_ia,TILES*K):
+                raise ValueError('input write counts differ from tile dimensions')
             row.update(input_cap_gbps=service/CLOCK_PERIOD_NS,
+                       sustained_payload_cap_gbps=min(service,row_bytes)/CLOCK_PERIOD_NS,
+                       ia_write_bytes=128 if ia_window else 8,
+                       ia_writes=int(counts[1]),weight_writes=int(counts[2]),
                        compute_issue_pct=100*row['issues']/row['compute_cycles'],
-                       input_floor_cycles=(TILES*K*row_bytes+service-1)//service)
+                       input_floor_cycles=max(TILES*K,(TILES*K*row_bytes+service-1)//service))
             if row['cycles'] < row['input_floor_cycles']:
                 raise ValueError('latency below input service floor')
-            if service == row_bytes:
+            if service == port_bytes:
                 counters = tuple(row[k] for k in ('cycles','issues','compute_cycles',
                     'drain_cycles','load_only_cycles','control_cycles','load_compute_overlap',
                     'load_drain_overlap','input_rows'))
@@ -222,6 +231,8 @@ def main():
             p.add_argument('--profile',choices=TARGETS,default='table-extrema')
             p.add_argument('--seed',type=int,default=20261130)
         elif stage in ('rtl','high-bandwidth'):
+            if stage=='high-bandwidth':
+                p.add_argument('--ia-window',action='store_true',help='write 16 K positions per IA beat')
             p.add_argument('--sim',choices=('vcs','iverilog'),default='vcs')
         else:
             p.add_argument('--bare-dcp',type=Path,required=True)
@@ -232,7 +243,7 @@ def main():
     elif args.stage=='rtl':
         rtl(root,args.sim)
     elif args.stage=='high-bandwidth':
-        high_bandwidth(root,args.sim)
+        high_bandwidth(root,args.sim,args.ia_window)
     else:
         power(root,args.bare_dcp.resolve(strict=True))
 

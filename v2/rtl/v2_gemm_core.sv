@@ -18,6 +18,7 @@ module v2_gemm_core #(
     parameter integer K_MAX = 64,
     parameter integer ROW_DRAIN_LANES = 0, // 0/1: legacy scalar; >=2: channel-major.
     parameter integer RESIDENT_TILES = 0,
+    parameter bit IA_WINDOW_WRITE = 0, // One aligned 16-K word per IA write when enabled.
     localparam integer HALF_BUFFERS = RESIDENT_TILES == 2,
     localparam integer A_ADDR_W = HALF_BUFFERS ? 14 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
     localparam integer W_ADDR_W = HALF_BUFFERS ? 12 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
@@ -33,10 +34,10 @@ module v2_gemm_core #(
 ) (
     input  wire                    clk,         // Common rising edge.
     input  wire                    rst,         // Synchronous active high.
-    input  wire                    act_we,      // Write an entire P-byte column.
+    input  wire                    act_we,      // Write one K position or one aligned window.
     input  wire [A_BANK_W-1:0] act_bank,    // Host-owned destination bank.
     input  wire [A_ADDR_W-1:0]         act_addr,    // K coordinate within bank.
-    input  wire [8*P-1:0]          act_data,    // Low byte is token 0.
+    input  wire [(IA_WINDOW_WRITE ? 16 : 1)*8*P-1:0]          act_data, // K-major, token 0 in low byte.
     input  wire                    weight_we,   // Write C signed W4 nibbles.
     input  wire [W_BANK_W-1:0] weight_bank, // Independent host write bank.
     input  wire [W_ADDR_W-1:0]         weight_addr, // K coordinate within bank.
@@ -172,7 +173,8 @@ module v2_gemm_core #(
     wire [P-1:0] issue_sign;
     wire [1:0] unused_issue_plane; // Frontend observation; PE consumes the selected digits.
     wire [4*C-1:0] issue_weight;
-    mm_tile_frontend #(.P(P), .C(C), .K_MAX(K_MAX), .RESIDENT_TILES(RESIDENT_TILES)) u_mm_tile_frontend (
+    mm_tile_frontend #(.P(P), .C(C), .K_MAX(K_MAX), .RESIDENT_TILES(RESIDENT_TILES),
+                       .IA_WINDOW_WRITE(IA_WINDOW_WRITE)) u_mm_tile_frontend (
         .clk(clk),
         .rst(rst),
         .act_we(act_we),

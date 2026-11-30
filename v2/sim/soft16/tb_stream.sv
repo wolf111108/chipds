@@ -19,17 +19,27 @@ module tb_bw;
     wire [32*LANES-1:0] out_acc_vec,out_fp32_vec;
     reg act_we=0, tile_bank=0;
     reg [9:0] tile_addr=0;
+    `ifdef BW_IA_WINDOW
+    localparam IA_WINDOW = 1;
+    reg weight_write=0;
+    reg [9:0] ia_write_k=0;
+    reg [1023:0] act_data=0;
+    `else
+    localparam IA_WINDOW = 0;
+    wire weight_write = act_we;
+    wire [9:0] ia_write_k = tile_addr;
     reg [63:0] act_data=0;
+    `endif
     reg [1023:0] weight_data=0;
 `ifdef BW_REGISTERED_FIXTURE
     `include "fixture.svh"
 `else
     v2_gemm_core
 `ifndef BW_NETLIST
-        #(.P(8),.C(256),.K_MAX(768),.ROW_DRAIN_LANES(LANES),.RESIDENT_TILES(2))
+        #(.P(8),.C(256),.K_MAX(768),.ROW_DRAIN_LANES(LANES),.RESIDENT_TILES(2),.IA_WINDOW_WRITE(IA_WINDOW))
 `endif
-        core(.weight_we(act_we),.weight_bank(tile_bank),.act_bank(tile_bank),.weight_addr(12'(tile_addr)),
-        .act_addr(14'(tile_addr)),.k_last(10'(K-1)),.cfg_exp(7'd0),.weight_code(digit_plane),
+        core(.weight_we(weight_write),.weight_bank(tile_bank),.act_bank(tile_bank),.weight_addr(12'(tile_addr)),
+        .act_addr(14'(ia_write_k)),.k_last(10'(K-1)),.cfg_exp(7'd0),.weight_code(digit_plane),
         .out_ready(1'b1),.out_acc(),.out_fp32(),.*);
 `endif
 
@@ -38,7 +48,7 @@ module tb_bw;
     integer completed_planes=0, drained=0;
     integer compute_cycles=0, drain_cycles=0, load_only=0, control=0;
     integer load_compute=0, load_drain=0, load_service_cycles=0;
-    integer writes=0, active_bank=0;
+    integer ia_writes=0, writes=0, active_bank=0;
     reg computing=0, draining=0, serving=0;
     reg [32*LANES-1:0] acc_ref,fp_ref;
 
@@ -58,8 +68,13 @@ module tb_bw;
             active_bank=compute_bank[22];
         end
         if (drain && cmd_ready) draining=1;
+        if ((act_we || weight_write) && computing && tile_bank==active_bank)
+            $fatal(1,"active bank write");
         if (act_we) begin
-            if (computing && tile_bank==active_bank) $fatal(1,"active bank write");
+            if (IA_WINDOW && ia_write_k%16 != 0) $fatal(1,"unaligned IA window");
+            ia_writes++;
+        end
+        if (weight_write) begin
             writes++;
             if (tile_addr==K-1) loaded++;
         end
@@ -94,6 +109,52 @@ module tb_bw;
         repeat(tiles*(K*100+500)+1000) @(negedge clk);
         $fatal(1,"sweep watchdog");
     end
+    `ifdef BW_IA_WINDOW
+    task automatic fill_banks;
+        integer t, row, next_ia, credit, lane;
+        reg [63:0] ia_row;
+        credit=0;
+        first_edge=cycle+1;
+        for (t=0;t<tiles;t++) begin
+            while (t>=released+2) begin
+                credit=0;
+                @(negedge clk);
+            end
+            tile_bank=t%2;
+            serving=1;
+            row=0;
+            next_ia=0;
+            while (row<K) begin
+                credit=credit+service;
+                // Reserve the IA window before its first W row. Both ports may fire.
+                if (next_ia<K && credit>=128 && (next_ia<=row || credit>=256)) begin
+                    ia_write_k=next_ia;
+                    act_data='0;
+                    for (lane=0;lane<16 && next_ia+lane<K;lane++) begin
+                        if ($fscanf(act_fd,"%h",ia_row)!=1) $fatal(1,"short IA stream");
+                        act_data[64*lane +: 64]=ia_row;
+                    end
+                    act_we=1;
+                    next_ia+=16;
+                    credit-=128;
+                end
+                if (row<next_ia && credit>=128) begin
+                    if ($fscanf(weight_fd,"%h",weight_data)!=1) $fatal(1,"short W stream");
+                    tile_addr=row;
+                    weight_write=1;
+                    row++;
+                    credit-=128;
+                end
+                // Only fractional beat credit carries; unused whole beats aren't banked.
+                credit=credit%128;
+                @(negedge clk);
+                act_we=0;
+                weight_write=0;
+            end
+            serving=0;
+        end
+    endtask
+    `else
     task automatic fill_banks;
         integer t, row, credit;
         credit=0;
@@ -123,6 +184,7 @@ module tb_bw;
             serving=0;
         end
     endtask
+    `endif
     task automatic run_core;
         integer t,g;
         for(t=0;t<tiles;t++) begin
@@ -144,7 +206,8 @@ module tb_bw;
         golden=$fopen("plane.mem","r");
         if (!act_fd || !weight_fd || !golden) $fatal;
         if (!$value$plusargs("gbps=%d",gbps) || gbps<1) $fatal(1,"missing input rate");
-        service=(5*gbps < ROW_BYTES) ? 5*gbps : ROW_BYTES;
+        service=5*gbps;
+        if (service>(IA_WINDOW ? 256 : ROW_BYTES)) service=IA_WINDOW ? 256 : ROW_BYTES;
         skip_enable=mode;
         repeat(24) @(negedge clk); // allow netlist GSR to expire
         rst=0;
@@ -156,6 +219,8 @@ module tb_bw;
         join
         while(drained<4*tiles) @(negedge clk);
         if(beats!=tiles*4*BEATS || writes!=tiles*K || completed_planes!=4*tiles) $fatal(1,"incomplete output");
+        if(ia_writes!=tiles*(IA_WINDOW ? ((K+15)/16) : K)) $fatal(1,"IA write count mismatch");
+        $display("INPUT_WRITES ia=%0d weight=%0d",ia_writes,writes);
         if(issues!=target_issues) $fatal(1,"issue count mismatch");
         result=$fopen("metrics.txt","w");
         // End at the edge sampling drain_done; time bounds are clock periods.

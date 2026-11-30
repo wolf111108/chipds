@@ -44,7 +44,7 @@ def command(args, cwd, log, env=None):
         raise RuntimeError(f'command failed ({result.returncode}), see {log}')
 
 
-def compile_replay(out,k,lanes,sim):
+def compile_replay(out,k,lanes,sim,ia_window=False):
     exe = out/'simv'
     if sim=='vcs':
         compile_cmd=['vcs','-full64','-sverilog','-top','tb_bw','+define+BG_PE_BEHAVIORAL',
@@ -54,6 +54,8 @@ def compile_replay(out,k,lanes,sim):
         compile_cmd=['iverilog','-g2012','-s','tb_bw','-DBG_PE_BEHAVIORAL',
                      '-DV2_SOFT16_PLANE',f'-DBW_K={k}',f'-DSOFT_LANES={lanes}']
         run_cmd=['vvp',exe]
+    if ia_window:
+        compile_cmd.append('+define+BW_IA_WINDOW' if sim=='vcs' else '-DBW_IA_WINDOW')
     files=[ROOT/line.strip() for line in (ROOT/'v2/rtl/files.f').read_text().splitlines()
            if line.strip() and not line.startswith('#')]
     command([*compile_cmd,'-o',exe,*files,HERE/'tb_stream.sv'],out,out/'compile.log')
