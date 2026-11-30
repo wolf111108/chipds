@@ -33,6 +33,18 @@ module tb_bw;
     reg [63:0] act_data=0;
     `endif
     reg [1023:0] weight_data=0;
+`ifdef V2_ACC_SNAPSHOT
+    reg sink_ready=1;
+    integer stall_remaining=0, stall_requested=0;
+    always @(negedge clk) begin
+        if (out_valid && stall_remaining>0) begin
+            sink_ready=0;
+            stall_remaining--;
+        end else sink_ready=1;
+    end
+`else
+    wire sink_ready=1'b1;
+`endif
 `ifdef BW_REGISTERED_FIXTURE
     `include "fixture.svh"
 `else
@@ -42,7 +54,7 @@ module tb_bw;
 `endif
         core(.weight_we(weight_write),.weight_bank(tile_bank),.act_bank(tile_bank),.weight_addr(12'(tile_addr)),
         .act_addr(14'(ia_write_k)),.k_last(10'(K-1)),.cfg_exp(7'd0),.weight_code(digit_plane),
-        .out_ready(1'b1),.out_acc(),.out_fp32(),.*);
+        .out_ready(sink_ready),.out_acc(),.out_fp32(),.*);
 `endif
 
     integer cycle=0, issues=0, beats=0, tiles, first_edge=0, loaded=0,released=0;
@@ -53,6 +65,21 @@ module tb_bw;
     integer ia_writes=0, writes=0, active_bank=0;
     reg computing=0, draining=0, serving=0;
     reg [32*LANES-1:0] acc_ref,fp_ref;
+    integer issues_while_draining=0, beats_while_computing=0;
+    integer compute_drain=0, load_both=0, blocked_snapshot=0, stalled=0;
+`ifdef V2_ACC_SNAPSHOT
+    // Check valid, metadata and both vectors on every edge following a stalled beat.
+    localparam PAYLOAD_BITS=3+8+1+LANES+64*LANES;
+    wire [PAYLOAD_BITS-1:0] payload={out_row,out_col,out_last,out_lane_mask,out_acc_vec,out_fp32_vec};
+    reg [PAYLOAD_BITS-1:0] held_payload;
+    reg held=0;
+    always @(posedge clk) begin
+        if (held && (out_valid !== 1'b1 || payload !== held_payload))
+            $fatal(1,"output changed under backpressure");
+        held=out_valid && !sink_ready;
+        if (held) held_payload=payload;
+    end
+`endif
 
     always @(posedge clk) begin
         cycle=cycle+1;
@@ -82,11 +109,22 @@ module tb_bw;
         end
         if (group_loaded) loaded+=reuse_tiles;
         if (first_edge>0 && cycle>=first_edge && (drained<tiles*4 || drain_done)) begin
+`ifndef V2_ACC_SNAPSHOT
             if (computing && draining) $fatal(1,"overlapping core commands");
+`endif
             if (computing) compute_cycles++;
-            else if (draining) drain_cycles++;
-            else if (serving) load_only++;
-            else control++;
+            if (draining) drain_cycles++;
+            if (computing && draining) compute_drain++;
+            if (issue_valid && draining) issues_while_draining++;
+            if (out_valid && sink_ready && computing) beats_while_computing++;
+            if (!computing && !draining) begin
+                if (serving) load_only++;
+                else control++;
+            end
+            if (serving && computing && draining) load_both++;
+            if (draining && !computing && drain && !cmd_ready && completed_planes>drained+1)
+                blocked_snapshot++;
+            if (out_valid && !sink_ready) stalled++;
             if (serving) begin
                 load_service_cycles++;
                 if (computing) load_compute++;
@@ -97,7 +135,7 @@ module tb_bw;
             $display("REPLAY cycle=%0d loaded=%0d computed=%0d drained=%0d issues=%0d beats=%0d",
                      cycle,loaded,completed_planes,drained,issues,beats);
         if (issue_valid) issues=issues+1;
-        if (out_valid) begin
+        if (out_valid && sink_ready) begin
             if (out_lane_mask !== {LANES{1'b1}} || out_last !== (beats%BEATS==BEATS-1))
                 $fatal(1,"bad vector metadata");
             if ($fscanf(golden,"%h %h",acc_ref,fp_ref)!=2 ||
@@ -198,12 +236,24 @@ module tb_bw;
             // Use observed posedge handshakes to avoid races between drivers.
             while(loaded<=t) @(negedge clk);
             for(g=0;g<4;g++) begin
+`ifndef V2_ACC_SNAPSHOT
                 while(!cmd_ready) @(negedge clk);
+`endif
                 compute_bank={1'((t/reuse_tiles)%2),12'd0,10'((t%reuse_tiles)*IA_WINDOWS)};
                 compute=1; first_tile=(g==0); digit_plane=g;
+`ifdef V2_ACC_SNAPSHOT
+                // Ready depends on command type and ownership of A/B.
+                @(posedge clk);
+                while (!cmd_ready) @(posedge clk);
+                @(negedge clk); compute=0; drain=1;
+                @(posedge clk);
+                while (!cmd_ready) @(posedge clk);
+                @(negedge clk); drain=0;
+`else
                 @(negedge clk); compute=0;
                 while(!cmd_ready) @(negedge clk);
                 drain=1; @(negedge clk); drain=0;
+`endif
             end
         end
     endtask
@@ -220,6 +270,10 @@ module tb_bw;
             $fatal(1,"invalid group size for replay or bank");
         service=5*gbps;
         if (service>(IA_WINDOW ? 256 : ROW_BYTES)) service=IA_WINDOW ? 256 : ROW_BYTES;
+`ifdef V2_ACC_SNAPSHOT
+        if ($value$plusargs("stall_first=%d",stall_requested))
+            stall_remaining=stall_requested;
+`endif
         skip_enable=mode;
         repeat(24) @(negedge clk); // allow netlist GSR to expire
         rst=0;
@@ -235,10 +289,17 @@ module tb_bw;
         if(ia_writes!=tiles*(IA_WINDOW ? ((K+15)/16) : K)) $fatal(1,"IA write count mismatch");
         $display("INPUT_WRITES ia=%0d weight=%0d",ia_writes,writes);
         if(issues!=target_issues) $fatal(1,"issue count mismatch");
+        $display("CONCURRENT issues=%0d output_beats=%0d",issues_while_draining,beats_while_computing);
+        $display("OVERLAP compute_drain=%0d load_both=%0d blocked_snapshot=%0d stalled=%0d",
+                 compute_drain,load_both,blocked_snapshot,stalled);
+`ifdef V2_ACC_SNAPSHOT
+        if (stall_requested>0 && (stalled!=stall_requested || !blocked_snapshot || !compute_drain))
+            $fatal(1,"backpressure test did not cover full B, waiting A and overlapping commands");
+`endif
         result=$fopen("metrics.txt","w");
         // End at the edge sampling drain_done; time bounds are clock periods.
-        if (compute_cycles+drain_cycles+load_only+control != cycle-first_edge+1 ||
-            load_only+load_compute+load_drain != load_service_cycles) $fatal(1,"cycle accounting");
+        if (compute_cycles+drain_cycles-compute_drain+load_only+control != cycle-first_edge+1 ||
+            load_only+load_compute+load_drain-load_both != load_service_cycles) $fatal(1,"cycle accounting");
         $fdisplay(result,"%0d %0d %0d %0d %0d %0d %0d %0d %0d %0d",
                   first_edge-1,cycle,issues,compute_cycles,drain_cycles,load_only,control,
                   load_compute,load_drain,writes);

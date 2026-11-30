@@ -165,3 +165,40 @@ python3 v2/sim/soft16/weight_reuse.py rtl "$exp"
 resident 在一个半区装入 1 份 W 和 7 份 IA 后开始本组计算。7 份 IA 的起始窗口为 0、45、90、135、180、225、270，W 基址始终为零。计算本组时另一个半区可装载下一组。最后一个 IA 的第四平面完成计算后，该半区可交还给装载任务。两种调度均按通道块重新装载 IA；驻留组的首次装载和最后排空均计入端到端指标。
 
 `metrics.csv` 包含 reload/dense、reload/skip、resident/dense、resident/skip。用 `speedup_vs_reload` 比较同一模式的调度收益，用 `speedup_vs_dense` 比较同一调度的稀疏收益。字节数来自写口使能计数，吞吐按 50 个有效 token 的 MAC 数计算。各运行目录保留 `rtl.log` 和 `metrics.txt`。
+
+### 双寄存器对照实验（16 GB/s，两档 BG 稀疏率）
+
+本实验使用同一套裸核端口、64 路输出、5 ns 仿真时钟和 56 个连续 tile。每个 tile 对应 4 个独立 digit 平面，每次回放共 224 次 compute、224 次 drain、7,168 个输出向量。计时包含首组输入和末次排空。每档的三个配置共享 IA、逻辑 W、tile 顺序和逐平面 ACC/FP32 golden，两档使用同一份 W4。复用模式按每块 W 遍历 7 块 IA。末块的 6 行 padding 参与正确性检查，吞吐只计 50 个有效 token。
+
+| 配置 | PE 寄存器 | W 装载 |
+|---|---|---|
+| `reload` | 单 ACC，计算与排出串行 | 每个 tile 重载 |
+| `resident` | 单 ACC，计算与排出串行 | 每 7 个 tile 装一次 |
+| `snapshot_resident` | A 累加，B 保存并逐列组移出上一平面 | 每 7 个 tile 装一次 |
+
+`V2_ACC_SNAPSHOT` 适用于 soft16、向量排出。接受 drain 命令的上升沿把整个平面从 A 复制到 B，下一拍起可以接受新 compute。最后一个输出握手后 B 可再次接收快照。若 A 已算完而 B 仍在输出，命令发送方保持 drain 请求到 `cmd_ready` 握手，A 保留完成值。这一版本为 2,048 个 PE 各增加 16 位快照存储，共 32,768 位。资源和最高频率须以该版本的布局布线为准。
+
+在仓库根目录使用一个新的输出目录执行以下命令。默认使用 VCS，`rtl-suite` 也接受 `--sim iverilog`。
+
+```bash
+exp=build/gate-acc-snapshot16
+python3 v2/sim/soft16/weight_reuse.py prepare-suite "$exp" &&
+python3 v2/sim/soft16/weight_reuse.py rtl-suite "$exp" --sim vcs
+```
+
+`prepare-suite` 生成表中 23.91% 和 90.58% 两个端点的合成 gate projection 输入。默认种子 20261130，低、高档的 skip 参考发射数分别为 122,720 和 15,192；dense 均为 161,280。每个用例核对每个输出向量的两个数值字段、行列顺序、发射数、装载次数与周期账。正式测量时输出始终 ready。另有独立的两 tile 全零/非零定向回归，首个可用输出被反压 512 拍，检查输出稳定、A 等待 B 释放和后续所有输出。该回归单独记录在 `backpressure/`。
+
+全部通过后，终端打印四组同模式周期对照，实验根目录的 `metrics.csv` 保存 12 行测量。阅读时可直接看以下列。
+
+| 指标 | 计算口径 |
+|---|---|
+| `speedup_vs_dense` | 同一稀疏率、同一配置的 dense 周期 / 当前周期 |
+| `speedup_vs_reload` | 同一稀疏率、同一模式的单 ACC 重载周期 / 当前周期 |
+| `speedup_vs_serial_resident` | 同一稀疏率、同一模式的单 ACC 驻留周期 / 当前周期。在第三组读取双寄存器独立收益 |
+| `compute_drain_overlap` | compute 与 drain 命令同处活动状态的周期数 |
+| `issues_while_draining`、`beats_while_computing` | 上述并行期间实际发生的 PE 发射和输出握手次数 |
+| `load_compute_drain_overlap` | 输入服务、计算、排出三者同时活动的周期数 |
+| `exposed_drain_cycles` | drain 活动周期减去 compute/drain 重叠，含与装载重叠的部分 |
+| `snapshot_wait_cycles` | 下一平面已算完，drain 请求等待前一快照排完的周期数 |
+
+周期校验为 `cycles = compute_cycles + drain_cycles − compute_drain_overlap + load_only_cycles + control_cycles`。延迟以 5 ns/拍换算，吞吐为有效 MAC 数除以该延迟，PE 利用率沿用发射拍数除以端到端周期。

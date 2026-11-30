@@ -26,6 +26,9 @@ module v2_pe_array #(
     input  wire [P-1:0]             issue_sign,   // 1 negates the matching row digit.
     input  wire [4*C-1:0]           issue_weight, // One signed INT4 per column.
     input  wire [1:0]               issue_weight_code, // Vector mode: product weight is 4^code.
+`ifdef V2_ACC_SNAPSHOT
+    input  wire                     snapshot,      // Copy the committed A plane into B.
+`endif
     input  wire                     shift_reserve, // Schedule a shift for the following edge.
     input  wire [DRAIN_GROUP_W-1:0] reserve_group, // Group whose next bottom row has a FIFO slot.
     input  wire [DRAIN_GROUP_W-1:0] drain_group,  // Channel offset within each lane's block.
@@ -98,7 +101,11 @@ module v2_pe_array #(
                     .acc_clear(cluster_clear[col_base/24]),
                     .valid_e4(valid_q[3]),
                     .weight_code((DRAIN_LANES > 1) ? issue_weight_code : 2'b0),
+`ifdef V2_ACC_SNAPSHOT
+                    .shift_col({NC{1'b0}}), // A only clears or accumulates.
+`else
                     .shift_col(shift_col),
+`endif
                     .from_above(from_above),
                     .digit(issue_digit[6*pair_index +: 6]),
                     .act_neg(issue_sign[2*pair_index +: 2]),
@@ -110,7 +117,19 @@ module v2_pe_array #(
                         localparam integer ROW = 2*pair_index + pair_row;
                         localparam integer COL = col_base + offset;
                         localparam integer WORD = (pair_row*NC + offset)*32;
+`ifdef V2_ACC_SNAPSHOT
+                        // No reset on B: snapshot initializes every bit before first reserve executes.
+                        reg signed [15:0] drain_q;
+                        always @(posedge clk) begin
+                            if (snapshot)
+                                drain_q <= local_sums[WORD +: 16];
+                            else if (shift_col[offset])
+                                drain_q <= from_above[WORD +: 16];
+                        end
+                        assign lane_sum[ROW][COL] = {{16{drain_q[15]}}, drain_q};
+`else
                         assign lane_sum[ROW][COL] = local_sums[WORD +: 32];
+`endif
                         if (DRAIN_LANES > 1 && ROW > 0) begin : g_shift
                             assign from_above[WORD +: 32] = lane_sum[ROW-1][COL];
                         end else begin : g_zero

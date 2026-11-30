@@ -102,6 +102,24 @@ module v2_gemm_core #(
             weight_code_q <= weight_code;
     end
     wire last_transfer = out_valid && out_ready && out_last;
+`ifdef V2_ACC_SNAPSHOT
+    // The compute FSM owns A. The output FSM owns B until its last handshake.
+    reg drain_active;
+    always @(posedge clk) begin
+        if (state_rst || last_transfer)
+            drain_active <= 1'b0;
+        else if (drain_start)
+            drain_active <= 1'b1;
+    end
+    localparam bit OVERLAP_DRAIN = 1;
+    if (ROW_DRAIN_LANES < 2) initial $fatal(1,"snapshot requires vector drain");
+`ifndef V2_SOFT16_PLANE
+    initial $fatal(1,"snapshot requires V2_SOFT16_PLANE");
+`endif
+`else
+    wire drain_active = core_cs == ST_DRAIN;
+    localparam bit OVERLAP_DRAIN = 0;
+`endif
 `ifdef V2_SOFT16_PLANE
     // One accepted compute owns the partials until its drain is accepted.
     reg partial_pending;
@@ -114,7 +132,8 @@ module v2_gemm_core #(
     always @(posedge clk) begin
         if (state_rst)
             partial_pending <= 1'b0;
-        else if (core_cs == ST_IDLE && (pending_compute ^ pending_drain))
+        else if (core_cs == ST_IDLE && (pending_compute ^ pending_drain) &&
+                 !(OVERLAP_DRAIN && pending_drain && drain_active))
             partial_pending <= pending_compute;
     end
 `else
@@ -126,7 +145,8 @@ module v2_gemm_core #(
     end
 `endif
     assign cmd_ready = (core_cs == ST_IDLE) && !rst &&
-                       !(compute && partial_pending) && !(drain && !partial_pending);
+                       !(compute && partial_pending) && !(drain && !partial_pending) &&
+                       !(OVERLAP_DRAIN && drain && drain_active);
 `else
     assign cmd_ready = (core_cs == ST_IDLE) && !rst;
 `endif
@@ -139,7 +159,7 @@ module v2_gemm_core #(
             ST_IDLE: begin
                 if (compute_start)
                     core_ns = ST_ISSUE;
-                if (drain_start)
+                if (drain_start && !OVERLAP_DRAIN)
                     core_ns = ST_DRAIN;
             end
             ST_ISSUE: begin
@@ -165,7 +185,7 @@ module v2_gemm_core #(
         end else begin
             core_cs <= core_ns;
             compute_done <= (core_cs == ST_TAIL) && !pipe_busy;
-            drain_done <= (core_cs == ST_DRAIN) && last_transfer;
+            drain_done <= drain_active && last_transfer;
         end
     end
 
@@ -215,6 +235,9 @@ module v2_gemm_core #(
         .issue_sign(issue_sign),
         .issue_weight(issue_weight),
         .issue_weight_code((ROW_DRAIN_LANES > 1) ? weight_code_q : 2'b0),
+`ifdef V2_ACC_SNAPSHOT
+        .snapshot(drain_start),
+`endif
         .shift_reserve(shift_reserve),
         .reserve_group(reserve_group),
         .drain_group(drain_group),
