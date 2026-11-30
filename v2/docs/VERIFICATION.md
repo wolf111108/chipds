@@ -1445,6 +1445,49 @@ BG 稀疏率 90.58035714 %（`issues` dense 161,280 / skip 15,192）。
 `cycles × RATE × 5 ns ≥ input_bytes`；端口占用恒等式四组精确成立。
 [权重驻留四组对照原始报告](evidence/gate_wreuse_22b173a/README.md)
 
+### 双寄存器 ACC 快照：drain 与 compute 重叠 8,474 拍
+
+上一节把权重常驻后，skip 的瓶颈已从输入端口迁到「计算 + 排空」。`6a37d3b` 在
+`v2_pe_array.sv` 里给每个 PE 加一个 16 位 `drain_q`（B 寄存器）：`drain_start` 时 B 复制
+`local_sums`（A），A 立刻可接受新 compute，B 由 output FSM 持有到 `last_transfer`。
+`v2_gemm_core.sv` 相应改写四处语义（`ST_IDLE` 的 `drain_start` 不跳转 `ST_DRAIN`、
+`cmd_ready` 追加 `!(drain && drain_active)`、`partial_pending` 追加保证、`drain_done`
+改由 `drain_active` 驱动），并在 snapshot 模式下把 `shift_col` 恒置 0。
+
+固定 16 GB/s、200 MHz，两档稀疏率 × 三种配置 × dense/skip 共 **12 组**，
+每组 56 个 tile 一次完整 gate projection：
+
+| 稀疏率 | 配置 | dense | skip | skip/dense |
+| --- | --- | ---: | ---: | ---: |
+| 23.9087 % | `reload` | 173,481 | 134,921 | 1.2858× |
+| 23.9087 % | `resident` | 173,913 | 135,353 | 1.2849× |
+| 23.9087 % | `snapshot_resident` | **165,439** | **126,879** | **1.3039×** |
+| 90.5804 % | `reload` | 173,481 | 69,045 | 2.5126× |
+| 90.5804 % | `resident` | 173,913 | 29,785 | 5.8389× |
+| 90.5804 % | `snapshot_resident` | **165,439** | **21,311** | **7.7631×** |
+
+**双寄存器本身的收益看 `speedup_vs_serial_resident`**：low dense 1.0512×、low skip 1.0668×、
+high dense 1.0512×、high skip **1.3976×**。
+
+机制：四组的 `compute_drain_overlap` **全部等于 8,474**，`exposed_drain_cycles` 从 8,736
+降到 262，故 `cycles` 减少量精确等于 **8,474**（173,913−8,474=165,439；
+135,353−8,474=126,879；29,785−8,474=21,311）。**收益绝对值恒定，相对增益只取决于基线长度**，
+所以高稀疏端最大。三种单寄存器配置的 `compute_drain_overlap` 全为 0、`exposed_drain` 全为 8,736，
+证明重叠由双寄存器带来。PE 利用率随之升至 dense 97.49 %、high skip 71.29 %。
+
+反压定向测试（2 tile、`+stall_first=512`）：`blocked_snapshot=499`、`compute_drain=279`、
+`stalled=512`、`BW_PASS`，说明 512 拍持续输出反压下属连续结果未被覆盖。
+
+**三点限制**：`V2_ACC_SNAPSHOT` 从未综合布线，5 ns 仅为仿真时钟设定，`66a39ff` 的
+WNS +0.104 / WHS +0.049 **不覆盖**本版本；`drain_q` 按 8×256 PE 推算约 **+32,768 FF**
+（相对 83,193 约 +39 %），属代码推算非综合结果；`throughput_gmac_s` 在 high skip 报
+691.92 GMAC/s 超过 409.6 上限，真实发射率 15,192/21,311 = 0.713 MAC/拍/集群。
+
+自洽校验：`BW_PASS` 12/12 + 反压 1/1；`cycles == compute + drain − cd + load + ctrl` 12/12；
+`cd > 0` 当且仅当 `snapshot_resident`；`cd ≤ min(compute, drain)`；`INPUT_WRITES ia=2520
+weight=5760`；`high` 档 `reload`/`resident` 六组与 `22b173a` 逐拍相同。
+[双寄存器 ACC 快照原始报告](evidence/gate_acc_snapshot_6a37d3b/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
