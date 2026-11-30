@@ -122,3 +122,13 @@ python3 "$script" power "$exp" --bare-dcp build/frozen-66a39ff/v2_gemm_core_rout
 每档每模式只启动一次 32 tile 连续回放，原 testbench 交替使用两个 bank，虚拟输入接口每拍提供 80 B 额度（每行耗 136 B），输出始终 ready。检查逐平面 ACC/FP32、坐标、计数、活动 bank 写冲突和实际装载计算重叠。根目录 `metrics.csv` 共四行；吞吐以完整矩阵 MAC 数计，PE 利用率为 issues/端到端周期。比较每档自身 dense 和 skip 的加速比。
 
 power 复用已收敛 DCP 的 post-route 功能网表，用对应输入重放四个工况。每个工况单独采集整个端到端窗口的 SAIF，包含首块装载和最终排空。门级输出、RTL 计数和 SAIF 关闭字节数校验通过后汇总。相同输入已完成的门级采集可复用以重新出报告。保留四份 SAIF 及门级日志，默认关闭大体积未匹配网表清单。输出 `power/power.csv`（W、mJ、动态 GOPS/W，1 MAC=2 OP）和 `power/{low,high}/component_power.csv`；各模式目录下保留原始 Vivado 报告及活动来源抽查。
+
+### high 输入带宽对照（连续 32 tile，RTL）
+
+复用 prepare 已生成的 high 目录（原实验为 table-extrema、90.58%）；每档各跑一次 dense/skip，输入 SHA256 与 golden 均沿用原目录。加载 VCS 环境后在仓库根目录执行：
+
+```bash
+python3 v2/sim/soft16/bg_extremes.py high-bandwidth build/bg-extremes32
+```
+
+16、20、24、27、28、32 GB/s 分别运行。配对输入端口每拍最多写一行（8 B A8 + 128 B W4），在 200 MHz 下封顶 27.2 GB/s。28 和 32 两档使用相同服务节奏，程序逐模式核对周期分解相同。结果写入 `high-bandwidth/metrics.csv`，原 16 GB/s 结果和功耗文件保留。每个加速比均相对于同档 dense。比较 `load_only_cycles`、`compute_cycles`、`cycles`、`speedup_vs_dense`，同时查看输入最低服务拍数 `input_floor_cycles`、端到端发射率 `pe_util_pct` 和计算阶段发射率 `compute_issue_pct`。该对照只测性能。饱和档仍有每拍一行的物理接口限制。

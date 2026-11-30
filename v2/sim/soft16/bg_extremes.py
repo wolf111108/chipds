@@ -89,13 +89,13 @@ def link_vectors(dest, area):
             raise ValueError(f'unexpected vector {dest/name}')
 
 
-def rtl_rows(area, data, run=None):
+def rtl_rows(area, data, run=None, rate=RATE, output=None):
     rows = []
     for i,mode in enumerate(MODES):
-        dest = area/'rtl'/mode
+        dest = (output if output is not None else area/'rtl')/mode
         if run is not None:
             link_vectors(dest, area)
-            command([*run,*plusargs(TILES,i,data['issues'][i],RATE)],dest,dest/'rtl.log')
+            command([*run,*plusargs(TILES,i,data['issues'][i],rate)],dest,dest/'rtl.log')
         if 'BW_PASS' not in (dest/'rtl.log').read_text().splitlines():
             raise ValueError(f'missing scoreboard pass in {dest}')
         start,end,issues,comp,drain,load,ctrl,lc,ld,writes = map(int,(dest/'metrics.txt').read_text().split())
@@ -105,7 +105,7 @@ def rtl_rows(area, data, run=None):
             raise ValueError(f'inconsistent stream counters in {dest}')
         ns = cycles*CLOCK_PERIOD_NS
         rows.append(dict(case=data['case'],mode=mode,bg_zero_percent=data['actual_percent'],
-                         gbps=RATE,tiles=TILES,start=start,end=end,cycles=cycles,
+                         gbps=rate,tiles=TILES,start=start,end=end,cycles=cycles,
                          compute_cycles=comp,drain_cycles=drain,load_only_cycles=load,
                          control_cycles=ctrl,load_compute_overlap=lc,load_drain_overlap=ld,
                          input_rows=writes,issues=issues,pe_util_pct=100*issues/cycles,
@@ -123,6 +123,38 @@ def rtl(root, sim):
         area = root/case
         rows.extend(rtl_rows(area,inputs(area),run))
     save_csv(root/'metrics.csv',rows)
+
+
+def high_bandwidth(root, sim):
+    area = root/'high'
+    data = inputs(area)
+    dest = root/'high-bandwidth'
+    dest.mkdir(exist_ok=True)
+    work = dest/'compile'
+    work.mkdir(exist_ok=True)
+    run = compile_replay(work,K,LANES,sim)
+    rows = []
+    saturated = {}
+    row_bytes = 8 + 128  # tb_stream.sv accepts at most one paired operand row per cycle
+    for rate in (16,20,24,27,28,32):
+        service = min(rate*CLOCK_PERIOD_NS,row_bytes)
+        for row in rtl_rows(area,data,run,rate,dest/str(rate)):
+            row.update(input_cap_gbps=service/CLOCK_PERIOD_NS,
+                       compute_issue_pct=100*row['issues']/row['compute_cycles'],
+                       input_floor_cycles=(TILES*K*row_bytes+service-1)//service)
+            if row['cycles'] < row['input_floor_cycles']:
+                raise ValueError('latency below input service floor')
+            if service == row_bytes:
+                counters = tuple(row[k] for k in ('cycles','issues','compute_cycles',
+                    'drain_cycles','load_only_cycles','control_cycles','load_compute_overlap',
+                    'load_drain_overlap','input_rows'))
+                if saturated.setdefault(row['mode'],counters) != counters:
+                    raise ValueError('saturated input rates produced different counters')
+            rows.append(row)
+            print(f"{rate} GB/s {row['mode']}: {row['cycles']} cycles, "
+                  f"{row['load_only_cycles']} load-only, {row['speedup_vs_dense']:.4f}x",
+                  flush=True)
+    save_csv(dest/'metrics.csv',rows)
 
 
 def gate_complete(dest, metrics):
@@ -183,13 +215,13 @@ def power(root, dcp):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='stage',required=True)
-    for stage in ('prepare','rtl','power'):
+    for stage in ('prepare','rtl','high-bandwidth','power'):
         p = sub.add_parser(stage)
         p.add_argument('out',type=Path)
         if stage=='prepare':
             p.add_argument('--profile',choices=TARGETS,default='table-extrema')
             p.add_argument('--seed',type=int,default=20261130)
-        elif stage=='rtl':
+        elif stage in ('rtl','high-bandwidth'):
             p.add_argument('--sim',choices=('vcs','iverilog'),default='vcs')
         else:
             p.add_argument('--bare-dcp',type=Path,required=True)
@@ -199,6 +231,8 @@ def main():
         prepare(root,args.profile,args.seed)
     elif args.stage=='rtl':
         rtl(root,args.sim)
+    elif args.stage=='high-bandwidth':
+        high_bandwidth(root,args.sim)
     else:
         power(root,args.bare_dcp.resolve(strict=True))
 
