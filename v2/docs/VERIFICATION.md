@@ -1678,6 +1678,75 @@ hold 条数 2 → **13**、THS −1.415 → −11.305，最差 hold 换成 `comp
 `set_input_delay -min`，后者会改变 OOC 合同语义，需同步更新 `impl/README.md` 与 `docs/INTERFACE.md`。
 [hold 修复复验原始报告](evidence/gate_snapshot_200m_3f25e4e/README.md)
 
+### 板级寄存顶层的 200 MHz 实现：窄口与宽口双 ACC 都通过
+
+上一节的两份 OOC DCP 都未收敛，但那是裸核接口预算造成的建模问题。`3f25e4e` 同时补了板级入口
+`--registered-window-serial|--registered-window-snapshot`，`a6c094b` 上用它们实现同一个 1,024 bit
+IA 端口的两组配置。板级顶层 `v2_resident_registered` 走 `vc709_registered.xdc`，用真实差分时钟
+（H19/G18）、`u_bufg` 和每端口位一对 launch/capture FF，**不含** `HD.CLK_SRC`，也不启用
+`V2_BARE_L64_WRITE_BUFFERS`：
+
+| 指标 | 板级 serial | 板级 snapshot |
+| --- | ---: | ---: |
+| `stage.txt` / 退出码 | **complete / 0** | **complete / 0** |
+| WNS | **+0.162** | **+0.005** |
+| setup 失败 | **0** | **0** |
+| WHS | **0.000** | **0.000** |
+| hold 失败 | **0** | **0** |
+| 脉宽失败 | 0 | 0 |
+| 可布 / 已布通 / 路由错误 | 114,493 / 114,493 / 0 | 147,095 / 147,095 / 0 |
+| Slice LUT / FF | 60,682 / 84,246 | 74,627 / 117,277 |
+| DRC error | 0 | 0 |
+
+八份 `routed_{setup,hold}_{input,internal,output,through}.rpt` 全 0 违例，`routed_setup_endpoints.tsv`
+只有表头。两组都**首次布线即收敛**，未触发 `--postroute-opt`。
+
+**收敛过程与 OOC 相反，布线阶段是改善 setup 的**：
+
+| 阶段 | serial | snapshot |
+| --- | ---: | ---: |
+| `opt_timing` | +0.741 / 0 | +0.628 / 0 |
+| `placed_timing` | +0.243 / 0 | **−0.221 / 836** |
+| `physopt_timing` | +0.243 / 0 | −0.141 / 36 |
+| `routed_timing` | **+0.162 / 0** | **+0.005 / 0** |
+
+上轮 OOC 的塌陷因此可以归到约束而非 RTL：`HD.CLK_SRC` 把输入 DCD 抬到 1.57–1.90 ns 后，
+布局阶段产生 3.9 万–7.6 万条 hold，布线器被迫用绕线换 hold；板级有真实收发寄存器对齐时钟通路，
+布局阶段 hold 只有 3.1 万–3.7 万条且全在核内，布线器正常消化。
+
+**上轮指认的两个瓶颈在板级都不成立**：
+
+| 项 | OOC `3f25e4e` | 板级本轮 |
+| --- | ---: | ---: |
+| IA 地址 setup 失败端点 | 704（每版） | **0** |
+| 最差 IA 地址 slack | −2.43 / −2.51 | **+0.276 / +0.113** |
+| `drain_q` 相关失败端点 | 8,934（占 10,085 的 88.6 %） | **0** |
+| `snapshot_setup_to_bank` / `from_bank` | 20 条 / 0，最差 −1.311 / +0.717 | **0 / 0，最差 +0.168 / +0.584** |
+| `matched_drain_registers` | 32,768 | **32,768** |
+
+IA 地址路径在板级仍有 3.394 ns 的 65 扇出网络，但有 0.276 ns 余量，因为发射端 `launch_q_reg`
+与接收端 BRAM 的时钟同步增长（SCD 5.039 / DCD 4.282）。快照捕获在板级只剩
+`launch_q_reg[compute] → g_pair[2].g_pack[21]…drain_q_reg[10]/CE` 的 4.492 ns 走线，slack 为正。
+
+**下一处真正的瓶颈是权重 BRAM 与 PE 之间的通路**。两组的最差内部路径都在权重组：
+
+| 配置 | slack | 起点 → 终点 | 数据通路 |
+| --- | ---: | --- | --- |
+| serial | +0.162 | `g_weight_group[6].wr_row_q_reg[8]/C` → `…u_mm_tile_ram_weight/memory_reg_4/ADDRARDADDR[10]` | 3.878 ns（逻辑 0.236 / 走线 3.642，**0 逻辑级**） |
+| snapshot | **+0.005** | `…u_mm_tile_ram_weight/memory_reg_23/CLKBWRCLK` → `g_pair[3].g_pack[213]/g_abs_w4[2]/magnitude_e1_reg[8]/D` | 4.377 ns（逻辑 1.800 / 走线 2.577） |
+
+snapshot 这条的成因是 **RAM 侧 SCD 5.101 ns 比目标 FF 的 DCD 4.434 ns 深 0.667 ns**，
+再叠加 BRAM 输出 1.800 ns，几乎吃掉全部预算。这与快照控制无关，是权重读出本身的结构。
+
+资源对照：宽 IA 写口相对窄口板级基线 `a4d9244`（59,860 / 83,193 / +0.146）为
+**LUT +822、FF +1,053、WNS +0.016**；双 ACC 快照再加 **LUT +13,945、FF +33,031（+39.2 %）、WNS −0.157**，
+其中 32,768 是 `drain_q`，其余 263 为控制逻辑。
+
+**引用限制**：这是板级寄存顶层的结果，含真实时钟树与端口寄存器；**裸核 OOC 仍未收敛**，两者不可互换引用。
+snapshot 的 +0.005 ns 属脆弱通过（`routed_hold_output.rpt` 为 0.000 ns 恰好满足），
+未做重跑重复性验证。外部 DDR 与真实 IO 时序不在本实验范围内。
+[板级 200 MHz 原始报告](evidence/registered_window_200m_a6c094b/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。

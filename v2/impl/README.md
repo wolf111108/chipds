@@ -36,6 +36,10 @@ bash v2/scripts/run_route.sh --registered-window-snapshot
 
 `3f25e4e` 的同一命令复验已归档为[原始证据](../docs/evidence/gate_snapshot_200m_3f25e4e/README.md)，结论是**负结果**：单 ACC 的 hold 从 64 条降到 **0**（WHS +0.033、THS 0.000），但 setup 从 +0.017 塌到 **−2.430 / 1,458 条**；双 ACC 的 hold 从 65 条降到 **2**，setup 从 −0.041 塌到 **−2.514 / 10,085 条**。塌陷点在 `route_design`（`phys_opt` 时单 ACC 仍为 −0.003 / 4）。量化原因是新增的 `HD.CLK_SRC` 让输入路径 DCD 从 0.537 ns 涨到 1.567–1.899 ns，而输入仍是 `-min 0.000`，布局阶段 hold 违例因此放大到 25,127→38,744（单 ACC）/ 32,836→75,580（双 ACC），`route_design` 耗时从 4 min 51 s 涨到 1 h 13 min 52 s，代价是一条 fo=64 的共享地址网络被拉到 3.403 ns。该目录同样不能作为 200 MHz 可运行的证据；`HD.CLK_SRC` 与输入保持预算是否需要配套调整仍未定论。
 
+`a6c094b` 上用板级入口 `--registered-window-serial|--registered-window-snapshot` 实现了同一个 1,024 bit IA 端口的两组配置，已归档为[原始证据](../docs/evidence/registered_window_200m_a6c094b/README.md)：板级顶层走 `vc709_registered.xdc`，用真实差分时钟与 `u_bufg`，**不含** `HD.CLK_SRC`，也不启用裸核写口缓冲。两组都在首次布线即收敛（`stage.txt=complete`、退出码 0）：单 ACC 的 WNS/WHS 为 **+0.162 / 0.000**，双 ACC 快照为 **+0.005 / 0.000**，setup、hold、脉宽失败端点全为 0，布通 114,493 / 114,493 与 147,095 / 147,095，0 路由错误、0 DRC error。资源为 60,682 / 84,246 与 74,627 / 117,277（LUT / FF），BRAM 320、DSP 340 不变。
+
+这一组结果同时说明上轮 OOC 的负结果来自约束建模而不是 RTL：`HD.CLK_SRC` 把输入 DCD 抬到 1.57–1.90 ns 后，布局阶段产生 3.9 万–7.6 万条 hold 违例，布线器被迫用绕线换 hold；板级有真实收发寄存器对齐时钟通路，布线阶段反而把 snapshot 的 setup 从 `placed` 的 −0.221 / 836 收到 +0.005 / 0。OOC 里 704 个 IA 地址端点与 8,934 个 `drain_q` 端点在板级都是 0。下一处瓶颈变成权重 BRAM 与 PE 的通路：snapshot 最差路径为 `g_weight_group[6]/u_mm_tile_ram_weight/memory_reg_23/CLKBWRCLK → g_pair[3].g_pack[213]/g_abs_w4[2]/magnitude_e1_reg[8]/D`，RAM 侧 SCD 5.101 ns 比目标 FF 的 DCD 4.434 ns 深 0.667 ns。snapshot 的 +0.005 ns 属脆弱通过，**裸核 OOC 仍未收敛**，两者不可互换引用。
+
 ## 早期 soft16 与共享缓冲实验
 
 窄 IA 写口的 soft16 采用 `--soft16-plane` 验证片内寄存边界，采用 `--soft16-core` 生成独立 core 的功耗测量 checkpoint。两者都使用核内 W/IA 双缓冲。参见 [soft16 实验说明](../sim/soft16/README.md)。
