@@ -1569,6 +1569,30 @@ hold 缺口与快照无关：两组最差 hold 都是 `act_we` → `g_lane[0..15
 需要同时给出 setup 与 hold，并注明 hold 缺口是 OOC 接口预算不足的建模产物。
 [200 MHz 裸核布线原始报告](evidence/gate_snapshot_200m_9ca27d5/README.md)
 
+### Phase Q expert 算子：三组 L64 配置的端到端周期收益
+
+`084f1e7` 新增 `v2/sim/soft16/phaseq_expert.py`，把 block 6 / head 0 实采的 9 个 expert 算子
+（7 个 4-bit Linear + QK/PV 两个 INT8 双 pass 算子）在相同采样数据上跑三组 L64 回放，
+输入带宽统一 16 GB/s、时钟换算按 5 ns。33 次 VCS 回放全部 `BW_PASS`，退出码 0：
+
+| 配置 | BG skip | 排出 | 权重调度 | block 周期 | 延迟 ms | GMAC/s | vs dense | vs skip |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `dense_l64` | 关 | 串行 | 每 tile 重载 | 1,134,174 | 5.6709 | 59.10 | 1.0000 | 0.6506 |
+| `skip_l64` | 开 | 串行 | 每 tile 重载 | 737,942 | 3.6897 | 90.83 | 1.5369 | 1.0000 |
+| `skip_l64_snapshot_reuse` | 开 | snapshot + 重叠 | 宽 IA 写口、7 tile 复用 | **649,682** | **3.2484** | **103.17** | **1.7457** | **1.1359** |
+
+周期分解（已按 15 个注意力头实例折算，`cycles = compute + drain − overlap + load + control` 三组均成立）：
+drain 恒为 108,108 拍；快照组把其中 **83.19 %** 与 compute 重叠；权重字节从 31,390,464 降到
+**4,484,352（14.29 %）**，IA 字节只增 1.11 %。三组最紧的端口占用是 9.96 B/cycle，
+远低于 16 GB/s ÷ 200 MHz = 80 B/cycle，因此**本轮不是带宽受限**。
+算子层面 skip 收益随实测跳过率单调上升（`pv` 85.62 % → 2.758×，`k/v_proj` 25.15 % → 1.29×），
+快照增量集中在权重小、复用高的 `qk`（1.4675×）与 `pv`（1.4144×）。
+
+**引用限制**：这是 `BG_PE_BEHAVIORAL` 行为回放的周期数，不是门级、不是功耗；
+200 MHz / 5 ns 只是周期到时间的换算，同 RTL 的宽 IA 写口裸核 OOC 仍为 `routed_timing_failed`
+（setup −0.041 / hold −0.436，见上一节），不能据此宣称时序闭合。
+[Phase Q expert 回放原始报告](evidence/phaseq_expert_084f1e7/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
