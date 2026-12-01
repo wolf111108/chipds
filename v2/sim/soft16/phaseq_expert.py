@@ -6,7 +6,7 @@ from pathlib import Path
 from statistics import mean
 
 from measure import CLOCK_PERIOD_NS, command, compile_replay, digest, plusargs, save_csv
-from phaseq_vectors import LANES, OPERATORS, instances, prepare, read_manifest
+from phaseq_vectors import C, LANES, OPERATORS, instances, prepare, read_manifest
 from run import ROOT
 
 SAMPLES = ROOT / 'data/2026-12-01_phaseQ_block-bg/candidates/expert'
@@ -48,7 +48,8 @@ def replay(directory, group, profile, rate, executable):
             or cycles <= 0 or cycles != comp + drain - concurrent + load + ctrl
             or (not optimized and concurrent != 0) or cycles*CLOCK_PERIOD_NS*rate < ia_bytes + weight_bytes):
         raise ValueError(f'{dest}: unexpected issues, transfers or cycle accounting')
-    return dict(k=k, tiles=tiles, reuse_tiles=reuse, issues=issues, cycles=cycles,
+    # BW_PASS includes tb_bw's assertion that exactly four drains completed per tile.
+    return dict(k=k, tiles=tiles, reuse_tiles=reuse, issues=issues, drains=4*tiles, cycles=cycles,
                 compute_cycles=comp, drain_cycles=drain, compute_drain_overlap=concurrent,
                 load_only_cycles=load, control_cycles=ctrl, load_compute_overlap=lc, load_drain_overlap=ld,
                 ia_writes=ia, weight_writes=weight, ia_bytes=ia_bytes, weight_bytes=weight_bytes)
@@ -59,7 +60,7 @@ def rates(macs, cycles):
     return dict(latency_ms=ns/1e6, gmac_s=macs/ns, gops=2*macs/ns)
 
 
-def report_operator(entry, raw_rows):
+def report_operator(entry, raw_rows, layout='serial'):
     multiplicity = instances(entry)
     m, k, n = (entry[key] for key in ('m', 'k', 'n'))
     macs = m*k*n*multiplicity
@@ -70,12 +71,39 @@ def report_operator(entry, raw_rows):
         sample_cycles = sum(r['cycles'] for r in parts)
         cycles = sample_cycles * multiplicity
         rows.append(dict(operator=entry['operator'], profile=profile, m=m, k=k, n=n, rhs_bits=entry['rhs_bits'],
-                         w4_passes=entry['rhs_bits']//4, matrix_instances=multiplicity, sample_rtl_cycles=sample_cycles,
+                         rhs_layout=layout, w4_passes=1 if layout == 'paired' else entry['rhs_bits']//4,
+                         matrix_instances=multiplicity, sample_rtl_cycles=sample_cycles,
+                         sample_issues=sum(r['issues'] for r in parts), sample_drains=sum(r['drains'] for r in parts),
                          op_cycles=cycles, logical_macs=macs, **rates(macs, cycles),
                          sample_bg_skip_pct=100*mean(entry['sample_lhs_skip']),
                          layer_episode_bg_skip_pct=100*mean(episode_rates) if episode_rates else None,
                          speedup_vs_dense=(rows[0]['op_cycles']/cycles if rows else 1.0)))
     return rows
+
+
+def report_pv_comparison(out, entries):
+    by_case = {(r['profile'], r['rhs_layout']): r for r in entries}
+    rows = []
+    for profile in PROFILES:
+        serial, paired = (by_case[profile, layout] for layout in ('serial', 'paired'))
+        # The same LHS is scanned once per physical RHS tile in either mapping.
+        n = serial['n']
+        serial_tiles = 2 * ((n + C - 1) // C)
+        paired_tiles = (n + C//2 - 1) // (C//2)
+        for field in ('sample_issues', 'sample_drains'):
+            if serial[field] * paired_tiles != paired[field] * serial_tiles:
+                raise ValueError(f'{profile}: serial/paired {field} disagree with the column tiling')
+        row = dict(profile=profile, logical_macs=serial['logical_macs'],
+                   serial_to_paired_speedup=serial['op_cycles']/paired['op_cycles'])
+        for result in (serial, paired):
+            layout = result['rhs_layout']
+            for field in ('sample_issues', 'sample_drains', 'sample_rtl_cycles', 'op_cycles',
+                          'latency_ms', 'gmac_s', 'speedup_vs_dense'):
+                row[f'{layout}_{field}'] = result[field]
+        rows.append(row)
+        print(f"{profile}: {serial['sample_rtl_cycles']} -> {paired['sample_rtl_cycles']} head-0 cycles, "
+              f"{row['serial_to_paired_speedup']:.4f}x", flush=True)
+    save_csv(out/'pv_comparison.csv', rows)
 
 
 def report_block(out, entries, block, rate):
@@ -87,7 +115,8 @@ def report_block(out, entries, block, rate):
         cycles = sum(r['op_cycles'] for r in ops)
         macs = sum(r['logical_macs'] for r in ops)
         measured = rates(macs, cycles)
-        row = dict(profile=profile, sampled_block=block, input_gbps=rate, clock_mhz=1000/CLOCK_PERIOD_NS,
+        pv = next(r for r in ops if r['operator'] == 'pv')
+        row = dict(profile=profile, pv_layout=pv['rhs_layout'], sampled_block=block, input_gbps=rate, clock_mhz=1000/CLOCK_PERIOD_NS,
                    block_cycles=cycles, block_macs=macs, block_latency_ms=measured['latency_ms'],
                    gmac_s=measured['gmac_s'], gops=measured['gops'],
                    layers=LAYERS, denoise_steps=STEPS, estimated_diffusion_gemm_cycles=cycles*LAYERS*STEPS,
@@ -111,24 +140,35 @@ def main():
     parser.add_argument('--sim', choices=('vcs', 'iverilog'), default='vcs')
     parser.add_argument('--gbps', type=int, default=16, help='shared IA + RHS input GB/s (decimal)')
     parser.add_argument('--operator', choices=OPERATORS, help='run a single operator, omitting block extrapolation')
+    parser.add_argument('--pv-layout', choices=('serial', 'paired', 'compare'), default='serial',
+                        help='PV low/high W4 mapping; compare replays PV alone using both layouts')
     parser.add_argument('--prepare-only', action='store_true', help='check captures and emit replay vectors only')
     args = parser.parse_args()
     if args.gbps <= 0:
         parser.error('--gbps must be positive')
+    if args.pv_layout != 'serial' and args.operator not in (None, 'pv'):
+        parser.error('--pv-layout paired/compare applies to PV')
     source, out = args.samples.resolve(), args.out.resolve()
     manifest, records = read_manifest(source)
-    selected = (args.operator,) if args.operator else OPERATORS
+    compare = args.pv_layout == 'compare'
+    if compare:
+        selected = ('pv',)
+        cases = [('pv', 'serial'), ('pv', 'paired')]
+    else:
+        selected = (args.operator,) if args.operator else OPERATORS
+        layouts = {'pv': args.pv_layout, 'qk': 'serial'}
+        cases = [(op, layouts.get(op, 'w4')) for op in selected]
     out.mkdir(parents=True, exist_ok=False)
     write_json(out/'workload.json', dict(sample_dir=str(source), manifest_sha256=digest(source/'manifest.json'),
                captured_block=manifest['block'], sim=args.sim, input_gbps=args.gbps, clock_ns=CLOCK_PERIOD_NS,
-               prepare_only=args.prepare_only, operators=[records[op] for op in selected]))
+               pv_layout=args.pv_layout, prepare_only=args.prepare_only, operators=[records[op] for op in selected]))
     runs, all_parts, all_operators = {}, [], []
-    for op in selected:
+    for op, layout in cases:
         entry = records[op]
         instances(entry)
-        print(f"{op}: M,K,N={entry['m']},{entry['k']},{entry['n']} — preparing", flush=True)
-        directory = out / op
-        groups = prepare(source, directory, entry)
+        print(f"{op} ({layout}): M,K,N={entry['m']},{entry['k']},{entry['n']} — preparing", flush=True)
+        directory = out / op / layout if compare else out / op
+        groups = prepare(source, directory, entry, paired=(layout == 'paired'))
         write_json(directory/'groups.json', groups)
         if args.prepare_only:
             continue
@@ -144,12 +184,16 @@ def main():
                     runs[key] = compile_replay(build, k, LANES, args.sim, ia_window=wide_snapshot, snapshot=wide_snapshot)
                 print(f"  {profile} K={k}, {group['tiles']} tiles", flush=True)
                 metrics = replay(directory / f'k{k}', group, profile, args.gbps, runs[key])
-                parts.append(dict(operator=op, profile=profile, **metrics))
+                parts.append(dict(operator=op, profile=profile, rhs_layout=layout, **metrics))
         all_parts.extend(parts)
-        all_operators.extend(report_operator(entry, parts))
+        all_operators.extend(report_operator(entry, parts, layout))
         save_csv(out/'groups.csv', all_parts)
         save_csv(out/'operators.csv', all_operators)
-    if not args.prepare_only and not args.operator:
+    if args.prepare_only:
+        return
+    if compare:
+        report_pv_comparison(out, all_operators)
+    elif not args.operator:
         report_block(out, all_operators, manifest['block'], args.gbps)
 
 

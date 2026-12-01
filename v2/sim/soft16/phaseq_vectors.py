@@ -72,7 +72,29 @@ def weight_rows(w):
     return hex_rows(raw[:, ::2] | (raw[:, 1::2] << 4))
 
 
-def write_group(directory, a, b, bits, k, reconstructed):
+def rhs_passes(rhs, bits, paired):
+    if bits == 4:
+        return [('w4', rhs)]
+    low, high = (rhs & 15) - 8, rhs >> 4
+    if paired:
+        return [('low_high', np.concatenate((low, high), axis=1))]
+    return [('low', low), ('high', high)]
+
+
+def logical_partial(lhs, w32, which):
+    partial = lhs.astype(np.int32) @ w32
+    if which == 'w4':
+        return partial
+    if which == 'high':
+        return 16 * partial
+    if which == 'low_high':
+        low, high = np.hsplit(partial, 2)
+        partial = low + 16 * high
+    # Each logical low nibble has an offset of -8, including in the paired layout.
+    return partial + 8 * lhs.sum(axis=1, dtype=np.int32)[:, None]
+
+
+def write_group(directory, a, b, bits, k, reconstructed, paired=False):
     m, full_k = a.shape
     n = b.shape[1]
     m_tiles = (m + P - 1) // P
@@ -80,6 +102,7 @@ def write_group(directory, a, b, bits, k, reconstructed):
     # an IA half-bank and ends on the boundary of this exact RHS tile/pass.
     windows = (k + 15) // 16
     reuse = max(i for i in range(1, min(m_tiles, 1024 // windows) + 1) if m_tiles % i == 0)
+    cols = C // 2 if paired else C
     tile = 0
     with (directory / 'act.mem').open('w') as acts, (directory / 'weight.mem').open('w') as weights, \
             (directory / 'resident_w.mem').open('w') as resident, (directory / 'tiles.csv').open('w', newline='') as f:
@@ -89,11 +112,10 @@ def write_group(directory, a, b, bits, k, reconstructed):
             if min(K_MAX, full_k - k0) != k:
                 continue
             ks = slice(k0, k0 + k)
-            for n0 in range(0, n, C):
-                ns = slice(n0, n0 + C)
+            for n0 in range(0, n, cols):
+                ns = slice(n0, n0 + cols)
                 rhs = b[ks, ns]
-                passes = [('w4', rhs)] if bits == 4 else [('low', (rhs & 15) - 8), ('high', rhs >> 4)]
-                for which, w in passes:
+                for which, w in rhs_passes(rhs, bits, paired):
                     encoded = weight_rows(w)
                     w32 = w.astype(np.int32)
                     for mi, m0 in enumerate(range(0, m, P)):
@@ -105,17 +127,16 @@ def write_group(directory, a, b, bits, k, reconstructed):
                         weights.write(encoded)
                         if mi % reuse == 0:
                             resident.write(encoded)
-                        partial = lhs.astype(np.int32) @ w32
-                        if which == 'low':
-                            partial += 8 * lhs.sum(axis=1, dtype=np.int32)[:, None]
-                        reconstructed[ms, ns] += partial * (16 if which == 'high' else 1)
-                        coords.writerow((tile, which, m0, k0, n0, len(lhs), k, w.shape[1]))
+                        reconstructed[ms, ns] += logical_partial(lhs, w32, which)
+                        coords.writerow((tile, which, m0, k0, n0, len(lhs), k, rhs.shape[1]))
                         tile += 1
     issued = make_reference(directory, k, tile, lanes=LANES)
     return dict(k=k, tiles=tile, reuse_tiles=reuse, dense_issues=4*k*tile, skip_issues=issued)
 
 
-def prepare(source, directory, entry):
+def prepare(source, directory, entry, paired=False):
+    if paired and entry['operator'] != 'pv':
+        raise ValueError('Paired W4 columns apply only to PV')
     a, b, bias, normal = load_capture(source, entry)
     reconstructed = np.broadcast_to(bias, normal.shape).copy()
     widths = sorted({min(K_MAX, a.shape[1] - k0) for k0 in range(0, a.shape[1], K_MAX)}, reverse=True)
@@ -123,7 +144,7 @@ def prepare(source, directory, entry):
     for k in widths:
         part = directory / f'k{k}'
         part.mkdir(parents=True)
-        groups.append(write_group(part, a, b, entry['rhs_bits'], k, reconstructed))
+        groups.append(write_group(part, a, b, entry['rhs_bits'], k, reconstructed, paired))
     np.testing.assert_array_equal(reconstructed, normal, err_msg=entry['operator'])
     dense = sum(g['dense_issues'] for g in groups)
     skip = sum(g['skip_issues'] for g in groups)

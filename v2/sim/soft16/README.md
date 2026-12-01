@@ -238,7 +238,7 @@ cat build/phaseq-expert-l64/block.csv
 
 三组使用相同操作数、tile 顺序与输出参考，IA 与 RHS 共用 16 GB/s 十进制输入预算，200 MHz 对应 80 B/拍。输出恒 ready。前两组之比隔离 BG skip 收益。完整组与 skip_l64 之比包含宽 IA 接口、权重复用和 snapshot 的合计收益。实际输入流量可从 `groups.csv` 的 ia_bytes、weight_bytes 核对。
 
-每个算子从 NPZ 读取原始 M、K、N 和整数操作数。M、N 尾块补零，K 超过 768 时切块，每种有效 K 长度单独冷启动一次，同长度的 tile 连续回放。Linear 使用单个 signed W4 pass。QK/PV 右操作数为 INT8，在同一阵列上跑两次 signed W4。令 lo=(B & 15)−8，hi=B>>4，则 A@B=A@lo+16·A@hi+8·rowsum(A)。分块重组加 bias 后逐元素核对 normal_i32，发射数再与 manifest 的样本 BG 率核对。RTL 逐拍检查每个平面的 ACC、FP32、坐标及 lane mask。
+每个算子从 NPZ 读取原始 M、K、N 和整数操作数。M、N 尾块补零，K 超过 768 时切块，每种有效 K 长度单独冷启动一次，同长度的 tile 连续回放。Linear 使用单个 signed W4 pass。QK/PV 右操作数为 INT8，默认串行回放两次 signed W4。PV 可选用下述并列映射。令 lo=(B & 15)−8，hi=B>>4，则 A@B=A@lo+16·A@hi+8·rowsum(A)。分块重组加 bias 后逐元素核对 normal_i32，发射数再与 manifest 的样本 BG 率核对。RTL 逐拍检查每个平面的 ACC、FP32、坐标及 lane mask。
 
 | 输出 | 读法 |
 | --- | --- |
@@ -247,3 +247,23 @@ cat build/phaseq-expert-l64/block.csv
 | `block.csv` | block_cycles、block_macs 分别将九个算子的 op_cycles、logical_macs 求和。5 ns 时钟下 GMAC/s=block_macs/(5×block_cycles)，GOPS 以 1 MAC=2 OP 计。列出相对 dense、相对 skip 的加速比和 16 层×10 步的 GEMM 延迟估算。 |
 
 该估算采用选中 block、首个 action chunk、去噪步 0 的工作负载。跨头稀疏差异、其他层的 self/cross-attention 形状以及去噪步间变化均未逐次回放。周期窗从首次输入服务到最终 drain_done。四平面重组、W8 补偿、跨 K 归并、bias、真实 scale、FP outlier 旁路和其他非 GEMM 算子在计时范围以外。
+
+### PV 的 low/high W4 并列映射
+
+在同一份采样输入和 16 GB/s 下比较两种 PV 映射。以下命令只编译一次各 K 所需的串行核与 snapshot 核，为每种映射分别跑 dense_l64、skip_l64、skip_l64_snapshot_reuse。
+
+```bash
+python3 v2/sim/soft16/phaseq_expert.py --pv-layout compare --sim vcs --gbps 16 --out build/phaseq-pv-compare
+cat build/phaseq-pv-compare/pv_comparison.csv
+```
+
+`pv_comparison.csv` 每行对应同一硬件配置。看 `serial_to_paired_speedup` 衡量列映射带来的收益；`serial_speedup_vs_dense` 和 `paired_speedup_vs_dense` 分别采用各自布局的 dense 基线。`sample_issues`、`sample_drains`、`sample_rtl_cycles` 是单个采样头的计数，`op_cycles`、`latency_ms`、`gmac_s` 按 manifest 的头数折算。`groups.csv` 另列出各布局实际的输入字节、排出周期和重叠周期。原始向量与日志在 `pv/{serial,paired}/k<K>/` 下。
+
+`paired` 把同一头 V 的每个逻辑列块分成两个 signed W4 分量。设当前块有 u 个有效列（u≤128），物理列 [0,u) 存 low，[u,2u) 存 high，其余列填零。一份 P 激活同时驱动两组列，保持原 L64 排出顺序。参考模型按列取回两份部分和，逐 K 块执行 low_sum + 16·high_sum + 8·rowsum(P)，累加后连同 bias 核对原始 `normal_i32`。`tiles.csv` 的 `valid_n` 始终指逻辑列数，`rhs_pass=low_high` 标记并列块。`operators.csv` 的 `w4_passes` 指每个逻辑列块实际串行执行的 W4 pass 数，逻辑 MAC 始终按 M×K×N 计算。
+
+对已归档的 head 0（50×227×64），两种布局预计依次得到 14 / 7 个物理 tile、56 / 28 次 drain，dense 发射 12,712 / 6,356 次，skip 发射 1,828 / 914 次。加速比使用实测端到端周期。运行完整 expert 时传 `--pv-layout paired`，仅 PV 使用新布局，`block.csv` 将包含新的九算子总延迟、吞吐和 16×10 外推。
+
+```bash
+python3 v2/sim/soft16/phaseq_expert.py --pv-layout paired --sim vcs --gbps 16 --out build/phaseq-expert-paired
+cat build/phaseq-expert-paired/block.csv
+```
