@@ -13,6 +13,7 @@ module v2_pe_array #(
     parameter integer P = 8,
     parameter integer C = 32,
     parameter integer DRAIN_LANES = 1,
+    parameter bit LOCAL_E4_VALID = 0,
     localparam integer DRAIN_GROUPS = (C + DRAIN_LANES - 1) / DRAIN_LANES,
     localparam integer DRAIN_GROUP_W = (DRAIN_GROUPS > 1) ? $clog2(DRAIN_GROUPS) : 1,
     localparam integer ROW_W = (P > 1) ? $clog2(P) : 1,
@@ -77,7 +78,17 @@ module v2_pe_array #(
             // Eight adjacent three-column packs share one E5 clear branch.
             localparam integer RESET_BLOCKS = (C+23)/24;
             wire [RESET_BLOCKS-1:0] cluster_clear;
+            wire [RESET_BLOCKS-1:0] cluster_valid_e4;
             for (genvar rb=0; rb<RESET_BLOCKS; rb=rb+1) begin : g_reset_block
+                if (LOCAL_E4_VALID) begin : g_local_valid
+                    // Replica of valid_q[3] at the same edge, for up to eight packs.
+                    (* DONT_TOUCH = "yes" *) reg valid_e4_q;
+                    always @(posedge clk)
+                        valid_e4_q <= !valid_rst && valid_q[2];
+                    assign cluster_valid_e4[rb] = valid_e4_q;
+                end else begin : g_shared_valid
+                    assign cluster_valid_e4[rb] = valid_q[3];
+                end
 `ifdef V2_BARE_L64_WRITE_BUFFERS
                 // The E5 clear sinks can land next to their reset driver.
                 // Give each group a minimum-depth clear path.
@@ -99,7 +110,7 @@ module v2_pe_array #(
                     .clk(clk),
                     .rst(rst),
                     .acc_clear(cluster_clear[col_base/24]),
-                    .valid_e4(valid_q[3]),
+                    .valid_e4(cluster_valid_e4[col_base/24]),
                     .weight_code((DRAIN_LANES > 1) ? issue_weight_code : 2'b0),
 `ifdef V2_ACC_SNAPSHOT
                     .shift_col({NC{1'b0}}), // A only clears or accumulates.

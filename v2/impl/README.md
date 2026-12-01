@@ -14,6 +14,15 @@ bash v2/scripts/route_standalone_core.sh --window-serial --postroute-opt build/g
 
 OOC 单时钟约束为 5.000 ns，uncertainty 为 0.200 ns，输入和输出延迟均为 max 1.000 ns、min 0.000 ns。以 `config.txt` 确认宏和参数，以 `source_revision.txt` 确认源码版本。旧窄写口裸核 `66a39ff` 的 WNS +0.104 ns、WHS +0.049 ns 仅适用于该次实现。
 
+宽口 OOC 的 `HD.CLK_SRC` 取自[同板寄存顶层的实际 BUFG 站点](../docs/evidence/soft16_l64_a4d9244/route_routed_setup_input.rpt)。宽写使能按四个 IA stripe 分支，经组合缓冲在原写入沿到达 BRAM。快照所有权寄存器使用独立的同步复位引脚，PE 的 E4 valid 按八个 pack 同拍复制。
+
+以下命令使用板载差分时钟、BUFG 及收发寄存器，分别实现同一个 1,024 bit IA 端口的两组配置。板级顶层使用真实寄存器间的路径，裸核输入延迟缓冲只在 OOC 中启用。两组各自以 `stage.txt=complete`、完整布通和 `summary.csv` 中 setup、hold、脉宽失败数全为零判断收敛。
+
+```bash
+bash v2/scripts/run_route.sh --registered-window-serial
+bash v2/scripts/run_route.sh --registered-window-snapshot
+```
+
 | 运行结果 | 查看内容 |
 |---|---|
 | 布线中断 | `stage.txt` 指明阶段。布局后有 `placed_congestion.rpt`。完成布线前物理优化后有 `v2_gemm_core_physopt.dcp`，可重开检查拥塞和布局。 |

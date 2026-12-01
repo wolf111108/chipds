@@ -32,7 +32,8 @@ module v2_row_drain #(
     output wire [LANES-1:0]       out_mask,
     output wire [LANES*32-1:0]    out_acc,   // Lane zero in bits [31:0].
     output wire [LANES*32-1:0]    out_fp32,
-    output wire                   out_last
+    output wire                   out_last,
+    output wire                   last_queued   // FIFO front is the last beat, before reset gating.
 );
     localparam integer GROUPS = (C+LANES-1)/LANES;
     localparam [GROUP_W-1:0] LAST_GROUP = GROUP_W'(GROUPS-1);
@@ -76,10 +77,12 @@ module v2_row_drain #(
     assign row_shift = read_en;
     wire load_scale = read_en && (issue_row_q == BOTTOM_ROW);
 
-    assign out_valid = !rst && (wr_ptr_q != rd_ptr_q);
+    wire nonempty = (wr_ptr_q != rd_ptr_q);
+    assign out_valid = !rst && nonempty;
     wire pop = out_valid && out_ready;
     wire last_group_out = (emit_group_q == LAST_GROUP);
-    assign out_last = out_valid && last_group_out && (out_row == 0);
+    assign last_queued = nonempty && last_group_out && (out_row == 0);
+    assign out_last = !rst && last_queued;
     assign out_col = COL_W'(emit_group_q);
 
     // The reservation cursor wraps to group 0/bottom at the final dispatch.

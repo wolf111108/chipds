@@ -159,10 +159,18 @@ module mm_tile_frontend #(
     localparam integer BLOCK_DATA_W = (IA_WINDOW_WRITE ? 4 : 1)*8*P;
     wire [BLOCK_DATA_W-1:0] ia_write_data [0:WRITE_BLOCKS-1];
     wire [A_RAM_AW+A_BANK_W-1:0] ia_write_row [0:WRITE_BLOCKS-1];
+    wire [WRITE_BLOCKS-1:0] ia_write_enable;
     wire [A_RAM_AW+A_BANK_W-1:0] write_row = {act_bank, write_a_window};
     for (genvar block_id=0; block_id<WRITE_BLOCKS; block_id=block_id+1) begin : g_ia_data_block
         localparam integer DATA_BASE = IA_WINDOW_WRITE ? block_id*BLOCK_DATA_W : 0;
 `ifdef V2_BARE_L64_WRITE_BUFFERS
+        if (IA_WINDOW_WRITE) begin : g_window_enable
+            // Four stripes per branch. Keep the original write edge while
+            // providing a minimum data path to the RAMB36 ENARDEN pins.
+            mm_tile_input_delay u_enable (.din(act_we), .dout(ia_write_enable[block_id]));
+        end else begin : g_narrow_enable
+            assign ia_write_enable[block_id] = act_we;
+        end
         for (genvar b=0; b<BLOCK_DATA_W; b=b+1) begin : g_bit
             (* DONT_TOUCH = "yes" *) LUT1 #(.INIT(2'b10)) u_data_buffer (
                 .I0(act_data[DATA_BASE+b]), .O(ia_write_data[block_id][b])
@@ -174,6 +182,7 @@ module mm_tile_frontend #(
             );
         end
 `else
+        assign ia_write_enable[block_id] = act_we;
         assign ia_write_data[block_id] = act_data[DATA_BASE +: BLOCK_DATA_W];
         assign ia_write_row[block_id] = write_row;
 `endif
@@ -195,7 +204,7 @@ module mm_tile_frontend #(
                     .WIDTH(8*P), .K_MAX(A_DEPTH), .K_AW(A_RAM_AW), .BANK_BITS(A_BANK_W)
                 ) u_mm_tile_ram_act (
                     .clk(clk),
-                    .wr_en(act_we && (IA_WINDOW_WRITE || (4'(act_addr) == 4'(lane)))),
+                    .wr_en(ia_write_enable[lane/4] && (IA_WINDOW_WRITE || (4'(act_addr) == 4'(lane)))),
                     .wr_bank(ia_write_row[lane/4][A_RAM_AW +: A_BANK_W]),
                     .wr_addr(ia_write_row[lane/4][A_RAM_AW-1:0]),
                     .wr_data(ia_write_data[lane/4][DATA_BIT +: 8*P]),

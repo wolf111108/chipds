@@ -18,6 +18,7 @@ module v2_resident_registered #(
     localparam integer BUFFER_MODE = 1, ABW = 3, WBW = 5, CMD_W = 8,
     localparam integer ACT_AW = $clog2(K_MAX), WEIGHT_AW = $clog2(K_MAX),
 `endif
+    parameter bit IA_WINDOW_WRITE = 0,
     localparam integer LANES = ROW_DRAIN_LANES > 1 ? ROW_DRAIN_LANES : 1,
     localparam integer DIGIT_CMD_W = ROW_DRAIN_LANES > 1 ? 4 : 2,
     localparam integer FLAGS_W = ROW_DRAIN_LANES > 1 ? LANES+1 : 1,
@@ -39,7 +40,7 @@ module v2_resident_registered #(
         logic [WBW-1:0] weight_bank;
         logic [ACT_AW-1:0] act_addr;
         logic [WEIGHT_AW-1:0] weight_addr;
-        logic [8*P-1:0] act_data;
+        logic [(IA_WINDOW_WRITE ? 16 : 1)*8*P-1:0] act_data;
         logic [4*C-1:0] weight_data;
         logic cfg_we;
         logic [COL_W-1:0] cfg_col;
@@ -97,7 +98,7 @@ module v2_resident_registered #(
     (* KEEP_HIERARCHY = "yes" *)
     v2_gemm_core #(
         .P(P), .C(C), .K_MAX(K_MAX), .RESIDENT_TILES(BUFFER_MODE),
-        .ROW_DRAIN_LANES(ROW_DRAIN_LANES)
+        .ROW_DRAIN_LANES(ROW_DRAIN_LANES), .IA_WINDOW_WRITE(IA_WINDOW_WRITE)
     ) u_dut (
         .clk(clk), .rst(cmd.rst),
         .act_we(cmd.act_we), .act_bank(cmd.act_bank), .act_addr(cmd.act_addr), .act_data(cmd.act_data),

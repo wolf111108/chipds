@@ -9,7 +9,7 @@ window_profile=row
 lanes=0
 acc_column_placement=0
 usage() {
-    echo "Usage: bash v2/scripts/run_route.sh [--soft16-core | --window-serial | --window-snapshot | --resident-registered | --soft16-plane] [--row32 [--acc-column-placement]] [out_dir [P [C [K_MAX [period_ns]]]]]"
+    echo "Usage: bash v2/scripts/run_route.sh [--soft16-core | --window-serial | --window-snapshot | --registered-window-serial | --registered-window-snapshot | --resident-registered | --soft16-plane] [--row32 [--acc-column-placement]] [out_dir [P [C [K_MAX [period_ns]]]]]"
 }
 while [[ ${1:-} == --* ]]; do
     case $1 in
@@ -25,6 +25,9 @@ while [[ ${1:-} == --* ]]; do
         --window-serial|--window-snapshot)
             if [[ $mode != core ]]; then usage >&2; exit 2; fi
             mode=soft16_core; window_profile=${1#--window-} ;;
+        --registered-window-serial|--registered-window-snapshot)
+            if [[ $mode != core ]]; then usage >&2; exit 2; fi
+            mode=soft16; window_profile=${1#--registered-window-} ;;
         --row32) lanes=32 ;;
         --acc-column-placement) acc_column_placement=1 ;;
         --help) usage; exit 0 ;;

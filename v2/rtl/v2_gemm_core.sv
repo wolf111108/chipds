@@ -83,6 +83,8 @@ module v2_gemm_core #(
     wire frontend_done;
     wire pipe_busy;
     wire unused_retire; // Final update is included in pipe_busy.
+    wire command_available;
+    assign cmd_ready = !rst && command_available;
     wire compute_start = cmd_ready && compute;
     wire drain_start = cmd_ready && drain;
     // Register the command decode before distributing it to PE clusters.
@@ -102,15 +104,31 @@ module v2_gemm_core #(
             weight_code_q <= weight_code;
     end
     wire last_transfer = out_valid && out_ready && out_last;
+    wire last_queued;
 `ifdef V2_ACC_SNAPSHOT
     // The compute FSM owns A. The output FSM owns B until its last handshake.
-    reg drain_active;
-    always @(posedge clk) begin
-        if (state_rst || last_transfer)
-            drain_active <= 1'b0;
-        else if (drain_start)
-            drain_active <= 1'b1;
-    end
+    wire drain_active, owner_ready;
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+    // This short min-delay branch serves only the ownership FF. The FIFO
+    // and the external handshake continue to use out_ready on the same edge.
+    mm_tile_input_delay #(.STAGES(4)) u_owner_ready (.din(out_ready), .dout(owner_ready));
+`else
+    assign owner_ready = out_ready;
+`endif
+    wire owner_done = last_queued && owner_ready;
+    wire next_active = !owner_done && (drain_active || (command_available && drain));
+`ifdef V2_BARE_L64_WRITE_BUFFERS
+    // Use the synchronous R pin so the reset path bypasses the handshake LUT.
+    (* DONT_TOUCH = "yes" *) FDRE #(.INIT(1'b0)) u_drain_active (
+        .C(clk), .CE(1'b1), .R(state_rst), .D(next_active), .Q(drain_active)
+    );
+`else
+    reg active_q;
+    always @(posedge clk)
+        if (state_rst) active_q <= 1'b0;
+        else           active_q <= next_active;
+    assign drain_active = active_q;
+`endif
     localparam bit OVERLAP_DRAIN = 1;
     if (ROW_DRAIN_LANES < 2) initial $fatal(1,"snapshot requires vector drain");
 `ifndef V2_SOFT16_PLANE
@@ -144,11 +162,11 @@ module v2_gemm_core #(
             partial_pending <= 1'b1;
     end
 `endif
-    assign cmd_ready = (core_cs == ST_IDLE) && !rst &&
+    assign command_available = (core_cs == ST_IDLE) &&
                        !(compute && partial_pending) && !(drain && !partial_pending) &&
                        !(OVERLAP_DRAIN && drain && drain_active);
 `else
-    assign cmd_ready = (core_cs == ST_IDLE) && !rst;
+    assign command_available = core_cs == ST_IDLE;
 `endif
 
     // ISSUE covers A reads and group emission; TAIL waits for PE commits.
@@ -226,7 +244,8 @@ module v2_gemm_core #(
     wire [GROUP_W-1:0] reserve_group;
     wire [GROUP_W-1:0] drain_group;
     wire [OUT_LANES*32-1:0] drain_sums;
-    v2_pe_array #(.P(P), .C(C), .DRAIN_LANES(OUT_LANES)) u_v2_pe_array (
+    v2_pe_array #(.P(P), .C(C), .DRAIN_LANES(OUT_LANES),
+                  .LOCAL_E4_VALID(IA_WINDOW_WRITE && ROW_DRAIN_LANES > 1)) u_v2_pe_array (
         .clk(clk),
         .rst(rst),
         .acc_clear(clear_acc_q),
@@ -262,9 +281,11 @@ module v2_gemm_core #(
                 .read_en(), .read_group(drain_group), .read_sums(drain_sums),
                 .row_shift(row_shift), .out_valid(out_valid), .out_ready(out_ready),
                 .out_row(out_row), .out_col(out_col), .out_mask(out_lane_mask),
-                .out_acc(out_acc_vec), .out_fp32(out_fp32_vec), .out_last(out_last)
+                .out_acc(out_acc_vec), .out_fp32(out_fp32_vec), .out_last(out_last),
+                .last_queued(last_queued)
             );
         end else begin : g_scalar_drain
+            assign last_queued = 1'b0;
             assign row_shift = 1'b0;
             assign shift_reserve = 1'b0;
             assign reserve_group = '0;

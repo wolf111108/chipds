@@ -72,8 +72,8 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     set soft16 [expr {$acc_placement eq "soft16"}]
     if {$window_profile ni {row serial snapshot}} {error "Unknown IA/ACC profile: $window_profile"}
     set window_write [expr {$window_profile ne "row"}]
-    if {$window_write && (!$soft16 || $top ne "v2_gemm_core" || $row_drain_lanes != 64)} {
-        error "Window replay requires the bare soft16 core with 64 drain lanes"
+    if {$window_write && (!$soft16 || $row_drain_lanes != 64)} {
+        error "Window replay requires the soft16 core with 64 drain lanes"
     }
     if {$soft16 && ($p != 8 || $c != 256 || $k != 768 || $row_drain_lanes ni {32 64})} {
         error "soft16 requires the P8/C256/K768 with 32 or 64 drain lanes"
@@ -99,7 +99,12 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
         write_text $xdc_file [read_text [file join $v2 impl $xdc_file]]
     } else {
         set xdc_file core_ooc.xdc
-        write_text $xdc_file [string map [list @PERIOD_NS@ $period] [read_text [file join $v2 impl core_ooc.xdc.in]]]
+        set constraints [string map [list @PERIOD_NS@ $period] [read_text [file join $v2 impl core_ooc.xdc.in]]]
+        if {$window_write} {
+            # Site of u_bufg in the VC709 soft16 registered timing report (a4d9244).
+            append constraints "\n" {set_property HD.CLK_SRC BUFGCTRL_X0Y16 [get_ports clk]}
+        }
+        write_text $xdc_file $constraints
     }
     set_param general.maxThreads 4
     create_project -in_memory -part $part
@@ -140,7 +145,11 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     }
     report_utilization -hierarchical -file synth_hierarchy.rpt
     if {$window_write} {
-        set ia_bits [llength [get_ports -filter {DIRECTION == IN && NAME =~ "act_data*"}]]
+        if {$registered} {
+            set ia_bits [llength [get_pins -of_objects [get_cells u_dut] -filter {DIRECTION == IN && NAME =~ "u_dut/act_data*"}]]
+        } else {
+            set ia_bits [llength [get_ports -filter {DIRECTION == IN && NAME =~ "act_data*"}]]
+        }
         if {$ia_bits != 16 * 8 * $p} {error "Expected a full IA window at the core boundary, found $ia_bits bits"}
     }
     if {[llength [get_clocks -quiet core_clk]] != 1 ||
