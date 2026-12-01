@@ -1,0 +1,45 @@
+vivado_exit=1
+profile=--window-snapshot final_exit=1
+target_period_ns=3.333
+routed_timing_failed
+p,c,k_max,period_ns,dsp48e1_synth,full_nets,route_errors,wns_ns,tns_ns,setup_failing,whs_ns,ths_ns,hold_failing,wpws_ns,pulse_failing
+8,256,768,3.333,340,148160,0,-4.64,-132203.266,109620,-1.409,-5.724,17,0.898,0
+phase,wns,tns,setup_failing,whs,ths,hold_failing,wpws,pulse_failing,routable,fully_routed,route_errors
+baseline,-4.64,-132203.266,109620,-1.409,-5.724,17,0.898,0,148160,148160,0
+postopt,-5.305,-132441.25,109617,-1.409,-74.124,91,0.898,0,148171,148171,0
+routed_setup_internal.rpt
+Slack (VIOLATED) :        -4.640ns  (required time - arrival time)
+  Source:                 partial_pending_reg/C
+  Destination:            u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/memory_reg_1/ADDRBWRADDR[13]
+  Path Type:              Setup (Max at Slow Process Corner)
+  Data Path Delay:        7.681ns  (logic 0.730ns (9.504%)  route 6.951ns (90.496%))
+routed_setup_input.rpt
+Slack (VIOLATED) :        -3.679ns  (required time - arrival time)
+  Source:                 rst
+  Destination:            u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/memory_reg_1/ADDRBWRADDR[13]
+  Path Type:              Setup (Max at Slow Process Corner)
+  Data Path Delay:        7.272ns  (logic 0.507ns (6.972%)  route 6.765ns (93.028%))
+routed_setup_output.rpt
+Slack (VIOLATED) :        -2.218ns  (required time - arrival time)
+  Source:                 g_row_drain.u_row_drain/rd_ptr_q_reg[2]_replica_4/C
+  Destination:            out_acc_vec[414]
+  Path Type:              Max at Slow Process Corner
+  Data Path Delay:        2.757ns  (logic 0.340ns (12.333%)  route 2.417ns (87.667%))
+routed_hold_internal.rpt
+Slack (MET) :             0.045ns  (arrival time - required time)
+  Source:                 g_row_drain.u_row_drain/g_lane[16].u_dequant/base_exp_q_reg[2]/C
+  Destination:            g_row_drain.u_row_drain/g_lane[16].u_dequant/exponent_q_reg[3]/D
+  Path Type:              Hold (Min at Fast Process Corner)
+  Data Path Delay:        0.347ns  (logic 0.198ns (56.986%)  route 0.149ns (43.014%))
+routed_hold_input.rpt
+Slack (VIOLATED) :        -1.409ns  (arrival time - required time)
+  Source:                 rst
+  Destination:            drain_done_reg/D
+  Path Type:              Hold (Min at Slow Process Corner)
+  Data Path Delay:        0.546ns  (logic 0.036ns (6.592%)  route 0.510ns (93.408%))
+routed_hold_output.rpt
+Slack (MET) :             0.776ns  (arrival time - required time)
+  Source:                 drain_done_reg/C
+  Destination:            drain_done
+  Path Type:              Min at Fast Process Corner
+  Data Path Delay:        0.366ns  (logic 0.100ns (27.300%)  route 0.266ns (72.700%))

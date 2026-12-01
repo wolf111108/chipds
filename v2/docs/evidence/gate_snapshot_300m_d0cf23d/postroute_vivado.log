@@ -1,0 +1,287 @@
+#-----------------------------------------------------------
+# Vivado v2018.3 (64-bit)
+# SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+# IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+# Start of session at: Wed Dec  2 00:26:08 2026
+# Process ID: 983050
+# Current directory: /home/lfwang/lrn/chipds/build/window-snapshot-l64-3.333ns-tBGjGukh
+# Command line: vivado -mode batch -log postroute_vivado.log -journal postroute_vivado.jou -source /home/lfwang/lrn/chipds/v2/impl/repair_core_hold.tcl -tclargs v2_gemm_core_routed.dcp postroute ExploreWithHoldFix 3.333
+# Log file: /home/lfwang/lrn/chipds/build/window-snapshot-l64-3.333ns-tBGjGukh/postroute_vivado.log
+# Journal file: /home/lfwang/lrn/chipds/build/window-snapshot-l64-3.333ns-tBGjGukh/postroute_vivado.jou
+#-----------------------------------------------------------
+source /home/lfwang/lrn/chipds/v2/impl/repair_core_hold.tcl
+# source [file join [file dirname [info script]] setup_endpoints.tcl]
+## proc slack_summary {timing_report} {
+##     # Global design summary covers setup, hold and pulse width. Save the negative
+##     # slack totals as well so that failing runs can be compared at fixed scale.
+##     set found_header 0
+##     foreach line [split $timing_report "\n"] {
+##         if {[string match "*WNS(ns)*WHS(ns)*WPWS(ns)*" $line]} {
+##             set found_header 1
+##         } elseif {$found_header && [scan $line "%f %f %d %d %f %f %d %d %f %f %d %d" \
+##                     wns tns sf st whs ths hf ht wpws tpws pf pt] == 12} {
+##             if {$st == 0 || $ht == 0} {error "No setup or hold endpoints in timing summary"}
+##             return [list $wns $tns $sf $whs $ths $hf $wpws $pf]
+##         }
+##     }
+##     error "Missing design timing summary in routed_timing.rpt"
+## }
+## proc report_setup_endpoints {path failing} {
+##     set report "slack_ns\tstartpoint\tendpoint"
+##     if {$failing > 0} {
+##         set seen [dict create]
+##         set paths [get_timing_paths -delay_type max -slack_lesser_than 0 \
+##             -nworst 1 -max_paths $failing]
+##         foreach timing_path $paths {
+##             set endpoint [get_property ENDPOINT_PIN $timing_path]
+##             if {$endpoint eq "" || [dict exists $seen $endpoint]} {
+##                 error "Missing or duplicate failing setup endpoint '$endpoint'"
+##             }
+##             dict set seen $endpoint 1
+##             append report "\n[get_property SLACK $timing_path]\t[get_property STARTPOINT_PIN $timing_path]\t$endpoint"
+##         }
+##         if {[dict size $seen] != $failing} {
+##             error "Found [dict size $seen] distinct failing setup endpoints, expected $failing from the design summary"
+##         }
+##     }
+##     write_text $path $report
+## }
+# source [file join [file dirname [info script]] report_snapshot_paths.tcl]
+## proc report_snapshot_paths {} {
+##     set bank [filter [all_registers] {NAME =~ "*g_col_wire*drain_q*"}]
+##     set fh [open snapshot_bank.txt w]
+##     puts $fh "matched_drain_registers=[llength $bank]"
+##     close $fh
+##     if {![llength $bank]} {
+##         puts "WARNING: No named drain_q registers found. Inspect routed_hierarchy.rpt and the routed DCP."
+##         return
+##     }
+##     foreach {check delay} {setup max hold min} {
+##         foreach {group direction} {to_bank -to from_bank -from} {
+##             report_timing -delay_type $delay -max_paths 20 $direction $bank \
+##                 -file snapshot_${check}_${group}.rpt
+##         }
+##     }
+## }
+# proc save_text {name data} {
+#     set f [open $name w]
+#     puts $f $data
+#     close $f
+# }
+# proc measure {phase} {
+#     set timing [report_timing_summary -delay_type min_max -report_unconstrained -return_string]
+#     save_text ${phase}_timing.rpt $timing
+#     lassign [slack_summary $timing] wns tns sf whs ths hf wpws pf
+#     set route [report_route_status -return_string]
+#     save_text ${phase}_route.rpt $route
+#     foreach {key label} {total {routable nets} full {fully routed nets} errors {nets with routing errors}} {
+#         if {![regexp -nocase [format {# of %s\.+\s*:\s*([0-9,]+)} $label] $route -> n]} {
+#             error "Missing route counter: $label"
+#         }
+#         set $key [string map {, ""} $n]
+#     }
+#     set f [open summary.csv a]
+#     puts $f [join [list $phase $wns $tns $sf $whs $ths $hf $wpws $pf $total $full $errors] ,]
+#     close $f
+#     set f [open ${phase}_hold.tsv w]
+#     puts $f "slack_ns\tstartpoint\tendpoint"
+#     if {$hf} {
+#         foreach p [get_timing_paths -delay_type min -slack_lesser_than 0 -max_paths $hf -nworst 1] {
+#             puts $f "[get_property SLACK $p]\t[get_property STARTPOINT_PIN $p]\t[get_property ENDPOINT_PIN $p]"
+#         }
+#     }
+#     close $f
+#     return [expr {!$sf && !$hf && !$pf && $total > 0 && $total == $full && !$errors}]
+# }
+# proc repair {checkpoint output {directive ExploreWithAggressiveHoldFix} {period_ns 5.000}} {
+#     set checkpoint [file normalize $checkpoint]
+#     if {[file exists $output]} {error "Select a fresh output directory: $output"}
+#     file mkdir $output
+#     cd $output
+#     open_checkpoint $checkpoint
+#     if {[get_property TOP [current_design]] ne "v2_gemm_core"} {error "Expected v2_gemm_core"}
+#     set clk [get_clocks -quiet core_clk]
+#     if {[llength $clk] != 1} {error "Expected one core_clk in the checkpoint"}
+#     set actual_period [get_property PERIOD $clk]
+#     if {abs($actual_period - $period_ns) > 0.001} {
+#         error "Checkpoint core_clk is $actual_period ns, expected $period_ns ns"
+#     }
+#     save_text config.txt "tool=[version -short]\nsource_dcp=$checkpoint\nperiod_ns=$actual_period\ndirective=$directive\nthreads=[get_param general.maxThreads]"
+#     save_text summary.csv "phase,wns,tns,setup_failing,whs,ths,hold_failing,wpws,pulse_failing,routable,fully_routed,route_errors"
+#     if {[measure baseline]} {puts "Source checkpoint already passes"; return}
+#     phys_opt_design -directive $directive
+#     set passed [measure postopt]
+#     report_utilization -file postopt_util.rpt
+#     report_timing -delay_type min -max_paths 50 -file postopt_hold.rpt
+#     report_timing -delay_type max -max_paths 20 -file postopt_setup.rpt
+#     if {[file isfile [file join [file dirname $checkpoint] snapshot_bank.txt]]} {
+#         report_snapshot_paths
+#     }
+#     if {!$passed} {error "Timing or routing still fails; inspect summary.csv and postopt_hold.tsv"}
+#     write_checkpoint v2_gemm_core_routed.dcp
+# }
+# if {[llength $argv] ni {2 3 4}} {error "Expected: routed_core.dcp new_output_directory ?directive? ?period_ns?"}
+# if {[catch {repair {*}$argv} msg]} {puts stderr $msg; exit 1}
+Command: open_checkpoint /home/lfwang/lrn/chipds/build/window-snapshot-l64-3.333ns-tBGjGukh/v2_gemm_core_routed.dcp
+
+Starting open_checkpoint Task
+
+Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.08 . Memory (MB): peak = 1539.797 ; gain = 0.000 ; free physical = 92531 ; free virtual = 748800
+INFO: [Netlist 29-17] Analyzing 10543 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-479] Netlist was created with Vivado 2018.3
+INFO: [Device 21-403] Loading part xc7vx690tffg1761-2
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Timing 38-478] Restoring timing data from binary archive.
+INFO: [Timing 38-479] Binary timing data restore complete.
+INFO: [Project 1-856] Restoring constraints from binary archive.
+INFO: [Constraints 18-5170] The checkpoint was created with non-default parameter values which do not match the current Vivado settings.  Mismatching parameters are:
+  general.maxThreads
+INFO: [Project 1-853] Binary constraint restore complete.
+Reading XDEF placement.
+Reading placer database...
+Reading XDEF routing.
+Read XDEF File: Time (s): cpu = 00:00:06 ; elapsed = 00:00:06 . Memory (MB): peak = 3559.641 ; gain = 207.016 ; free physical = 90536 ; free virtual = 746806
+Restored from archive | CPU: 6.010000 secs | Memory: 198.754379 MB |
+Finished XDEF File Restore: Time (s): cpu = 00:00:06 ; elapsed = 00:00:06 . Memory (MB): peak = 3559.641 ; gain = 207.016 ; free physical = 90536 ; free virtual = 746806
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.02 . Memory (MB): peak = 3559.641 ; gain = 0.000 ; free physical = 90588 ; free virtual = 746858
+INFO: [Project 1-111] Unisim Transformation Summary:
+  A total of 767 instances were transformed.
+  RAM32M => RAM32M (RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMS32, RAMS32): 767 instances
+
+INFO: [Project 1-604] Checkpoint was created with Vivado v2018.3 (64-bit) build 2405991
+open_checkpoint: Time (s): cpu = 00:00:33 ; elapsed = 00:00:47 . Memory (MB): peak = 3559.641 ; gain = 2019.844 ; free physical = 90569 ; free virtual = 746838
+INFO: [Timing 38-91] UpdateTimingParams: Speed grade: -2, Delay Type: min_max.
+INFO: [Timing 38-191] Multithreading enabled for timing update using a maximum of 8 CPUs
+report_timing_summary: Time (s): cpu = 00:00:46 ; elapsed = 00:00:12 . Memory (MB): peak = 3841.965 ; gain = 282.324 ; free physical = 90352 ; free virtual = 746623
+report_route_status: Time (s): cpu = 00:00:10 ; elapsed = 00:00:07 . Memory (MB): peak = 3910.031 ; gain = 68.066 ; free physical = 90321 ; free virtual = 746591
+Command: phys_opt_design -directive ExploreWithHoldFix
+Attempting to get a license for feature 'Implementation' and/or device 'xc7vx690t'
+INFO: [Common 17-349] Got license for feature 'Implementation' and/or device 'xc7vx690t'
+INFO: [Vivado_Tcl 4-241] Physical synthesis in post route mode ( 100.0% nets are fully routed)
+INFO: [Vivado_Tcl 4-137] Directive used for phys_opt_design is: ExploreWithHoldFix
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.02 . Memory (MB): peak = 3910.031 ; gain = 0.000 ; free physical = 90382 ; free virtual = 746653
+
+Starting Physical Synthesis Task
+
+Phase 1 Physical Synthesis Initialization
+INFO: [Physopt 32-721] Multithreading enabled for phys_opt_design using a maximum of 8 CPUs
+INFO: [Physopt 32-668] Current Timing Summary | WNS=-4.640 | TNS=-132401.707 | WHS=-1.409 | THS=-5.724 |
+Phase 1 Physical Synthesis Initialization | Checksum: 1bf3d902d
+
+Time (s): cpu = 00:00:47 ; elapsed = 00:00:14 . Memory (MB): peak = 4012.234 ; gain = 102.203 ; free physical = 90209 ; free virtual = 746479
+WARNING: [Physopt 32-745] Physical Optimization has determined that the magnitude of the negative slack is too large and it is highly unlikely that slack will be improved. Post-Route Physical Optimization is most effective when WNS is above -0.5ns
+
+Phase 2 Critical Path Optimization
+INFO: [Physopt 32-668] Current Timing Summary | WNS=-4.640 | TNS=-132401.707 | WHS=-1.409 | THS=-5.724 |
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/g_lane[13].g_present.act_row[34].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: partial_pending.
+INFO: [Physopt 32-952] Improved path group WNS = -3.849. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/memory_reg_0_i_15_n_0.
+INFO: [Physopt 32-952] Improved path group WNS = -3.836. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/memory_reg_0_i_15_n_0.
+INFO: [Physopt 32-952] Improved path group WNS = -3.829. Path group: core_clk. Processed net: u_mm_tile_frontend/memory_reg_0_i_19_n_0.
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/memory_reg_0_i_18_n_0.
+INFO: [Physopt 32-952] Improved path group WNS = -3.780. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/E[0].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: core_cs[0].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/E[0].
+INFO: [Physopt 32-952] Improved path group WNS = -3.757. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[9].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/g_lane[10].g_present.act_row[52].
+INFO: [Physopt 32-952] Improved path group WNS = -3.754. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[11].g_present.u_mm_tile_ram_act/g_lane[11].g_present.act_row[54].
+INFO: [Physopt 32-952] Improved path group WNS = -3.750. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/g_lane[13].g_present.act_row[52].
+INFO: [Physopt 32-952] Improved path group WNS = -3.742. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[4].g_present.u_mm_tile_ram_act/g_lane[4].g_present.act_row[54].
+INFO: [Physopt 32-952] Improved path group WNS = -3.725. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[11].g_present.u_mm_tile_ram_act/g_lane[11].g_present.act_row[52].
+INFO: [Physopt 32-952] Improved path group WNS = -3.690. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[8].g_present.u_mm_tile_ram_act/g_lane[8].g_present.act_row[16].
+INFO: [Physopt 32-952] Improved path group WNS = -3.655. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-952] Improved path group WNS = -3.647. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[6].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/g_lane[15].g_present.act_row[16].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/memory_reg_0_i_20_n_0.
+INFO: [Physopt 32-952] Improved path group WNS = -3.647. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[3].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/g_lane[15].g_present.act_row[54].
+INFO: [Physopt 32-952] Improved path group WNS = -3.643. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-952] Improved path group WNS = -3.636. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[4].
+INFO: [Physopt 32-952] Improved path group WNS = -3.634. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[6].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[7].g_present.u_mm_tile_ram_act/g_lane[7].g_present.act_row[52].
+INFO: [Physopt 32-952] Improved path group WNS = -3.633. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[9].g_present.u_mm_tile_ram_act/g_lane[9].g_present.act_row[16].
+INFO: [Physopt 32-952] Improved path group WNS = -3.606. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[0].g_present.u_mm_tile_ram_act/g_lane[0].g_present.act_row[34].
+INFO: [Physopt 32-952] Improved path group WNS = -3.606. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[8].
+INFO: [Physopt 32-952] Improved path group WNS = -3.599. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[8].
+INFO: [Physopt 32-952] Improved path group WNS = -3.594. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[3].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[14].g_present.u_mm_tile_ram_act/g_lane[14].g_present.act_row[16].
+INFO: [Physopt 32-952] Improved path group WNS = -3.580. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-952] Improved path group WNS = -3.579. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[6].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[11].g_present.u_mm_tile_ram_act/g_lane[11].g_present.act_row[16].
+INFO: [Physopt 32-952] Improved path group WNS = -3.572. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[4].
+INFO: [Physopt 32-952] Improved path group WNS = -3.571. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[6].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[10].g_present.u_mm_tile_ram_act/g_lane[10].g_present.act_row[16].
+INFO: [Physopt 32-952] Improved path group WNS = -3.564. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[5].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/g_lane[13].g_present.act_row[16].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[4].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[13].g_present.u_mm_tile_ram_act/g_lane[13].g_present.act_row[16].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: core_cs[0].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/memory_reg_0_i_18_n_0.
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/E[0].
+INFO: [Physopt 32-953] Path group WNS did not improve. Path group: core_clk. Processed net: u_mm_tile_frontend/g_lane[15].g_present.u_mm_tile_ram_act/ADDRBWRADDR[4].
+INFO: [Physopt 32-668] Current Timing Summary | WNS=-3.564 | TNS=-131848.647 | WHS=-1.409 | THS=-75.684 |
+Phase 2 Critical Path Optimization | Checksum: 1bf3d902d
+
+Time (s): cpu = 00:03:38 ; elapsed = 00:01:56 . Memory (MB): peak = 4762.812 ; gain = 852.781 ; free physical = 89875 ; free virtual = 746148
+
+Phase 3 Hold Fix Optimization
+INFO: [Physopt 32-668] Current Timing Summary | WNS=-3.564 | TNS=-131848.647 | WHS=-1.409 | THS=-75.684 |
+INFO: [Physopt 32-45] Identified 25 candidate nets for hold slack optimization.
+INFO: [Physopt 32-234] Optimized 7 nets. Inserted 0 new ZHOLD_DELAYs. Calibrated 0 existing ZHOLD_DELAYs. Inserted 7 buffers.
+
+INFO: [Physopt 32-668] Current Timing Summary | WNS=-5.305 | TNS=-132639.674 | WHS=-1.409 | THS=-74.124 |
+Phase 3 Hold Fix Optimization | Checksum: 1bf3d902d
+
+Time (s): cpu = 00:04:32 ; elapsed = 00:02:45 . Memory (MB): peak = 4762.812 ; gain = 852.781 ; free physical = 89850 ; free virtual = 746123
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.02 . Memory (MB): peak = 4762.812 ; gain = 0.000 ; free physical = 89849 ; free virtual = 746123
+INFO: [Physopt 32-669] Post Physical Optimization Timing Summary | WNS=-5.305 | TNS=-132639.674 | WHS=-1.409 | THS=-74.124 |
+
+Summary of Physical Synthesis Optimizations
+============================================
+
+
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+|  Optimization   |  WNS Gain (ns)  |  TNS Gain (ns)  |  Added Cells  |  Removed Cells  |  Optimized Cells/Nets  |  Dont Touch  |  Iterations  |  Elapsed   |
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+|  Critical Path  |          1.076  |        553.060  |            0  |              0  |                    26  |           0  |           1  |  00:01:41  |
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Summary of Hold Fix Optimizations
+=================================
+
+
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+|  Optimization               |  WHS Gain (ns)  |  THS Gain (ns)  |  Added LUTs  |  Added FFs  |  Optimized Nets  |  Dont Touch  |  Iterations  |  Elapsed   |
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+|  LUT1 and ZHOLD Insertion   |          0.000  |          1.560  |           7  |          0  |               7  |           0  |           1  |  00:00:49  |
+|  Total                      |          0.000  |          1.560  |           7  |          0  |               7  |           0  |           1  |  00:00:49  |
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.02 . Memory (MB): peak = 4762.812 ; gain = 0.000 ; free physical = 89851 ; free virtual = 746124
+Ending Physical Synthesis Task | Checksum: 1bf3d902d
+
+Time (s): cpu = 00:04:33 ; elapsed = 00:02:45 . Memory (MB): peak = 4762.812 ; gain = 852.781 ; free physical = 89850 ; free virtual = 746123
+INFO: [Common 17-83] Releasing license: Implementation
+80 Infos, 1 Warnings, 0 Critical Warnings and 0 Errors encountered.
+phys_opt_design completed successfully
+phys_opt_design: Time (s): cpu = 00:04:41 ; elapsed = 00:02:49 . Memory (MB): peak = 4762.812 ; gain = 852.781 ; free physical = 90336 ; free virtual = 746610
+report_timing_summary: Time (s): cpu = 00:00:41 ; elapsed = 00:00:12 . Memory (MB): peak = 4762.812 ; gain = 0.000 ; free physical = 90387 ; free virtual = 746661
+report_route_status: Time (s): cpu = 00:00:10 ; elapsed = 00:00:07 . Memory (MB): peak = 4786.578 ; gain = 23.766 ; free physical = 90375 ; free virtual = 746648
+INFO: [Timing 38-78] ReportTimingParams: -max_paths 50 -nworst 1 -delay_type min -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -max_paths 20 -nworst 1 -delay_type max -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -to_pins  -max_paths 20 -nworst 1 -delay_type max -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -max_paths 20 -nworst 1 -delay_type max -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -to_pins  -max_paths 20 -nworst 1 -delay_type min -sort_by slack.
+INFO: [Timing 38-78] ReportTimingParams: -from_pins  -max_paths 20 -nworst 1 -delay_type min -sort_by slack.
+Timing or routing still fails; inspect summary.csv and postopt_hold.tsv
+INFO: [Common 17-206] Exiting Vivado at Wed Dec  2 00:30:33 2026...
