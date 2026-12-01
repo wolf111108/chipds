@@ -218,3 +218,32 @@ python3 v2/sim/soft16/average_snapshot.py rtl "$exp" --sim vcs
 - **重放历史十步**：在新的输出目录上给 `prepare` 追加 `--all-steps`。每次仿真连续处理 560 个 tile，一个时钟窗口覆盖十步。脚本将生成的逐平面参考恢复到历史顺序，并与已发布的 64 路 golden 核对 SHA256。单步 dense/skip 的预期发射数为 161,280/80,640，十步为 1,612,800/806,400。
 - **按同一随机权重比较低、中、高三档**：在新的输出目录上将 `--replay build/bg50` 换为 `--matched-suite build/gate-acc-snapshot16`。此模式复用端点实验的随机 W4 和种子，生成恰好 50% 的合成 IA。历史 Phase P 模式使用采集后注零的 IA 和真实权重，两种来源分别标记在 CSV 的 `source`。
 - 六组通过后，终端列出各配置 dense/skip 的实测周期和加速比。`$exp/metrics.csv` 还包括吞吐、延迟、PE 发射利用率、compute/drain 重叠拍数、同模式相对重载与单 ACC 驻留的加速比。历史十步的吞吐分子为 737,280,000 个有效 MAC，单步为 73,728,000。
+
+## Phase Q · Expert 代表 block 的三组 RTL 消融
+
+在仓库根目录运行。默认读取 `data/2026-12-01_phaseQ_block-bg/candidates/expert/{manifest.json,*.npz}`。需要 Python 3.8+、NumPy 和 VCS；`--sim iverilog` 可用 Icarus Verilog 与 vvp。仿真固定使用当前 checkout 的 P8/C256/K_MAX768 DSP packing RTL、L64 drain、5 ns 时钟，沿用 `measure.py` 的编译入口和 `tb_stream.sv` 的逐拍 scoreboard。
+
+```bash
+python3 v2/sim/soft16/phaseq_expert.py --sim vcs --gbps 16 --out build/phaseq-expert-l64
+cat build/phaseq-expert-l64/block.csv
+```
+
+`--samples` 可指定另一份 expert 样本目录。`--operator qk` 只跑一个算子的三组配置，适合先检查接口。`--prepare-only` 只核验样本并生成输入与参考流。每次指定新的输出目录，完整 block 汇总在九个算子的三组 RTL 均成功后生成。
+
+| profile | BG skip | 排出与计算 | 输入调度 |
+| --- | --- | --- | --- |
+| dense_l64 | 关 | 串行，无 snapshot | 原 L64 的 8 B IA 行 + 128 B W 行，各 M tile 重载 W |
+| skip_l64 | 开 | 串行，无 snapshot | 同 dense_l64 |
+| skip_l64_snapshot_reuse | 开 | ACC snapshot，允许重叠 | 128 B IA 窗口和独立 W 写口，相同 K 块、N 块、W4 pass 的连续 M tile 复用 W |
+
+三组使用相同操作数、tile 顺序与输出参考，IA 与 RHS 共用 16 GB/s 十进制输入预算，200 MHz 对应 80 B/拍。输出恒 ready。前两组之比隔离 BG skip 收益。完整组与 skip_l64 之比包含宽 IA 接口、权重复用和 snapshot 的合计收益。实际输入流量可从 `groups.csv` 的 ia_bytes、weight_bytes 核对。
+
+每个算子从 NPZ 读取原始 M、K、N 和整数操作数。M、N 尾块补零，K 超过 768 时切块，每种有效 K 长度单独冷启动一次，同长度的 tile 连续回放。Linear 使用单个 signed W4 pass。QK/PV 右操作数为 INT8，在同一阵列上跑两次 signed W4。令 lo=(B & 15)−8，hi=B>>4，则 A@B=A@lo+16·A@hi+8·rowsum(A)。分块重组加 bias 后逐元素核对 normal_i32，发射数再与 manifest 的样本 BG 率核对。RTL 逐拍检查每个平面的 ACC、FP32、坐标及 lane mask。
+
+| 输出 | 读法 |
+| --- | --- |
+| `groups.csv` | 每个算子、有效 K 长度和配置的实测周期、发射数、计算与排出重叠、输入流量。每行对应一份捕获矩阵。原始日志在 `<算子>/k<K>/<profile>/rtl.log`。 |
+| `operators.csv` | sample_rtl_cycles 为该捕获矩阵所有 K 块与 W4 pass 的 RTL 周期和。Linear 的 matrix_instances=1；QK/PV 按 manifest 的原始 lhs_shape 取头数 H，以 head 0 代表各头在同一核串行执行，op_cycles=sample_rtl_cycles×H。logical_macs=M×K×N×matrix_instances。两列 BG 百分比分别是这份样本和该层整条 episode 的四平面均值，可对照代表性。 |
+| `block.csv` | block_cycles、block_macs 分别将九个算子的 op_cycles、logical_macs 求和。5 ns 时钟下 GMAC/s=block_macs/(5×block_cycles)，GOPS 以 1 MAC=2 OP 计。列出相对 dense、相对 skip 的加速比和 16 层×10 步的 GEMM 延迟估算。 |
+
+该估算采用选中 block、首个 action chunk、去噪步 0 的工作负载。跨头稀疏差异、其他层的 self/cross-attention 形状以及去噪步间变化均未逐次回放。周期窗从首次输入服务到最终 drain_done。四平面重组、W8 补偿、跨 K 归并、bias、真实 scale、FP outlier 旁路和其他非 GEMM 算子在计时范围以外。

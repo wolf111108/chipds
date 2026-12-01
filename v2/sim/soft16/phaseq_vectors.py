@@ -1,0 +1,132 @@
+"""Prepare matched Phase Q operands for the existing soft16 streaming scoreboard."""
+import csv
+import json
+import math
+
+import numpy as np
+
+from measure import digest
+from run import make_reference
+
+P, C, K_MAX, LANES = 8, 256, 768, 64
+OPERATORS = ('q_proj', 'k_proj', 'v_proj', 'qk', 'pv', 'o_proj', 'gate_proj', 'up_proj', 'down_proj')
+ATTENTION = ('qk', 'pv')
+
+
+def read_manifest(source):
+    manifest = json.loads((source / 'manifest.json').read_text())
+    if (manifest['component'], manifest['sample_batch'], manifest['sample_head']) != ('expert', 0, 0):
+        raise ValueError('Expected a Phase Q expert manifest from batch 0 / head 0')
+    records = {entry['operator']: entry for entry in manifest['operators']}
+    if len(manifest['operators']) != len(OPERATORS) or set(records) != set(OPERATORS):
+        raise ValueError(f'Expected exactly one entry for each of {OPERATORS}')
+    if {entry['flow_step'] for entry in records.values()} != {0} or len(
+            {entry['generation_id'] for entry in records.values()}) != 1:
+        raise ValueError('Samples must come from the same action chunk at denoising step 0')
+    return manifest, records
+
+
+def instances(entry):
+    # Phase Q strips leading dimensions when saving the matrix. Replicate head 0
+    # on the same core for single-batch attention, using the pre-slice LHS shape.
+    shape = entry['lhs_shape']
+    if shape[-2:] != [entry['m'], entry['k']] or min(shape) <= 0:
+        raise ValueError(f"Invalid captured lhs_shape at {entry['operator']}: {shape}")
+    prefix = shape[:-2]
+    if entry['operator'] in ATTENTION:
+        if len(prefix) == 2 and prefix[0] == 1:
+            return prefix[1]
+        raise ValueError(f'Expected batch-one [B,H,M,K] attention input, got {shape}')
+    if math.prod(prefix) != 1:
+        raise ValueError(f'Expected one linear input matrix, got {shape}')
+    return 1
+
+
+def load_capture(source, entry):
+    name = entry['operator']
+    path = source / entry['file']
+    if digest(path) != entry['sha256']:
+        raise ValueError(f'{path}: SHA256 differs from manifest')
+    with np.load(path, allow_pickle=False) as data:
+        a, b = data['a_mk'], data['b_kn']
+        bits, bias, normal = int(data['rhs_bits']), data['bias_i32'], data['normal_i32']
+    m, k, n = (entry[key] for key in ('m', 'k', 'n'))
+    expected_bits = 8 if name in ATTENTION else 4
+    if (a.shape != (m, k) or b.shape != (k, n) or normal.shape != (m, n)
+            or bias.shape != (n,) or a.dtype != np.int8 or b.dtype != np.int8
+            or bias.dtype != np.int32 or normal.dtype != np.int32
+            or bits != expected_bits or bits != entry['rhs_bits']):
+        raise ValueError(f'{path}: incompatible dimensions, dtype or precision')
+    if bits == 4 and (b.min() < -8 or b.max() > 7):
+        raise ValueError(f'{path}: invalid signed W4 codes')
+    return a, b, bias, normal
+
+
+def hex_rows(rows):
+    return ''.join(row.tobytes().hex() + '\n' for row in rows[:, ::-1])
+
+
+def weight_rows(w):
+    raw = np.zeros((len(w), C), dtype=np.uint8)
+    raw[:, :w.shape[1]] = w.view(np.uint8) & 15
+    return hex_rows(raw[:, ::2] | (raw[:, 1::2] << 4))
+
+
+def write_group(directory, a, b, bits, k, reconstructed):
+    m, full_k = a.shape
+    n = b.shape[1]
+    m_tiles = (m + P - 1) // P
+    # tb_bw uses a constant group size. Pick the largest divisor that both fits
+    # an IA half-bank and ends on the boundary of this exact RHS tile/pass.
+    windows = (k + 15) // 16
+    reuse = max(i for i in range(1, min(m_tiles, 1024 // windows) + 1) if m_tiles % i == 0)
+    tile = 0
+    with (directory / 'act.mem').open('w') as acts, (directory / 'weight.mem').open('w') as weights, \
+            (directory / 'resident_w.mem').open('w') as resident, (directory / 'tiles.csv').open('w', newline='') as f:
+        coords = csv.writer(f)
+        coords.writerow(('tile', 'rhs_pass', 'm0', 'k0', 'n0', 'valid_m', 'valid_k', 'valid_n'))
+        for k0 in range(0, full_k, K_MAX):
+            if min(K_MAX, full_k - k0) != k:
+                continue
+            ks = slice(k0, k0 + k)
+            for n0 in range(0, n, C):
+                ns = slice(n0, n0 + C)
+                rhs = b[ks, ns]
+                passes = [('w4', rhs)] if bits == 4 else [('low', (rhs & 15) - 8), ('high', rhs >> 4)]
+                for which, w in passes:
+                    encoded = weight_rows(w)
+                    w32 = w.astype(np.int32)
+                    for mi, m0 in enumerate(range(0, m, P)):
+                        ms = slice(m0, m0 + P)
+                        lhs = a[ms, ks]
+                        padded = np.zeros((k, P), dtype=np.int8)
+                        padded[:, :len(lhs)] = lhs.T
+                        acts.write(hex_rows(padded))
+                        weights.write(encoded)
+                        if mi % reuse == 0:
+                            resident.write(encoded)
+                        partial = lhs.astype(np.int32) @ w32
+                        if which == 'low':
+                            partial += 8 * lhs.sum(axis=1, dtype=np.int32)[:, None]
+                        reconstructed[ms, ns] += partial * (16 if which == 'high' else 1)
+                        coords.writerow((tile, which, m0, k0, n0, len(lhs), k, w.shape[1]))
+                        tile += 1
+    issued = make_reference(directory, k, tile, lanes=LANES)
+    return dict(k=k, tiles=tile, reuse_tiles=reuse, dense_issues=4*k*tile, skip_issues=issued)
+
+
+def prepare(source, directory, entry):
+    a, b, bias, normal = load_capture(source, entry)
+    reconstructed = np.broadcast_to(bias, normal.shape).copy()
+    widths = sorted({min(K_MAX, a.shape[1] - k0) for k0 in range(0, a.shape[1], K_MAX)}, reverse=True)
+    groups = []
+    for k in widths:
+        part = directory / f'k{k}'
+        part.mkdir(parents=True)
+        groups.append(write_group(part, a, b, entry['rhs_bits'], k, reconstructed))
+    np.testing.assert_array_equal(reconstructed, normal, err_msg=entry['operator'])
+    dense = sum(g['dense_issues'] for g in groups)
+    skip = sum(g['skip_issues'] for g in groups)
+    np.testing.assert_allclose(1 - skip / dense, np.mean(entry['sample_lhs_skip']), atol=1e-8, rtol=0,
+                               err_msg=f"{entry['operator']}: sample BG rates disagree with emitted tiles")
+    return groups
