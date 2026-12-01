@@ -57,6 +57,8 @@ module tb_bw;
         .out_ready(sink_ready),.out_acc(),.out_fp32(),.*);
 `endif
 
+    bit trace_pv_windows;
+    initial trace_pv_windows = $test$plusargs("pv_windows");
     integer cycle=0, issues=0, beats=0, tiles, first_edge=0, loaded=0,released=0;
     integer act_fd, weight_fd, golden, result, mode, target_issues;
     integer completed_planes=0, drained=0;
@@ -144,6 +146,12 @@ module tb_bw;
                 $fatal(1,"mismatch tile=%0d plane=%0d beat=%0d",beats/(4*BEATS),(beats/BEATS)%4,beats%BEATS);
             beats++;
         end
+        // Observe after the scoreboard and cycle counters update on this edge.
+        if (trace_pv_windows && first_edge>0 &&
+            ((group_loaded && loaded==reuse_tiles) || (drain_done && drained%4==0)))
+            $display("PV_POINT %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d",
+                     drained/4, cycle, issues, beats, compute_cycles, drain_cycles, compute_drain,
+                     load_only, control, ia_writes, writes, load_service_cycles, drained);
     end
     initial begin
         wait(first_edge>0);

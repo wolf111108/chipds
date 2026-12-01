@@ -32,9 +32,21 @@ proc register_batch {} {
     progress "log_saif end"
 }
 
+proc check_window_counters {expected_list} {
+    foreach {name expected} $expected_list {
+        set actual [get_value -radix unsigned /tb_bw/$name]
+        if {![string is integer -strict $actual] || $actual != $expected} {
+            error "Gate/RTL divergence at ${name}: expected $expected, got $actual"
+        }
+    }
+}
+
 set warmup $::env(BW_SAIF_START_NS)
 set duration $::env(BW_SAIF_DURATION_NS)
 run $warmup ns
+if {[info exists ::env(BW_WINDOW_START_COUNTERS)]} {
+    check_window_counters $::env(BW_WINDOW_START_COUNTERS)
+}
 progress "open_saif begin"
 open_saif core.saif
 progress "open_saif end"
@@ -53,5 +65,11 @@ close_saif
 set size [file size core.saif]
 progress "close_saif end bytes=$size"
 if {$size == 0} {error "empty SAIF after close_saif"}
-run all
+if {[info exists ::env(BW_WINDOW_COUNTERS)]} {
+    # The RTL replay supplies a Tcl list of counter names and expected values.
+    check_window_counters $::env(BW_WINDOW_COUNTERS)
+    puts "WINDOW_PASS"
+} else {
+    run all
+}
 quit

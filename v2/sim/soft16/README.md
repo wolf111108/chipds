@@ -267,3 +267,40 @@ cat build/phaseq-pv-compare/pv_comparison.csv
 python3 v2/sim/soft16/phaseq_expert.py --pv-layout paired --sim vcs --gbps 16 --out build/phaseq-expert-paired
 cat build/phaseq-expert-paired/block.csv
 ```
+
+## 200 MHz 连续 PV 吞吐与短窗功耗
+
+在 VC709 板级寄存 snapshot 实现上连续发射 3 个单头 PV。每组计算 `[50,227] @ [227,64]`，6 个满 M tile 加 1 个 2 行尾块共用一份权重。low/high W4 在 128 个物理列并排。参数为 P8/C256、L64、128 B IA 写口、双 ACC 快照、BG skip 开、16 GB/s 输入，输出 ready 常高。吞吐按有效的 4,358,400 次运算和从首次装载到最后一次排出完成的周期数计算。
+
+在仓库根目录加载 VCS 与 Vivado 2018.3；Python 3.7+ 和 NumPy 需要在同一环境。历史布线目录可直接用于下列命令。若布局结果在其他目录，将 DCP 路径换成对应的 `--registered-window-snapshot` 产物。
+
+```bash
+source /usr/share/Modules/init/bash
+module load synopsys/vcs/P-2019.06-SP2-9
+source ~/tools/Xilinx/Vivado/2018.3/settings64.sh
+DCP=build/gate-registered-snapshot-a6c094b/v2_resident_registered_routed.dcp
+python3 v2/sim/soft16/pv_window_replay.py run --dcp "$DCP" --out build/pv-window-200m
+```
+
+默认按已有 Expert block 6 PV 实采的 g0–g3 整包跳过率生成三组代理数据，种子 423–425。要使用实验室捕获的真实 A/W，在命令末尾追加 `--captures data/2026-12-01_phaseQ_block-bg/candidates/expert`，并改用新输出目录。一个目录代表同一 PV 反复运行三次；也可按执行顺序给三个目录，每个目录提供 `manifest.json` 和其中记录的 PV NPZ。回放会核验 NPZ 的 SHA256、矩阵形状和普通整数结果，随后从该批输入的 RTL 计数生成窗口。偏置、W8 补偿等外部运算的执行时间独立于此核的吞吐统计。
+
+| 默认门级窗口 | 代理输入采样时间 | 工作内容 | 门级停止位置 |
+|---|---:|---|---|
+| `first_load` | 532 拍 | 首组输入装载 | 首次计算前 |
+| `early_refill` | 532 拍 | 首组计算，同时预装下一组 | tile 2 完成 |
+| `early_resident` | 729 拍 | IA 与权重已驻留，计算与排出重叠 | tile 5 完成 |
+
+参考代理输入应通过 RTL scoreboard，得到 **5,737 拍、2,742 次发射、2,688 个有效输出拍、151.94 GOPS**。三个窗口共享一次导出的网表和一次门级编译。每窗从复位推进至真实起点，按窗口开启 SAIF，到约定终点逐项核对发射、排出、输出拍及 IA/W 写入数。采集使用布线后功能网表和对应 DCP。每个窗仍需容纳完整门级模型以及一份 SAIF。
+
+- `replay.json`、`tile_counters.csv`、`windows.csv` 保存输入来源、长 RTL 吞吐、周期和窗口活动。更换操作数后可以在 `windows.csv` 查看早期窗口中的装载服务与计算、排出比例。
+- `power/<窗口>/power.rpt` 保存分层功耗，`device_power.rpt` 保存器件报告，`gate.log` 保存窗口校验。默认在报告成功后释放原始 SAIF，首次采集时添加 `--keep-saif` 可保留。
+- `power/energy.json` 的 `sampled_full_trace_estimate` 给出该 21-tile PV 的平均核动态功率、µJ 和 GOPS/W。三种功率按完整轨迹的纯装载、重叠装载服务、其余周期加权。代理输入的权重是 532、1,063、4,142 拍。`long_gops_per_w_at_resident_reference` 单独列出“长吞吐除以驻留窗功率”。这些值只涵盖 `u_dut` 的动态功耗。器件静态功耗、顶层及板级 DDR 能耗需要另外计量。
+
+只验证吞吐可运行 `python3 v2/sim/soft16/pv_window_replay.py rtl --sim iverilog --out build/pv-window-rtl`。若门级阶段中断，用下列命令继续之前的默认实验；指定相同 DCP、回放和功耗目录即可复用已完成的窗口、网表编译及已通过门级校验的 SAIF。
+
+```bash
+python3 v2/sim/soft16/pv_window_replay.py power --replay build/pv-window-200m \
+  --dcp "$DCP" --out build/pv-window-200m/power
+```
+
+如需校准，可在上述命令中添加 `--windows full`，额外采集完整的 21-tile SAIF，再查看 `sampled_energy_error_pct`。也可选择 `refill`（tile 7–9）、`resident`（tile 10–12）和 `middle_group`（tile 8–14）。

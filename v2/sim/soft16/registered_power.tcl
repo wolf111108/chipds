@@ -5,7 +5,10 @@ if {[llength [get_ports -quiet sys_clk_p]] != 1 || [llength [get_cells -quiet u_
 }
 set clock [get_clocks core_clk]
 if {[llength $clock] != 1 || abs([get_property PERIOD $clock]-5.0)>0.001} {error "Expected 200 MHz"}
-if {$operation eq "export"} {
+if {$operation in {export export_window}} {
+    if {$operation eq "export_window" && ![llength [filter [all_registers] {NAME =~ "*g_col_wire*drain_q*"}]]} {
+        error "Expected the routed ACC snapshot bank for the registered PV replay"
+    }
     foreach type {min max} {
         set path [get_timing_paths -delay_type $type -max_paths 1]
         if {[llength $path]!=1 || [get_property SLACK $path]<0} {error "Timing failed ($type)"}
@@ -13,9 +16,14 @@ if {$operation eq "export"} {
     report_route_status -file [file join $dest route_status.rpt]
     report_timing_summary -file [file join $dest timing.rpt]
     write_verilog -mode funcsim -force [file join $dest core.v]
-} elseif {$operation eq "report"} {
+} elseif {$operation in {report report_window}} {
     # Leave u_dut in the path after stripping the two simulation-only levels.
-    read_saif -strip_path tb_bw/core -out_file saif_match.rpt core.saif
+    if {$operation eq "report_window"} {
+        read_saif -strip_path tb_bw/core core.saif
+        report_power -file device_power.rpt
+    } else {
+        read_saif -strip_path tb_bw/core -out_file saif_match.rpt core.saif
+    }
     # Small post-annotation audit, with resource data/control pins rather than
     # shared clock nets. The activity source column distinguishes SAIF from defaults.
     foreach {group pattern primitive pin} {
@@ -42,7 +50,7 @@ if {$operation eq "export"} {
     puts $f $report
     close $f
     if {![regexp -nocase {Design Nets Matched\s*\|\s*([1-9][0-9,]*)} $report]} {
-        error "Missing matched SAIF nets: inspect power.rpt and saif_match.rpt"
+        error "Missing matched SAIF nets: inspect power.rpt and the read_saif log"
     }
     if {![regexp -line {^\s*\|\s*u_dut(?:\s+\([^|]*\))?\s*\|\s*([0-9.]+)\s*\|} $report _ watts] || $watts<=0} {
         error "Missing u_dut hierarchy watts in power.rpt"
