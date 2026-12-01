@@ -49,10 +49,11 @@ def matrix(f, k, width, bits):
     return (nibbles.astype(np.int32) ^ 8) - 8
 
 
-def make_reference(out, k, tiles, previous=None, lanes=64, channel_scales=False):
+def make_reference(out, k, tiles, previous=None, lanes=64, channel_scales=False, tile_issues=None):
     skip_issues = 0
     with (out/'act.mem').open() as af, (out/'weight.mem').open() as wf, (out/'plane.mem').open('w') as gf:
         for tile in range(tiles):
+            before_tile = skip_issues
             a = matrix(af, k, 8, 8)
             w = matrix(wf, k, 256, 4)
             magnitude = np.where(a < 0, ~a, a)
@@ -74,6 +75,8 @@ def make_reference(out, k, tiles, previous=None, lanes=64, channel_scales=False)
                         scaled = np.ldexp(v.astype(np.float32), exponents).astype(np.float32)
                         print(packed(v, 32), packed(scaled.view(np.uint32), 32), file=gf)
             np.testing.assert_array_equal(full, a.T @ w)
+            if tile_issues is not None:
+                tile_issues.append(skip_issues - before_tile)
             if previous is not None:
                 fp = full.astype(np.float32).view(np.uint32)
                 for slot in range(8):

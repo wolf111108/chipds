@@ -11,15 +11,23 @@ from run import make_reference
 P, C, K_MAX, LANES = 8, 256, 768, 64
 OPERATORS = ('q_proj', 'k_proj', 'v_proj', 'qk', 'pv', 'o_proj', 'gate_proj', 'up_proj', 'down_proj')
 ATTENTION = ('qk', 'pv')
+LINEAR_GROUPS = {
+    'qkv_proj': ('q_proj', 'k_proj', 'v_proj'),
+    'o_proj': ('o_proj',),
+    'gate_up_proj': ('gate_proj', 'up_proj'),
+    'down_proj': ('down_proj',),
+}
+LINEARS = tuple(op for members in LINEAR_GROUPS.values() for op in members)
 
 
-def read_manifest(source):
+def read_manifest(source, selected=OPERATORS):
     manifest = json.loads((source / 'manifest.json').read_text())
     if (manifest['component'], manifest['sample_batch'], manifest['sample_head']) != ('expert', 0, 0):
         raise ValueError('Expected a Phase Q expert manifest from batch 0 / head 0')
-    records = {entry['operator']: entry for entry in manifest['operators']}
-    if len(manifest['operators']) != len(OPERATORS) or set(records) != set(OPERATORS):
-        raise ValueError(f'Expected exactly one entry for each of {OPERATORS}')
+    entries = [entry for entry in manifest['operators'] if entry['operator'] in selected]
+    records = {entry['operator']: entry for entry in entries}
+    if len(entries) != len(selected) or set(records) != set(selected):
+        raise ValueError(f'Expected exactly one entry for each of {selected}')
     if {entry['flow_step'] for entry in records.values()} != {0} or len(
             {entry['generation_id'] for entry in records.values()}) != 1:
         raise ValueError('Samples must come from the same action chunk at denoising step 0')
@@ -104,6 +112,7 @@ def write_group(directory, a, b, bits, k, reconstructed, paired=False):
     reuse = max(i for i in range(1, min(m_tiles, 1024 // windows) + 1) if m_tiles % i == 0)
     cols = C // 2 if paired else C
     tile = 0
+    valid_lanes = []
     with (directory / 'act.mem').open('w') as acts, (directory / 'weight.mem').open('w') as weights, \
             (directory / 'resident_w.mem').open('w') as resident, (directory / 'tiles.csv').open('w', newline='') as f:
         coords = csv.writer(f)
@@ -129,25 +138,58 @@ def write_group(directory, a, b, bits, k, reconstructed, paired=False):
                             resident.write(encoded)
                         reconstructed[ms, ns] += logical_partial(lhs, w32, which)
                         coords.writerow((tile, which, m0, k0, n0, len(lhs), k, rhs.shape[1]))
+                        valid_lanes.append(len(lhs) * w.shape[1])
                         tile += 1
-    issued = make_reference(directory, k, tile, lanes=LANES)
-    return dict(k=k, tiles=tile, reuse_tiles=reuse, dense_issues=4*k*tile, skip_issues=issued)
+    tile_issues = []
+    issued = make_reference(directory, k, tile, lanes=LANES, tile_issues=tile_issues)
+    return dict(k=k, tiles=tile, reuse_tiles=reuse, dense_issues=4*k*tile, skip_issues=issued,
+                dense_mapped_slots=4*k*sum(valid_lanes),
+                skip_mapped_slots=sum(count*lanes for count, lanes in zip(tile_issues, valid_lanes)))
 
 
-def prepare(source, directory, entry, paired=False):
+def output_slices(members):
+    start = 0
+    for member in members:
+        stop = start + member['n']
+        yield dict(operator=member['operator'], start=start, stop=stop)
+        start = stop
+
+
+def fused_entry(name, members):
+    first = members[0]
+    for member in members:
+        if (instances(member) != 1 or member['rhs_bits'] != 4 or member['lhs_shape'] != first['lhs_shape']
+                or member.get('scales', {}).get('a_interval') != first.get('scales', {}).get('a_interval')):
+            raise ValueError(f"{name}: incompatible IA shape or scale at {member['operator']}")
+    return dict(operator=name, m=first['m'], k=first['k'], n=sum(member['n'] for member in members),
+                lhs_shape=first['lhs_shape'], rhs_bits=4, sample_lhs_skip=first['sample_lhs_skip'],
+                episode_lhs_skip=first.get('episode_lhs_skip'))
+
+
+def prepare(source, directory, entry, paired=False, members=None):
     if paired and entry['operator'] != 'pv':
         raise ValueError('Paired W4 columns apply only to PV')
-    a, b, bias, normal = load_capture(source, entry)
-    reconstructed = np.broadcast_to(bias, normal.shape).copy()
+    members = [entry] if members is None else members
+    captures = [load_capture(source, member) for member in members]
+    a, b, bias, _ = captures[0]
+    if len(captures) > 1:
+        for member, (other_a, _, _, _) in zip(members[1:], captures[1:]):
+            if not np.array_equal(a, other_a):
+                raise ValueError(f"{entry['operator']}: quantized IA differs at {member['operator']}")
+        b = np.concatenate([capture[1] for capture in captures], axis=1)
+        bias = np.concatenate([capture[2] for capture in captures])
+    reconstructed = np.broadcast_to(bias, (a.shape[0], b.shape[1])).copy()
     widths = sorted({min(K_MAX, a.shape[1] - k0) for k0 in range(0, a.shape[1], K_MAX)}, reverse=True)
     groups = []
     for k in widths:
         part = directory / f'k{k}'
         part.mkdir(parents=True)
         groups.append(write_group(part, a, b, entry['rhs_bits'], k, reconstructed, paired))
-    np.testing.assert_array_equal(reconstructed, normal, err_msg=entry['operator'])
     dense = sum(g['dense_issues'] for g in groups)
     skip = sum(g['skip_issues'] for g in groups)
-    np.testing.assert_allclose(1 - skip / dense, np.mean(entry['sample_lhs_skip']), atol=1e-8, rtol=0,
-                               err_msg=f"{entry['operator']}: sample BG rates disagree with emitted tiles")
+    for member, channels, capture in zip(members, output_slices(members), captures):
+        actual = reconstructed[:, channels['start']:channels['stop']]
+        np.testing.assert_array_equal(actual, capture[3], err_msg=member['operator'])
+        np.testing.assert_allclose(1 - skip / dense, np.mean(member['sample_lhs_skip']), atol=1e-8, rtol=0,
+                                   err_msg=f"{member['operator']}: sample BG rates disagree with emitted tiles")
     return groups

@@ -219,16 +219,36 @@ python3 v2/sim/soft16/average_snapshot.py rtl "$exp" --sim vcs
 - **按同一随机权重比较低、中、高三档**：在新的输出目录上将 `--replay build/bg50` 换为 `--matched-suite build/gate-acc-snapshot16`。此模式复用端点实验的随机 W4 和种子，生成恰好 50% 的合成 IA。历史 Phase P 模式使用采集后注零的 IA 和真实权重，两种来源分别标记在 CSV 的 `source`。
 - 六组通过后，终端列出各配置 dense/skip 的实测周期和加速比。`$exp/metrics.csv` 还包括吞吐、延迟、PE 发射利用率、compute/drain 重叠拍数、同模式相对重载与单 ACC 驻留的加速比。历史十步的吞吐分子为 737,280,000 个有效 MAC，单步为 73,728,000。
 
-## Phase Q · Expert 代表 block 的三组 RTL 消融
+## Phase Q · Expert 七个投影的共享 IA 回放
 
 在仓库根目录运行。默认读取 `data/2026-12-01_phaseQ_block-bg/candidates/expert/{manifest.json,*.npz}`。需要 Python 3.8+、NumPy 和 VCS；`--sim iverilog` 可用 Icarus Verilog 与 vvp。仿真固定使用当前 checkout 的 P8/C256/K_MAX768 DSP packing RTL、L64 drain、5 ns 时钟，沿用 `measure.py` 的编译入口和 `tb_stream.sv` 的逐拍 scoreboard。
 
 ```bash
-python3 v2/sim/soft16/phaseq_expert.py --sim vcs --gbps 16 --out build/phaseq-expert-l64
-cat build/phaseq-expert-l64/block.csv
+bash v2/scripts/run_phaseq_linear.sh build/phaseq-linear-r1 --sim vcs --gbps 16
+cat build/phaseq-linear-r1/linear.csv
 ```
 
-`--samples` 可指定另一份 expert 样本目录。`--operator qk` 只跑一个算子的三组配置，适合先检查接口。`--prepare-only` 只核验样本并生成输入与参考流。每次指定新的输出目录，完整 block 汇总在九个算子的三组 RTL 均成功后生成。
+`phaseq_expert.py` 默认将七个 A8×W4 投影编排成四个 GEMM。QK、PV 的文件、发射、排出、MAC 和周期均排除在本轮统计外。每次使用新输出目录。`--samples DIR` 可指定另一份 Expert 捕获；`--prepare-only` 可单独核验向量。
+
+| 执行顺序 | 输入与权重映射（block 6） | 输出列区间，左闭右开 |
+| --- | --- | --- |
+| `qkv_proj` | [50,720] × [720,1600] | Q [0,960)，K [960,1280)，V [1280,1600) |
+| `o_proj` | [50,960] × [960,720] | O [0,720) |
+| `gate_up_proj` | [50,720] × [720,4096] | Gate [0,2048)，Up [2048,4096) |
+| `down_proj` | [50,2048] × [2048,720] | Down [0,720) |
+
+各组使用捕获到的真实输入。驱动逐元素比对同组量化 IA，先沿输出列拼接 signed W4 矩阵，再按 C=256 分块和补零。不同列块可连续使用原有双缓冲；snapshot 配置沿用同一权重块跨 M tile 的复用策略。回放按原始列区间核对各路带 bias 的 `normal_i32`；各路量化尺度见 `workload.json` 的原始记录，输出区间见 `output_slices`。不同 IA 值或输入尺度会指出具体投影并拒绝共享。
+
+对照运行使用相同的七份投影输入、带宽和三组硬件配置。下列命令分别运行四个合并 GEMM 和七个独立 GEMM，输出可直接对比的实测周期与 GOPS。
+
+```bash
+bash v2/scripts/run_phaseq_linear.sh --compare build/phaseq-linear-ab --sim vcs --gbps 16
+cat build/phaseq-linear-ab/comparison.csv
+```
+
+单独运行未合并对照可用 `phaseq_expert.py --linear-layout separate`。两套布局的 `linear.csv` 均按七个投影的 `Σ M×K×N` 统计。block 6 合计 313,344,000 MAC，GOPS = 2 × logical_macs / (cycles × 5 ns)。`operators.csv` 按实际执行组列出结果，`groups.csv` 按 K 分块列出原始计数。发射率 `issue_rate_pct` 使用实测发射数 / 总周期；`mapped_pe_util_pct` 按每个 tile 的参考发射数 × 有效行 × 有效物理列求和，再除以总周期 × 8 × 256，发射总数经 RTL 校验。有效位置内部的零操作数也计入此映射占用率。
+
+### 硬件消融与旧版九算子回放
 
 | profile | BG skip | 排出与计算 | 输入调度 |
 | --- | --- | --- | --- |
@@ -244,7 +264,7 @@ cat build/phaseq-expert-l64/block.csv
 | --- | --- |
 | `groups.csv` | 每个算子、有效 K 长度和配置的实测周期、发射数、计算与排出重叠、输入流量。每行对应一份捕获矩阵。原始日志在 `<算子>/k<K>/<profile>/rtl.log`。 |
 | `operators.csv` | sample_rtl_cycles 为该捕获矩阵所有 K 块与 W4 pass 的 RTL 周期和。Linear 的 matrix_instances=1；QK/PV 按 manifest 的原始 lhs_shape 取头数 H，以 head 0 代表各头在同一核串行执行，op_cycles=sample_rtl_cycles×H。logical_macs=M×K×N×matrix_instances。两列 BG 百分比分别是这份样本和该层整条 episode 的四平面均值，可对照代表性。 |
-| `block.csv` | block_cycles、block_macs 分别将九个算子的 op_cycles、logical_macs 求和。5 ns 时钟下 GMAC/s=block_macs/(5×block_cycles)，GOPS 以 1 MAC=2 OP 计。列出相对 dense、相对 skip 的加速比和 16 层×10 步的 GEMM 延迟估算。 |
+| `block.csv` | 显式使用 `--pv-layout serial` 或 `paired` 运行历史九算子实验时生成。block_cycles、block_macs 分别为九个算子的 op_cycles、logical_macs 之和，另含 16 层×10 步的 GEMM 延迟外推。单独指定 `--operator` 仍支持单算子回放。 |
 
 该估算采用选中 block、首个 action chunk、去噪步 0 的工作负载。跨头稀疏差异、其他层的 self/cross-attention 形状以及去噪步间变化均未逐次回放。周期窗从首次输入服务到最终 drain_done。四平面重组、W8 补偿、跨 K 归并、bias、真实 scale、FP outlier 旁路和其他非 GEMM 算子在计时范围以外。
 

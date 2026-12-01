@@ -1,5 +1,6 @@
 """Regress the Phase Q capture-to-RTL layout and logical MAC accounting."""
 import csv
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,12 +8,80 @@ import unittest
 import numpy as np
 
 from measure import digest
-from phaseq_expert import PROFILES, report_block, report_operator
-from phaseq_vectors import OPERATORS, prepare
+from phaseq_expert import PROFILES, report_block, report_linear, report_operator
+from phaseq_vectors import LINEAR_GROUPS, LINEARS, OPERATORS, fused_entry, prepare, read_manifest
 from run import matrix
 
 
 class PhaseQTest(unittest.TestCase):
+    def test_fused_channels_cross_a_tile_and_split_to_capture_outputs(self):
+        # One nonzero digit in each of two M tiles. The other six tail rows are padding.
+        a = np.zeros((10, 3), np.int8)
+        a[0, 0] = 1
+        a[-1, 2] = 1
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            members = []
+            weights = []
+            for i, (name, n) in enumerate(zip(('q_proj', 'k_proj', 'v_proj'), (253, 7, 2))):
+                w = (np.arange(3*n).reshape(3, n) % 16 - 8).astype(np.int8)
+                bias = np.arange(n, dtype=np.int32) + 37*i
+                normal = a.astype(np.int32) @ w + bias
+                path = root/(name+'.npz')
+                np.savez(path, a_mk=a, b_kn=w, bias_i32=bias, normal_i32=normal, rhs_bits=4)
+                members.append(dict(operator=name, file=path.name, sha256=digest(path), m=10, k=3, n=n,
+                                    lhs_shape=[1, 10, 3], rhs_bits=4, sample_lhs_skip=[2/3, 1, 1, 1]))
+                weights.append(w)
+            entry = fused_entry('qkv_proj', members)
+            group, = prepare(root, root/'fused', entry, members=members)
+            self.assertEqual(group['tiles'], 4)
+            self.assertEqual(group['skip_issues'], 4)
+            self.assertEqual(group['skip_mapped_slots'], 10*262)
+            self.assertEqual(group['dense_mapped_slots'], 4*3*10*262)
+            with (root/'fused/k3/resident_w.mem').open() as f:
+                decoded = np.concatenate([matrix(f, 3, 256, 4) for _ in range(2)], axis=1)
+            np.testing.assert_array_equal(decoded[:, :262], np.concatenate(weights, axis=1))
+            self.assertFalse(decoded[:, 262:].any())
+
+            np.savez(path, a_mk=a, b_kn=w, bias_i32=bias, normal_i32=normal+1, rhs_bits=4)
+            members[-1]['sha256'] = digest(path)
+            with self.assertRaisesRegex(AssertionError, 'v_proj'):
+                prepare(root, root/'wrong-output', entry, members=members)
+
+            # Equal shape and BG rates do not establish that two quantized tensors match.
+            changed = a.copy()
+            changed[0, 0] = 2
+            np.savez(path, a_mk=changed, b_kn=w, bias_i32=bias, normal_i32=normal, rhs_bits=4)
+            members[-1]['sha256'] = digest(path)
+            with self.assertRaisesRegex(ValueError, 'quantized IA differs at v_proj'):
+                prepare(root, root/'bad', entry, members=members)
+
+    def test_linear_manifest_does_not_require_attention(self):
+        entries = [dict(operator=name, flow_step=0, generation_id=6) for name in LINEARS]
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'manifest.json').write_text(json.dumps(dict(component='expert', sample_batch=0, sample_head=0,
+                                                              operators=entries)))
+            _, records = read_manifest(root, LINEARS)
+            self.assertEqual(set(records), set(LINEARS))
+
+    def test_linear_report_counts_each_logical_projection_once(self):
+        records = {op: dict(m=9, k=3, n=i+1) for i, op in enumerate(LINEARS)}
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for layout, groups in [('fused', LINEAR_GROUPS), ('separate', {op: (op,) for op in LINEARS})]:
+                rows = [dict(operator=name, profile=profile, op_cycles=20, sample_issues=10,
+                             sample_drains=4, sample_mapped_slots=120,
+                             logical_macs=sum(27*records[op]['n'] for op in members))
+                        for name, members in groups.items() for profile in PROFILES]
+                report_linear(out, rows, 6, 16, layout, records)
+                with (out/'linear.csv').open() as f:
+                    for row in csv.DictReader(f):
+                        self.assertEqual(int(row['logical_macs']), 9*3*28)
+                        self.assertEqual(int(row['cycles']), len(groups)*20)
+                        self.assertEqual(float(row['issue_rate_pct']), 50.0)
+                        self.assertAlmostEqual(float(row['gops']), 2*9*3*28/(5*len(groups)*20))
+
     def test_split_signed_w8_streams_and_padding(self):
         m, k, n = 9, 769, 257
         a = np.zeros((m, k), np.int8)
@@ -88,7 +157,8 @@ class PhaseQTest(unittest.TestCase):
             attention = op in ('qk', 'pv')
             entry = dict(operator=op, m=9, k=3, n=5, rhs_bits=8 if attention else 4,
                          sample_lhs_skip=[0.25]*4, lhs_shape=[1, 4, 9, 3] if attention else [1, 9, 3])
-            parts = [dict(profile=p, cycles=c, issues=8, drains=4) for p, c in zip(PROFILES, (40, 30, 20))]
+            parts = [dict(profile=p, cycles=c, issues=8, drains=4, mapped_slots=90)
+                     for p, c in zip(PROFILES, (40, 30, 20))]
             operators.extend(report_operator(entry, parts))
         with TemporaryDirectory() as tmp:
             report_block(Path(tmp), operators, 6, 16)
