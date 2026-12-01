@@ -1,5 +1,17 @@
 # VC709 核心布局布线
 
+## 300 MHz 裸核布局布线
+
+在加载 Vivado 2018.3 的环境中，从仓库根目录运行当前 8×256、64 路输出的双 ACC 快照版。
+
+```bash
+bash v2/scripts/route_standalone_core.sh --window-snapshot --300mhz --postroute-opt
+```
+
+`--300mhz` 将裸核 `core_clk` 设为 **3.333 ns**，从综合、布局、布线一直传到布线后优化的检查点校验。实验沿用 200 MHz 对照的时钟不确定度（0.200 ns）、I/O 延迟（max 1.000 ns、min 0.000 ns）和时钟源站点。单 ACC 对照使用 `--window-serial`。板载 200 MHz 差分晶振的约束适用于下文的板级顶层。
+
+每次运行会打印独立的 `build/` 目录。用 `core_ooc.xdc` 和 `config.txt` 核对周期，用 `summary.csv` 查看完整布线计数、WNS、WHS 和脉宽违例。若触发布线后优化，复核 `postroute/summary.csv`。用于归档的报告在 `timing_evidence.tar.gz` 中。
+
 ## 当前 gate projection 的 200 MHz 裸核回归
 
 在已加载 Vivado 2018.3 的服务器上，从仓库根目录运行。先测双 ACC 版本。命令省略输出目录时，会在 `build/` 下为本次运行创建独立目录。

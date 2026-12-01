@@ -34,15 +34,20 @@ proc measure {phase} {
     return [expr {!$sf && !$hf && !$pf && $total > 0 && $total == $full && !$errors}]
 }
 
-proc repair {checkpoint output {directive ExploreWithAggressiveHoldFix}} {
+proc repair {checkpoint output {directive ExploreWithAggressiveHoldFix} {period_ns 5.000}} {
     set checkpoint [file normalize $checkpoint]
     if {[file exists $output]} {error "Select a fresh output directory: $output"}
     file mkdir $output
     cd $output
     open_checkpoint $checkpoint
     if {[get_property TOP [current_design]] ne "v2_gemm_core"} {error "Expected v2_gemm_core"}
-    if {abs([get_property PERIOD [get_clocks core_clk]]-5.0)>0.001} {error "Expected 5 ns core_clk"}
-    save_text config.txt "tool=[version -short]\nsource_dcp=$checkpoint\ndirective=$directive\nthreads=[get_param general.maxThreads]"
+    set clk [get_clocks -quiet core_clk]
+    if {[llength $clk] != 1} {error "Expected one core_clk in the checkpoint"}
+    set actual_period [get_property PERIOD $clk]
+    if {abs($actual_period - $period_ns) > 0.001} {
+        error "Checkpoint core_clk is $actual_period ns, expected $period_ns ns"
+    }
+    save_text config.txt "tool=[version -short]\nsource_dcp=$checkpoint\nperiod_ns=$actual_period\ndirective=$directive\nthreads=[get_param general.maxThreads]"
     save_text summary.csv "phase,wns,tns,setup_failing,whs,ths,hold_failing,wpws,pulse_failing,routable,fully_routed,route_errors"
     if {[measure baseline]} {puts "Source checkpoint already passes"; return}
     phys_opt_design -directive $directive
@@ -56,6 +61,6 @@ proc repair {checkpoint output {directive ExploreWithAggressiveHoldFix}} {
     if {!$passed} {error "Timing or routing still fails; inspect summary.csv and postopt_hold.tsv"}
     write_checkpoint v2_gemm_core_routed.dcp
 }
-if {[llength $argv] ni {2 3}} {error "Expected: routed_core.dcp new_output_directory ?directive?"}
+if {[llength $argv] ni {2 3 4}} {error "Expected: routed_core.dcp new_output_directory ?directive? ?period_ns?"}
 if {[catch {repair {*}$argv} msg]} {puts stderr $msg; exit 1}
 exit 0
