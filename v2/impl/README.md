@@ -34,6 +34,8 @@ bash v2/scripts/run_route.sh --registered-window-snapshot
 
 `9ca27d5` 的两次运行已归档为[原始证据](../docs/evidence/gate_snapshot_200m_9ca27d5/README.md)：两组都完整布通（0 路由错误），但都未在 5 ns 闭合——单 ACC 为 WNS +0.017 / WHS −0.436，双 ACC 为 WNS −0.041 / WHS −0.436，补救轮后为 −0.010 / −0.436。快照银行自身的四向路径报告 0 违例；hold 缺口全部落在输入端口 `act_we`，与 `core_ooc.xdc` 的 `-min 0.000` 同源。引用这两个 DCP 时必须同时给出 setup 与 hold。
 
+`3f25e4e` 的同一命令复验已归档为[原始证据](../docs/evidence/gate_snapshot_200m_3f25e4e/README.md)，结论是**负结果**：单 ACC 的 hold 从 64 条降到 **0**（WHS +0.033、THS 0.000），但 setup 从 +0.017 塌到 **−2.430 / 1,458 条**；双 ACC 的 hold 从 65 条降到 **2**，setup 从 −0.041 塌到 **−2.514 / 10,085 条**。塌陷点在 `route_design`（`phys_opt` 时单 ACC 仍为 −0.003 / 4）。量化原因是新增的 `HD.CLK_SRC` 让输入路径 DCD 从 0.537 ns 涨到 1.567–1.899 ns，而输入仍是 `-min 0.000`，布局阶段 hold 违例因此放大到 25,127→38,744（单 ACC）/ 32,836→75,580（双 ACC），`route_design` 耗时从 4 min 51 s 涨到 1 h 13 min 52 s，代价是一条 fo=64 的共享地址网络被拉到 3.403 ns。该目录同样不能作为 200 MHz 可运行的证据；`HD.CLK_SRC` 与输入保持预算是否需要配套调整仍未定论。
+
 ## 早期 soft16 与共享缓冲实验
 
 窄 IA 写口的 soft16 采用 `--soft16-plane` 验证片内寄存边界，采用 `--soft16-core` 生成独立 core 的功耗测量 checkpoint。两者都使用核内 W/IA 双缓冲。参见 [soft16 实验说明](../sim/soft16/README.md)。
