@@ -23,6 +23,8 @@ OOC 单时钟约束为 5.000 ns，uncertainty 为 0.200 ns，输入和输出延�
 
 脚本将报告和日志汇入 `timing_evidence.tar.gz`，DCP 单独保留。命令成功退出表示首次布线或所选补救轮次满足时序，且所有可布网络均已布通。对照两组时应对齐阶段，例如比较两份根目录的 `summary.csv`。本实验验证裸核在给定片内接口预算下的实现；板级寄存边界和外接 DDR 需各自的实现结果。
 
+`9ca27d5` 的两次运行已归档为[原始证据](../docs/evidence/gate_snapshot_200m_9ca27d5/README.md)：两组都完整布通（0 路由错误），但都未在 5 ns 闭合——单 ACC 为 WNS +0.017 / WHS −0.436，双 ACC 为 WNS −0.041 / WHS −0.436，补救轮后为 −0.010 / −0.436。快照银行自身的四向路径报告 0 违例；hold 缺口全部落在输入端口 `act_we`，与 `core_ooc.xdc` 的 `-min 0.000` 同源。引用这两个 DCP 时必须同时给出 setup 与 hold。
+
 ## 早期 soft16 与共享缓冲实验
 
 窄 IA 写口的 soft16 采用 `--soft16-plane` 验证片内寄存边界，采用 `--soft16-core` 生成独立 core 的功耗测量 checkpoint。两者都使用核内 W/IA 双缓冲。参见 [soft16 实验说明](../sim/soft16/README.md)。

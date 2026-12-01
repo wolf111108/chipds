@@ -1528,6 +1528,47 @@ weight=5760`；`high` 档 `reload`/`resident` 六组与 `22b173a` 逐拍相同�
 `INPUT_WRITES ia=2520 weight=5760`；`unique_zero_groups = 10,080 = 20,160/2`，`issues` 精确 2:1。
 [50 % BG 六组对照原始报告](evidence/gate_snapshot_bg50_35238ba/README.md)
 
+### 128 B IA 写口与双 ACC 快照的 200 MHz 裸核：setup 未闭合，hold 缺口与快照无关
+
+上一节的快照收益只来自功能回放，`V2_ACC_SNAPSHOT` 从未综合。`9ca27d5` 新增
+`bash v2/scripts/route_standalone_core.sh --window-snapshot|--window-serial --postroute-opt`，
+把 gate projection 的 128 B IA 写口与 64 路排空放进两个只差 `V2_ACC_SNAPSHOT` 的裸核 profile，
+同一 5 ns OOC 预算、同一优化策略，并对失败轮做一次 `ExploreWithHoldFix`：
+
+| 指标 | `--window-serial` | `--window-snapshot` |
+| --- | ---: | ---: |
+| WNS / setup 失败（首次） | **+0.017 / 0** | **−0.041 / 4** |
+| TNS | 0.000 | −0.078 |
+| WHS / hold 失败（首次） | **−0.436 / 64** | **−0.436 / 65** |
+| THS | −27.917 | −28.331 |
+| 可布 / 已布通 | 115,073 / 115,073 | 147,698 / 147,698 |
+| 补救后 WNS / setup 失败 | +0.017 / 0（不变） | **−0.010 / 1** |
+| 补救后 WHS / hold 失败 | −0.436 / 64（不变） | −0.436 / **64** |
+| Slice LUT / FF | 66,189 / 77,892 | 80,133 / 111,012 |
+
+两组都完整布通（0 路由错误、DRC 0 error），**都没有在 5 ns 下闭合**，`stage.txt` 均为
+`routed_timing_failed`。快照版的 4 条 setup 违例 TNS 恰为四条 slack 之和（0.078），
+最差一条 `valid_q_reg[3]` → `g_pair[2].g_pack[63].u_cluster/valid_e5_reg/D` 的数据通路
+4.760 ns 中走线占 4.537（95.3 %）；四条终点里三条是 `valid_e5` / `clear_e5` / `drain_active`
+这类控制接收端。补救轮把 setup 收到 −0.010，但唯一剩余违例是 `rst` → `drain_active_reg/D`，
+8 级逻辑中有 7 个是它自己插入的 LUT1 保持缓冲。
+
+**快照银行本身不是关键路径**：`report_snapshot_paths.tcl` 按综合名匹配到
+`matched_drain_registers=32768`，四份 `snapshot_{setup,hold}_{to,from}_bank.rpt`
+在布线后与优化后**均为 0 违例**。代价体现在资源——FF **+33,120（+42.5 %）**、
+LUT **+13,944（+21.1 %）**、可布网络 +32,625，BRAM 320 与 DSP 340 不变；
+其中 32,768 正是 `drain_q`，其余 352 为控制逻辑（此前按代码推算 +32,768 偏低 1.1 %）。
+
+hold 缺口与快照无关：两组最差 hold 都是 `act_we` → `g_lane[0..15].g_present.u_mm_tile_ram_act/memory_reg_{0..3}/ENARDEN`
+的 **−0.436 ns**（16 lane × 4 bank = 64 条，数据通路 0.510 ns **全为走线、0 逻辑级**），
+根因仍是 `core_ooc.xdc` 的 `set_input_delay -min 0.000`；`routed_hold_internal/output.rpt` 均为 0。
+快照版多出的第 65 条是 `out_ready` → `drain_active_reg/D`（−0.414），也是补救轮唯一清掉的路径——
+`THS` 差值 28.331 − 27.917 = 0.414 与它精确相等，补救后 hold 侧两配置完全对齐。
+
+**引用限制**：这两份 DCP 都不能宣称时序闭合，也不能据此说「快照版可在 200 MHz 运行」；
+需要同时给出 setup 与 hold，并注明 hold 缺口是 OOC 接口预算不足的建模产物。
+[200 MHz 裸核布线原始报告](evidence/gate_snapshot_200m_9ca27d5/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
