@@ -44,23 +44,30 @@ def command(args, cwd, log, env=None):
         raise RuntimeError(f'command failed ({result.returncode}), see {log}')
 
 
-def compile_replay(out,k,lanes,sim,ia_window=False,snapshot=False):
-    exe = out/'simv'
-    if sim=='vcs':
-        compile_cmd=['vcs','-full64','-sverilog','-top','tb_bw','+define+BG_PE_BEHAVIORAL',
-                     '+define+V2_SOFT16_PLANE',f'+define+BW_K={k}',f'+define+SOFT_LANES={lanes}']
-        run_cmd=[exe]
-    else:
-        compile_cmd=['iverilog','-g2012','-s','tb_bw','-DBG_PE_BEHAVIORAL',
-                     '-DV2_SOFT16_PLANE',f'-DBW_K={k}',f'-DSOFT_LANES={lanes}']
-        run_cmd=['vvp',exe]
+def compile_replay(out, k, lanes, sim, ia_window=False, snapshot=False, p=8, c=256):
+    """Build once per geometry/feature set. +k=<1..768> selects a runtime width."""
+    exe = out.resolve() / 'simv'
+    defines = ['BG_PE_BEHAVIORAL', 'V2_SOFT16_PLANE', f'BW_K={k}', f'SOFT_LANES={lanes}',
+               f'BW_P={p}', f'BW_C={c}']
     if ia_window:
-        compile_cmd.append('+define+BW_IA_WINDOW' if sim=='vcs' else '-DBW_IA_WINDOW')
+        defines.append('BW_IA_WINDOW')
     if snapshot:
-        compile_cmd.append('+define+V2_ACC_SNAPSHOT' if sim=='vcs' else '-DV2_ACC_SNAPSHOT')
-    files=[ROOT/line.strip() for line in (ROOT/'v2/rtl/files.f').read_text().splitlines()
-           if line.strip() and not line.startswith('#')]
-    command([*compile_cmd,'-o',exe,*files,HERE/'tb_stream.sv'],out,out/'compile.log')
+        defines.append('V2_ACC_SNAPSHOT')
+    if sim == 'vcs':
+        compile_cmd = ['vcs', '-full64', '-sverilog', '-top', 'tb_bw', *['+define+'+d for d in defines]]
+        run_cmd = [exe]
+    elif sim == 'iverilog':
+        compile_cmd = ['iverilog', '-g2012', '-s', 'tb_bw', *['-D'+d for d in defines]]
+        run_cmd = ['vvp', exe]
+    elif sim == 'verilator':
+        compile_cmd = ['verilator', '--binary', '--timing', '--top-module', 'tb_bw', '-Wno-fatal',
+                       '-j', os.environ.get('VERILATOR_JOBS', '2'), *['-D'+d for d in defines]]
+        run_cmd = [exe]
+    else:
+        raise ValueError(f'unknown simulator {sim!r}')
+    files = [ROOT/line.strip() for line in (ROOT/'v2/rtl/files.f').read_text().splitlines()
+             if line.strip() and not line.startswith('#')]
+    command([*compile_cmd, '-o', exe, *files, HERE/'tb_stream.sv'], out, out/'compile.log')
     return run_cmd
 
 
@@ -318,7 +325,7 @@ def main():
         p.add_argument('replay',type=Path)
         p.add_argument('out',type=Path)
         p.add_argument('--lanes',type=int,choices=(32,64),default=64)
-        p.add_argument('--sim',choices=('vcs','iverilog'),default='vcs')
+        p.add_argument('--sim',choices=('vcs','iverilog','verilator'),default='vcs')
         p.add_argument('--allow-subset',action='store_true')
     p=sub.add_parser('power')
     p.add_argument('out',type=Path)
@@ -332,7 +339,7 @@ def main():
     checkpoint = p.add_mutually_exclusive_group(required=True)
     checkpoint.add_argument('--registered-dcp',type=Path)
     checkpoint.add_argument('--bare-dcp',type=Path,help='checkpoint saved by freeze-core')
-    p.add_argument('--sim',choices=('vcs','iverilog'),default='vcs')
+    p.add_argument('--sim',choices=('vcs','iverilog','verilator'),default='vcs')
     p=sub.add_parser('freeze-core',help='archive the closed bare core and hash its checkpoint')
     p.add_argument('source',type=Path)
     p.add_argument('dest',type=Path)

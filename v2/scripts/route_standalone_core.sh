@@ -31,7 +31,7 @@ if git -C "$root" rev-parse HEAD > "$out/source_revision.txt"; then
     git -C "$root" status --short -- v2/rtl v2/impl v2/scripts >> "$out/source_revision.txt"
 fi
 rc=0
-bash "$scripts/run_route.sh" "$profile" "$out" 8 256 768 5.000 || rc=$?
+bash "$scripts/run_route.sh" "$profile" "$out" || rc=$?
 route_rc=$rc
 stage=$(cat "$out/stage.txt" 2>/dev/null || true)
 if (( retry && route_rc != 0 )) && [[ $stage == routed_timing_failed && -s $out/v2_gemm_core_routed.dcp ]]; then

@@ -7,8 +7,8 @@ import unittest
 
 import numpy as np
 
-from measure import digest
-from phaseq_expert import PROFILES, report_block, report_linear, report_operator
+from measure import digest, save_csv
+from phaseq_expert import PROFILES, compare_arrays, report_block, report_linear, report_operator
 from phaseq_vectors import LINEAR_GROUPS, LINEARS, OPERATORS, fused_entry, prepare, read_manifest
 from run import matrix
 
@@ -151,13 +151,74 @@ class PhaseQTest(unittest.TestCase):
                 self.assertEqual((root/'serial/k227'/field).stat().st_size,
                                  2*(root/'paired/k227'/field).stat().st_size)
 
+    def test_array_comparison_checks_workload_and_profiles(self):
+        profiles = list(PROFILES[1:])
+        common = dict(manifest_sha256='example', captured_block=6, input_kind='capture', input_gbps=16,
+                      clock_ns=5, sim='vcs', drain_lanes=64, linear_layout='fused', pv_layout='paired',
+                      attention_method='head0_rtl_times_manifest_heads', profiles=profiles)
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for p, c, cycles in [(8, 256, 60), (10, 128, 40)]:
+                directory = out/f'{p}x{c}'
+                directory.mkdir()
+                workload = dict(common, array_rows=p, array_cols=c)
+                (directory/'workload.json').write_text(json.dumps(workload))
+                reports = [dict(profile=profile, block_macs=600, block_cycles=cycles,
+                                block_latency_ms=cycles*5e-6, gops=1200/(cycles*5)) for profile in profiles]
+                save_csv(directory/'block.csv', reports)
+            compare_arrays(out)
+            with (out/'comparison.csv').open() as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual([row['profile'] for row in rows], profiles)
+            self.assertEqual(float(rows[0]['speedup_10x128_vs_8x256']), 1.5)
+            (directory/'workload.json').write_text(json.dumps(dict(workload, input_gbps=32)))
+            with self.assertRaisesRegex(ValueError, 'input_gbps'):
+                compare_arrays(out)
+            (directory/'workload.json').write_text(json.dumps(workload))
+            save_csv(directory/'block.csv', reports[:1])
+            with self.assertRaisesRegex(ValueError, 'incomplete'):
+                compare_arrays(out)
+            reports[0]['block_macs'] += 1
+            save_csv(directory/'block.csv', reports)
+            with self.assertRaisesRegex(ValueError, 'MAC counts'):
+                compare_arrays(out)
+
+    def test_fused_block_single_profile_uses_shape_and_head_multiplicity(self):
+        rows = []
+        profile = PROFILES[2]
+        for op in (*LINEAR_GROUPS, 'qk', 'pv'):
+            attention = op in ('qk', 'pv')
+            entry = dict(operator=op, m=10, k=2, n=10, rhs_bits=8 if attention else 4,
+                         sample_lhs_skip=[0.75]*4, episode_lhs_skip=[0.8]*4,
+                         lhs_shape=[1, 15, 10, 2] if attention else [1, 10, 2])
+            sample = dict(profile=profile, cycles=30, issues=6, drains=4, mapped_slots=300,
+                          skip_issues=6, dense_issues=8)
+            result, = report_operator(entry, [sample], 'paired' if op == 'pv' else 'serial',
+                                      p=10, c=128, profiles=(profile,))
+            self.assertEqual(result['sample_bg_skip_pct'], 25)
+            self.assertEqual(result['capture_p8_sample_bg_skip_pct'], 75)
+            self.assertIsNone(result['layer_episode_bg_skip_pct'])
+            self.assertIsNone(result['speedup_vs_dense'])
+            rows.append(result)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            report_block(path, rows, 6, 16, fused=True, p=10, c=128, profiles=(profile,))
+            with (path/'block.csv').open() as f:
+                row, = csv.DictReader(f)
+        calls = 4 + 2*15
+        self.assertEqual(int(row['block_cycles']), calls*30)
+        self.assertEqual(int(row['block_macs']), calls*200)
+        self.assertEqual(int(row['issues']), calls*6)
+        self.assertAlmostEqual(float(row['mapped_pe_util_pct']), 100*300/(30*10*128))
+        self.assertEqual(row['speedup_vs_dense'], '')
+
     def test_block_uses_head_count_and_logical_macs(self):
         operators = []
         for op in OPERATORS:
             attention = op in ('qk', 'pv')
             entry = dict(operator=op, m=9, k=3, n=5, rhs_bits=8 if attention else 4,
                          sample_lhs_skip=[0.25]*4, lhs_shape=[1, 4, 9, 3] if attention else [1, 9, 3])
-            parts = [dict(profile=p, cycles=c, issues=8, drains=4, mapped_slots=90)
+            parts = [dict(profile=p, cycles=c, issues=8, drains=4, mapped_slots=90, dense_issues=12, skip_issues=8)
                      for p, c in zip(PROFILES, (40, 30, 20))]
             operators.extend(report_operator(entry, parts))
         with TemporaryDirectory() as tmp:

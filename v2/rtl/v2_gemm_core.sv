@@ -5,7 +5,8 @@
 // EN: One selected A8 digit plane times W4 per compute. Row drain supports
 //     weighted accumulation across planes and K tiles, then channel-major readout.
 // CN: 每个命令计算一个平面。并行模式按命令位权累加，完成后按通道从底行连续排出各 token。
-// Parameters: even P >= 2 (2), C >= 1 (16), K_MAX >= 1 (64).
+// Soft16 defaults to the 10-token, 128-channel SmolVLA tile (K_MAX=768).
+// The scalar smoke profile defaults to P=2, C=16, K_MAX=64. P must be even.
 // 参数为 token 数、输出通道数与每个 bank 的有效 K 深度。
 // See v2/docs/INTERFACE.md for ownership, bit order and cycle timing.
 // =====================================================================
@@ -13,11 +14,19 @@
 `default_nettype none
 
 module v2_gemm_core #(
+`ifdef V2_SOFT16_PLANE
+    parameter integer P = 10,
+    parameter integer C = 128,
+    parameter integer K_MAX = 768,
+    parameter integer ROW_DRAIN_LANES = 64,
+    parameter integer RESIDENT_TILES = 2,
+`else
     parameter integer P = 2,
     parameter integer C = 16,
     parameter integer K_MAX = 64,
     parameter integer ROW_DRAIN_LANES = 0, // 0/1: legacy scalar; >=2: channel-major.
     parameter integer RESIDENT_TILES = 0,
+`endif
     parameter bit IA_WINDOW_WRITE = 0, // One aligned 16-K word per IA write when enabled.
     localparam integer HALF_BUFFERS = RESIDENT_TILES == 2,
     localparam integer A_ADDR_W = HALF_BUFFERS ? 14 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),

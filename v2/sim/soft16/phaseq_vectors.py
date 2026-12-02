@@ -74,8 +74,8 @@ def hex_rows(rows):
     return ''.join(row.tobytes().hex() + '\n' for row in rows[:, ::-1])
 
 
-def weight_rows(w):
-    raw = np.zeros((len(w), C), dtype=np.uint8)
+def weight_rows(w, c=C):
+    raw = np.zeros((len(w), c), dtype=np.uint8)
     raw[:, :w.shape[1]] = w.view(np.uint8) & 15
     return hex_rows(raw[:, ::2] | (raw[:, 1::2] << 4))
 
@@ -102,15 +102,15 @@ def logical_partial(lhs, w32, which):
     return partial + 8 * lhs.sum(axis=1, dtype=np.int32)[:, None]
 
 
-def write_group(directory, a, b, bits, k, reconstructed, paired=False):
+def write_group(directory, a, b, bits, k, reconstructed, paired=False, p=P, c=C):
     m, full_k = a.shape
     n = b.shape[1]
-    m_tiles = (m + P - 1) // P
+    m_tiles = (m + p - 1) // p
     # tb_bw uses a constant group size. Pick the largest divisor that both fits
     # an IA half-bank and ends on the boundary of this exact RHS tile/pass.
     windows = (k + 15) // 16
     reuse = max(i for i in range(1, min(m_tiles, 1024 // windows) + 1) if m_tiles % i == 0)
-    cols = C // 2 if paired else C
+    cols = c // 2 if paired else c
     tile = 0
     valid_lanes = []
     with (directory / 'act.mem').open('w') as acts, (directory / 'weight.mem').open('w') as weights, \
@@ -125,12 +125,12 @@ def write_group(directory, a, b, bits, k, reconstructed, paired=False):
                 ns = slice(n0, n0 + cols)
                 rhs = b[ks, ns]
                 for which, w in rhs_passes(rhs, bits, paired):
-                    encoded = weight_rows(w)
+                    encoded = weight_rows(w, c)
                     w32 = w.astype(np.int32)
-                    for mi, m0 in enumerate(range(0, m, P)):
-                        ms = slice(m0, m0 + P)
+                    for mi, m0 in enumerate(range(0, m, p)):
+                        ms = slice(m0, m0 + p)
                         lhs = a[ms, ks]
-                        padded = np.zeros((k, P), dtype=np.int8)
+                        padded = np.zeros((k, p), dtype=np.int8)
                         padded[:, :len(lhs)] = lhs.T
                         acts.write(hex_rows(padded))
                         weights.write(encoded)
@@ -141,7 +141,7 @@ def write_group(directory, a, b, bits, k, reconstructed, paired=False):
                         valid_lanes.append(len(lhs) * w.shape[1])
                         tile += 1
     tile_issues = []
-    issued = make_reference(directory, k, tile, lanes=LANES, tile_issues=tile_issues)
+    issued = make_reference(directory, k, tile, lanes=LANES, tile_issues=tile_issues, p=p, c=c)
     return dict(k=k, tiles=tile, reuse_tiles=reuse, dense_issues=4*k*tile, skip_issues=issued,
                 dense_mapped_slots=4*k*sum(valid_lanes),
                 skip_mapped_slots=sum(count*lanes for count, lanes in zip(tile_issues, valid_lanes)))
@@ -166,7 +166,22 @@ def fused_entry(name, members):
                 episode_lhs_skip=first.get('episode_lhs_skip'))
 
 
-def prepare(source, directory, entry, paired=False, members=None):
+def pack_skip_rates(a, p):
+    """Zero fraction per physical BG plane after regrouping captured token rows."""
+    m, k = a.shape
+    rows = np.pad(a, ((0, -m % p), (0, 0))).reshape(-1, p, k)
+    negative = rows < 0
+    magnitude = np.where(negative, ~rows, rows)
+    rates = []
+    for plane in range(4):
+        live = ((magnitude >> (2*plane)) & 3) != 0
+        if plane == 0:
+            live |= negative  # the bipolar encoding adds one to negative low digits
+        rates.append(float(np.mean(~np.any(live, axis=1))))
+    return rates
+
+
+def prepare(source, directory, entry, paired=False, members=None, p=P, c=C):
     if paired and entry['operator'] != 'pv':
         raise ValueError('Paired W4 columns apply only to PV')
     members = [entry] if members is None else members
@@ -184,12 +199,16 @@ def prepare(source, directory, entry, paired=False, members=None):
     for k in widths:
         part = directory / f'k{k}'
         part.mkdir(parents=True)
-        groups.append(write_group(part, a, b, entry['rhs_bits'], k, reconstructed, paired))
+        groups.append(write_group(part, a, b, entry['rhs_bits'], k, reconstructed, paired, p, c))
     dense = sum(g['dense_issues'] for g in groups)
     skip = sum(g['skip_issues'] for g in groups)
+    physical_rates = pack_skip_rates(a, p)
+    np.testing.assert_allclose(1 - skip / dense, np.mean(physical_rates), atol=1e-12, rtol=0,
+                               err_msg=f"{entry['operator']}: reference issues disagree with P{p} packs")
+    capture_rates = physical_rates if p == 8 else pack_skip_rates(a, 8)
     for member, channels, capture in zip(members, output_slices(members), captures):
         actual = reconstructed[:, channels['start']:channels['stop']]
         np.testing.assert_array_equal(actual, capture[3], err_msg=member['operator'])
-        np.testing.assert_allclose(1 - skip / dense, np.mean(member['sample_lhs_skip']), atol=1e-8, rtol=0,
-                                   err_msg=f"{member['operator']}: sample BG rates disagree with emitted tiles")
+        np.testing.assert_allclose(capture_rates, member['sample_lhs_skip'], atol=1e-8, rtol=0,
+                                   err_msg=f"{member['operator']}: P8 BG rates disagree with captured metadata")
     return groups

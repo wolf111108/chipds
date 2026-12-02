@@ -6,8 +6,13 @@
 `default_nettype none
 
 module v2_resident_registered #(
+`ifdef V2_SOFT16_PLANE
+    parameter integer P = 10,
+    parameter integer C = 128,
+`else
     parameter integer P = 8,
     parameter integer C = 256,
+`endif
     parameter integer K_MAX = 768,
 `ifdef V2_SOFT16_PLANE
     parameter integer ROW_DRAIN_LANES = 64,

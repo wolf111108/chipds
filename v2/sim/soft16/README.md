@@ -1,4 +1,30 @@
-# Soft16 Phase P 回放与带宽扫描
+# Soft16 GEMM 仿真
+
+## 10×128 SmolVLA Expert block 回放
+
+在仓库根目录加载原有 Python/NumPy 与 VCS 环境。脚本默认读取 `data/2026-12-01_phaseQ_block-bg/candidates/expert/` 中的 `manifest.json` 和九份 NPZ。样本放在其他位置时，追加 `--samples DIR`。
+
+```bash
+# 两种阵列使用同一份实采输入，比较全部三组配置
+bash v2/scripts/run_phaseq_block.sh --compare build/phaseq-array-ab --sim vcs --gbps 16
+
+# 仅运行新阵列
+bash v2/scripts/run_phaseq_block.sh build/phaseq-10x128 --sim vcs --gbps 16
+```
+
+支持 `--prepare-only` 单独核对输入哈希、重新分组的 BG 跳过率、整数矩阵乘法和逐平面向量。每次运行使用新输出目录。仿真器也可选 `--sim iverilog` 或 `--sim verilator`。
+
+| 项目 | 回放设置 |
+| --- | --- |
+| 阵列 | 10 行 × 128 列，L64 每平面 20 个有效输出拍。8×256 对照为 32 拍 |
+| 工作量 | Q/K/V 投影共用 IA，Gate/Up 共用 IA，加上 O 投影、Down 投影、QK、PV，共六个 GEMM 作业 |
+| 注意力 | QK 的 INT8 右操作数拆成两次 W4，PV 默认将高低 W4 并排。按捕获的 head 0 实测周期乘以 manifest 的头数估计多头周期 |
+| 三组配置 | dense、BG skip、BG skip + ACC snapshot + 宽 IA 写入 + 权重复用。三组均计入装载、计算和排空 |
+| 统计范围 | Expert 普通整数 GEMM 路径。Softmax、归一化、FP 旁路及核外归并另计。5 ns 用于周期换算 |
+
+`comparison.csv` 给出每组配置的两套周期、延迟、GOPS 和加速比。加速比为旧阵列周期除以新阵列周期，大于 1 表示 10×128 更快。各阵列子目录的 `block.csv`、`operators.csv` 和 `groups.csv` 分别列出整块、各作业、各 K 分块的结果。`operators.csv` 的 `sample_bg_skip_pct` 按当前阵列的 token 分组重算。
+
+## Phase P 的 8×256 回放与带宽扫描
 
 DUT 为 P8/C256/K_MAX768 的 v2_gemm_core，配置 RESIDENT_TILES=2、默认 64 路排出和 V2_SOFT16_PLANE。A8/W4 的 K 行由 testbench 从文件顺序读取，每个 tile 只装一次，覆盖 4 个平面各自的 compute 与 drain。每个半区在本实验只占用一个 tile，第四个 compute 完成即可重用该半区。两个 bank 在同一条连续时间线上交替，跨 step 持续计时。K=720 时单个活动 tile 占 IA 5,760 B、W 92,160 B，每半区分别有 128 KiB 和 512 KiB。560 个 tile 共传输 54,835,200 B，无需同时驻留。
 

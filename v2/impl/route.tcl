@@ -75,8 +75,9 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     if {$window_write && (!$soft16 || $row_drain_lanes != 64)} {
         error "Window replay requires the soft16 core with 64 drain lanes"
     }
-    if {$soft16 && ($p != 8 || $c != 256 || $k != 768 || $row_drain_lanes ni {32 64})} {
-        error "soft16 requires the P8/C256/K768 with 32 or 64 drain lanes"
+    set soft16_shape [expr {($p == 10 && $c == 128) || ($p == 8 && $c == 256)}]
+    if {$soft16 && (!$soft16_shape || $k != 768 || $row_drain_lanes ni {32 64})} {
+        error "soft16 supports 10x128 and 8x256 with K_MAX=768 and 32 or 64 drain lanes"
     }
     set impl_scripts [list [file join $v2 impl route.tcl] [file join $v2 impl setup_endpoints.tcl]]
     if {$window_profile eq "snapshot"} {
@@ -165,7 +166,9 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
         if {$dsp_count != $multiply_dsps} {error "Expected $multiply_dsps packed multiply DSPs only, found $dsp_count"}
         set brams36 [llength [get_cells -quiet -hierarchical -filter {REF_NAME == RAMB36E1}]]
         set brams18 [llength [get_cells -quiet -hierarchical -filter {REF_NAME == RAMB18E1}]]
-        if {36864*$brams36 + 18432*$brams18 < 8*(1048576+262144)} {
+        # Two halves, each with 16,384 IA rows of P bytes and 4,096 W4 rows.
+        set payload_bits [expr {2 * (16384 * 8 * $p + 4096 * 4 * $c)}]
+        if {36864*$brams36 + 18432*$brams18 < $payload_bits} {
             error "Insufficient inferred BRAM payload for soft16 ping/pong stores"
         }
         set pe_dsps $multiply_dsps

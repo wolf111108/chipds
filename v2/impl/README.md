@@ -10,18 +10,22 @@ bash v2/scripts/route_standalone_core.sh --window-snapshot --postroute-opt build
 bash v2/scripts/route_standalone_core.sh --window-serial --postroute-opt build/gate-serial-200m
 ```
 
-两组都实现 `v2_gemm_core`，器件为 `xc7vx690tffg1761-2`，P8/C256/K_MAX768、64 路输出、`RESIDENT_TILES=2`、`IA_WINDOW_WRITE=1`。IA 和 W 各有一个 1,024 bit 写口。两个配置共同启用 `V2_SOFT16_PLANE` 和裸核物理写口缓冲 `V2_BARE_L64_WRITE_BUFFERS`。双 ACC 额外启用 `V2_ACC_SNAPSHOT`，每个 PE 有 16 bit 结果快照。综合后检查 IA 写口宽度、340 个乘法 DSP 和 BRAM 容量下限。两次实现即可覆盖这组硬件对照，BG 稀疏率和 W 重载次数由[功能回放](../sim/soft16/README.md)选择。
+两组都实现 `v2_gemm_core`，器件为 `xc7vx690tffg1761-2`，P10/C128/K_MAX768、64 路输出、`RESIDENT_TILES=2`、`IA_WINDOW_WRITE=1`。对齐 16 个 K 行的 IA 写口为 1,280 bit，W 单行写口为 512 bit。每个 ping/pong 半区保留 16,384 行 IA 和 4,096 行 W，分别容纳 160 KiB 与 256 KiB。两个配置共同启用 `V2_SOFT16_PLANE` 和裸核物理写口缓冲 `V2_BARE_L64_WRITE_BUFFERS`。双 ACC 额外启用 `V2_ACC_SNAPSHOT`，每个 PE 有 16 bit 结果快照。综合后检查 IA 写口宽度、215 个乘法 DSP 和 BRAM 容量下限。每两个 token 共用 42 个 2×3 pack 和一个 2×2 尾组。两次实现即可覆盖这组硬件对照，BG 稀疏率和 W 重载次数由[功能回放](../sim/soft16/README.md)选择。
 
 OOC 单时钟约束为 5.000 ns，uncertainty 为 0.200 ns，输入和输出延迟均为 max 1.000 ns、min 0.000 ns。以 `config.txt` 确认宏和参数，以 `source_revision.txt` 确认源码版本。旧窄写口裸核 `66a39ff` 的 WNS +0.104 ns、WHS +0.049 ns 仅适用于该次实现。
 
 宽口 OOC 的 `HD.CLK_SRC` 取自[同板寄存顶层的实际 BUFG 站点](../docs/evidence/soft16_l64_a4d9244/route_routed_setup_input.rpt)。宽写使能按四个 IA stripe 分支，经组合缓冲在原写入沿到达 BRAM。快照所有权寄存器使用独立的同步复位引脚，PE 的 E4 valid 按八个 pack 同拍复制。
 
-以下命令使用板载差分时钟、BUFG 及收发寄存器，分别实现同一个 1,024 bit IA 端口的两组配置。板级顶层使用真实寄存器间的路径，裸核输入延迟缓冲只在 OOC 中启用。两组各自以 `stage.txt=complete`、完整布通和 `summary.csv` 中 setup、hold、脉宽失败数全为零判断收敛。
+以下命令使用板载差分时钟、BUFG 及收发寄存器，分别实现同一个 1,280 bit IA 端口的两组配置。板级顶层使用真实寄存器间的路径，裸核输入延迟缓冲只在 OOC 中启用。两组各自以 `stage.txt=complete`、完整布通和 `summary.csv` 中 setup、hold、脉宽失败数全为零判断收敛。
 
 ```bash
 bash v2/scripts/run_route.sh --registered-window-serial
 bash v2/scripts/run_route.sh --registered-window-snapshot
+# 按以下参数复现 8×256 的板级快照配置
+bash v2/scripts/run_route.sh --registered-window-snapshot build/control-8x256 8 256 768 5.000
 ```
+
+下文归档的历史时序和资源结果适用于各自标明的提交及旧阵列。本分支的 10×128 时序和资源需要重新布局布线。
 
 | 运行结果 | 查看内容 |
 |---|---|

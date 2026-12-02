@@ -45,7 +45,11 @@ if (( acc_column_placement && lanes != 32 )) || [[ $mode == soft16* && $acc_colu
     exit 2
 fi
 if [[ $# -gt 5 ]]; then usage >&2; exit 2; fi
-if [[ $mode == core && $lanes == 0 ]]; then
+if [[ $mode == soft16* ]]; then
+    p=${2:-10}
+    c=${3:-128}
+    k=${4:-768}
+elif [[ $mode == core && $lanes == 0 ]]; then
     p=${2:-2}
     c=${3:-16}
     k=${4:-64}

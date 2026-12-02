@@ -10,7 +10,7 @@ module tb_snapshot_reset;
     wire cmd_ready, compute_done, drain_done, out_valid, out_last;
     always #2.5 clk = ~clk;
 
-    v2_gemm_core #(.P(2), .C(30), .K_MAX(32), .ROW_DRAIN_LANES(5), .IA_WINDOW_WRITE(1)) dut (
+    v2_gemm_core #(.P(2), .C(30), .K_MAX(32), .ROW_DRAIN_LANES(5), .RESIDENT_TILES(0), .IA_WINDOW_WRITE(1)) dut (
         .clk(clk), .rst(rst), .compute(compute), .drain(drain), .out_ready(out_ready),
         .cmd_ready(cmd_ready), .compute_done(compute_done), .drain_done(drain_done),
         .out_valid(out_valid), .out_last(out_last),

@@ -49,15 +49,17 @@ def matrix(f, k, width, bits):
     return (nibbles.astype(np.int32) ^ 8) - 8
 
 
-def make_reference(out, k, tiles, previous=None, lanes=64, channel_scales=False, tile_issues=None):
+def make_reference(out, k, tiles, previous=None, lanes=64, channel_scales=False, tile_issues=None, p=8, c=256):
+    if p < 1 or c < lanes or c % lanes or c % 2:
+        raise ValueError("invalid array dimensions for packed W4 and drain lanes")
     skip_issues = 0
     with (out/'act.mem').open() as af, (out/'weight.mem').open() as wf, (out/'plane.mem').open('w') as gf:
         for tile in range(tiles):
             before_tile = skip_issues
-            a = matrix(af, k, 8, 8)
-            w = matrix(wf, k, 256, 4)
+            a = matrix(af, k, p, 8)
+            w = matrix(wf, k, c, 4)
             magnitude = np.where(a < 0, ~a, a)
-            full = np.zeros((8, 256), dtype=np.int32)
+            full = np.zeros((p, c), dtype=np.int32)
             for g in range(4):
                 digits = ((magnitude >> (2*g)) & 3) + ((a < 0) & (g == 0))
                 digits = np.where(a < 0, -digits, digits)
@@ -66,22 +68,23 @@ def make_reference(out, k, tiles, previous=None, lanes=64, channel_scales=False,
                 if partial.min() < -32768 or partial.max() > 32767:
                     raise ValueError('plane overflow')
                 full += partial * (4**g)
-                groups = 256 // lanes
+                groups = c // lanes
                 for slot in range(groups):
-                    columns = np.arange(slot, 256, groups)
+                    columns = np.arange(slot, c, groups)
                     exponents = (columns % 9) - 4 if channel_scales else 0
-                    for row in reversed(range(8)):
+                    for row in reversed(range(p)):
                         v = partial[row, columns]
                         scaled = np.ldexp(v.astype(np.float32), exponents).astype(np.float32)
-                        print(packed(v, 32), packed(scaled.view(np.uint32), 32), file=gf)
+                        print(v[::-1].astype('>u4').tobytes().hex(),
+                              scaled.view(np.uint32)[::-1].astype('>u4').tobytes().hex(), file=gf)
             np.testing.assert_array_equal(full, a.T @ w)
             if tile_issues is not None:
                 tile_issues.append(skip_issues - before_tile)
             if previous is not None:
                 fp = full.astype(np.float32).view(np.uint32)
                 for slot in range(8):
-                    for row in reversed(range(8)):
-                        for col in range(slot, 256, 8):
+                    for row in reversed(range(p)):
+                        for col in range(slot, c, 8):
                             fields = previous.readline().split()
                             if (len(fields) != 5 or list(map(int, fields[:3])) != [tile,row,col]
                                     or int(fields[3],16) != int(full[row,col]) & 0xffffffff
