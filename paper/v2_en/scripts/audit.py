@@ -18,6 +18,37 @@ for i,page in enumerate(pages,1):
         s="".join((w.text or "") for w in line.findall("{*}word"))
         if re.sub(r"\s+","",s).upper()=="REFERENCES":
             refs.append((i, float(line.attrib["xMin"]),float(line.attrib["yMin"]),float(page.attrib["width"])))
+# Validate physical float ordering, not merely the TeX declaration order.
+# Poppler can split the small-cap headings into separate words.
+def normalized(line):
+    return re.sub(r"[^A-Z0-9]", "", "".join((w.text or "") for w in line.findall("{*}word")).upper())
+def locations(doc, predicate):
+    out=[]
+    for i, page in enumerate(doc.findall(".//{*}page"),1):
+        for line in page.findall(".//{*}line"):
+            if predicate(normalized(line)):
+                out.append((i,float(line.attrib["xMin"]),float(line.attrib["yMin"]),float(line.attrib["xMax"]),float(line.attrib["yMax"])))
+    return out
+def validate_float(filename):
+    doc=ET.fromstring(subprocess.check_output(["pdftotext","-bbox-layout",str(P/filename),"-"],text=True))
+    caps=locations(doc,lambda s:s=="TABLEII")
+    # This row identifies the last metric row of the comparison table.
+    last=locations(doc,lambda s:s.startswith("ENERGYEFFICIENCY") and ("GOPSW" in s or "GOPS" in s))
+    headings=locations(doc,lambda s:s in ("VICONCLUSION","CONCLUSION"))
+    refs2=locations(doc,lambda s:s=="REFERENCES")
+    assert len(caps)==1 and headings and refs2,(filename,caps,headings,refs2)
+    cap,con,rr=caps[0],headings[0],refs2[0]
+    assert (cap[0]<con[0] or (cap[0]==con[0] and cap[4]<con[2])),(filename,"Table II follows conclusion",cap,con)
+    assert (cap[0]<rr[0] or (cap[0]==rr[0] and cap[4]<rr[2])),(filename,"Table II follows references",cap,rr)
+    # Require the full-width metric row before both headings when Poppler exposes it.
+    rows=[x for x in last if x[0]==cap[0] and x[2]>cap[2]]
+    assert rows,(filename,"Comparison last metric row missing",last)
+    row=rows[-1]
+    for h in (con,rr):
+        assert row[0]<h[0] or (row[0]==h[0] and row[4]<h[2]),(filename,"Comparison body crosses heading",row,h)
+    return cap,con,rr
+main_order=validate_float("main.pdf")
+annotated_order=validate_float("annotated.pdf")
 rp=refs[0][0] if refs else None
 loc=("page %d, %s column, y=%.1f pt" % (refs[0][0],"right" if refs[0][1]>=refs[0][3]/2 else "left",refs[0][2])) if refs else "not located automatically"
 log=(P/"main.log").read_text(errors="replace")
@@ -26,6 +57,7 @@ unresolved=bool(re.search(r"There were undefined references|Citation .* undefine
 assert not unresolved,"unresolved references"
 assert len(list((P/"figures").glob("fig*.pdf")))==6
 assert not issues,issues
+assert n<=5 and ann<=5,("Page limit exceeded",n,ann)
 # Render actual pages, not a layout mockup.
 with tempfile.TemporaryDirectory() as d:
     t=Path(d)
@@ -57,6 +89,9 @@ report=f"""# Build validation
 - Reading copy: {n} pages.
 - Annotated copy: {ann} pages.
 - References heading: {loc}.
+- Comparison Table II precedes Conclusion and References in both PDFs: PASS.
+- Reading copy: Table II p. {main_order[0][0]}; Conclusion p. {main_order[1][0]}; References p. {main_order[2][0]}.
+- Annotated copy: Table II p. {annotated_order[0][0]}; Conclusion p. {annotated_order[1][0]}; References p. {annotated_order[2][0]}.
 - All six vector figures generated; source and cycle assertions passed.
 - Undefined references: {unresolved}.
 - Overfull horizontal boxes: {len(issues)}.

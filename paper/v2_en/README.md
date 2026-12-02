@@ -25,3 +25,6 @@ Build from this directory:
 The IEEEtran class is copied from the original paper tree. Target: TCAS-II five pages with the last half page reserved for references; confirm actual pagination after building. Figures use the original project color family and an original verified ChipDS architecture; Zhao's ASIC reference redraw is a local design template, not this work's architecture.
 
 This is an evidence-grounded research draft rather than a final submission. No missing experiment has been filled with invented results. Matched energy, quantization quality, the 17-point sweep, full VLM/expert coverage, and system latency remain unfinished.
+
+
+See [LAYOUT_NOTES.md](LAYOUT_NOTES.md) for source-paper placement conventions and the Table II float fix. The build now checks the physical order of Table II, Conclusion and References in both PDFs.

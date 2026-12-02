@@ -20,6 +20,34 @@ WNS / WHS (ns) & $0.162/0$ & $0.005/0$\\
 \end{tabular}
 \end{table}
 
+% Declare the wide comparison float at the beginning of the evaluation, after Table I.
+% IEEEtran's two-column top float is deferred to the next page. Keeping it here
+% allows Table II to appear in the results, before Conclusion and References.
+% Its discussion remains in Section V-D. See LAYOUT_NOTES.md.
+\begin{table*}[!t]
+\caption{Comparison with related FPGA accelerators (as reported)}
+\label{tab:compare}
+\centering\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & OBS \cite{obs} & PUSH \cite{push} & HEAT \cite{heat} & DDP \cite{ddp} & This work\\
+\midrule
+Workload & TNT-S & cosFormer & Swin-T & ResNet-50 & Expert block 6\\
+Evaluation scope & Model & Model & Model & Model & GEMM replay\\
+FPGA & Virtex-7$^\dagger$ & VC709 & ZCU102 & ZC706 & VC709\\
+Clock (MHz) & 200 & 200 & 300 & 200 & 200\\
+Precision & INT8 & INT8 & Hybrid & Mixed & A8W4/W8\\
+DSP & 2048 & 3072 & 768 & 840 & 340\\
+Throughput (GOPS) & 728.3 & 2820$^*$ & 1023.3 & 330.2 & 215.0\\
+Operator range (GOPS) & -- & -- & -- & -- & 79.0--292.6\\
+Energy efficiency (GOPS/W) & 58.31 & 144.54$^*$ & 43.58 & 119.64 & Pending\\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\scriptsize
+$^*$PUSH reports INT8-normalized performance. $^\dagger$OBS Table IV and its implementation description differ in board label; the device family is shown. This work uses dense-equivalent GEMM operations, RTL cycle conversion, and register-wrapped resources. Power and model-level scope are not matched.
+\end{table*}
+
+
 \paraid{V-A-P2}
 RTL replay uses a 16-GB/s aggregate input service budget, 200-MHz cycle conversion, and continuously ready output. Effective throughput is $2MKN f_{\rm clk}/T$ for a GEMM, excluding padded operations. It counts the original logical workload, including skipped work. The dense A8W4 arithmetic peak is $2PCf_{\rm clk}/4=204.8$ GOPS. We compare packed dense with reload (B0), packed skip with reload (B1), B1 plus weight residency (B2), and B2 plus ACC snapshots (B3). L64 is common to all; packing is assessed separately from the dataflow ablation.
 
@@ -45,25 +73,4 @@ In a separate earlier serial-L64 BG50 experiment, post-route activity-based esti
 \paraid{V-D-P1}
 Table~\ref{tab:compare} places the results alongside related FPGA accelerators. Workload, precision, operation normalization, and power boundaries differ across reports. We list the representative expert aggregate and operator range separately from the controlled synthetic maximum. Full-model comparison requires native VLM/expert coverage, matched task-success measurements, output reconstruction and transfer accounting, and validated energy per workload.
 
-\begin{table*}[!t]
-\caption{Comparison with related FPGA accelerators (as reported)}
-\label{tab:compare}
-\centering\footnotesize
-\begin{tabular}{@{}lccccc@{}}
-\toprule
- & OBS \cite{obs} & PUSH \cite{push} & HEAT \cite{heat} & DDP \cite{ddp} & This work\\
-\midrule
-Workload & TNT-S & cosFormer & Swin-T & ResNet-50 & Expert block 6\\
-Evaluation scope & Model & Model & Model & Model & GEMM replay\\
-FPGA & Virtex-7$^\dagger$ & VC709 & ZCU102 & ZC706 & VC709\\
-Clock (MHz) & 200 & 200 & 300 & 200 & 200\\
-Precision & INT8 & INT8 & Hybrid & Mixed & A8W4/W8\\
-DSP & 2048 & 3072 & 768 & 840 & 340\\
-Throughput (GOPS) & 728.3 & 2820$^*$ & 1023.3 & 330.2 & 215.0\\
-Operator range (GOPS) & -- & -- & -- & -- & 79.0--292.6\\
-Energy efficiency (GOPS/W) & 58.31 & 144.54$^*$ & 43.58 & 119.64 & Pending\\
-\bottomrule
-\end{tabular}
-\par\smallskip\raggedright\scriptsize
-$^*$PUSH reports INT8-normalized performance. $^\dagger$OBS Table IV and its implementation description differ in board label; the device family is shown. This work uses dense-equivalent GEMM operations, RTL cycle conversion, and register-wrapped resources. Power and model-level scope are not matched.
-\end{table*}
+
