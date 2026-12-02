@@ -316,11 +316,15 @@ python3 v2/sim/soft16/pv_window_replay.py run --dcp "$DCP" --out build/pv-window
 - `power/<窗口>/power.rpt` 保存分层功耗，`device_power.rpt` 保存器件报告，`gate.log` 保存窗口校验。默认在报告成功后释放原始 SAIF，首次采集时添加 `--keep-saif` 可保留。
 - `power/energy.json` 的 `sampled_full_trace_estimate` 给出该 21-tile PV 的平均核动态功率、µJ 和 GOPS/W。三种功率按完整轨迹的纯装载、重叠装载服务、其余周期加权。代理输入的权重是 532、1,063、4,142 拍。`long_gops_per_w_at_resident_reference` 单独列出“长吞吐除以驻留窗功率”。这些值只涵盖 `u_dut` 的动态功耗。器件静态功耗、顶层及板级 DDR 能耗需要另外计量。
 
+功耗回放使用同一份 routed DCP。XSim 在已导出网表的 `u_dut` 输入端口接入事务数据，保留原时钟树、物理输出采样及 SAIF 层次。采集前运行一次无 SAIF 的完整门级回放，`gate_check.log` 保存全部 2,688 拍的校验结果和各 tile 计数。首个数据偏差会打印 tile、plane、beat、lane、ACC 和 FP32 的期望值、采样值以及核端口读数。
+
 只验证吞吐可运行 `python3 v2/sim/soft16/pv_window_replay.py rtl --sim iverilog --out build/pv-window-rtl`。若门级阶段中断，用下列命令继续之前的默认实验；指定相同 DCP、回放和功耗目录即可复用已完成的窗口、网表编译及已通过门级校验的 SAIF。
 
 ```bash
 python3 v2/sim/soft16/pv_window_replay.py power --replay build/pv-window-200m \
   --dcp "$DCP" --out build/pv-window-200m/power
 ```
+
+升级自 `5d7b2f6` 时可复用已有 RTL 回放和原 DCP，将上述 `--out` 改为 `build/pv-window-200m/power-port-replay`。每个功耗目录按 DCP、向量和脚本指纹分别缓存。
 
 如需校准，可在上述命令中添加 `--windows full`，额外采集完整的 21-tile SAIF，再查看 `sampled_energy_error_pct`。也可选择 `refill`（tile 7–9）、`resident`（tile 10–12）和 `middle_group`（tile 8–14）。

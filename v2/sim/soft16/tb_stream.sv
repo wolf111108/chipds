@@ -139,11 +139,27 @@ module tb_bw;
         if (issue_valid) issues=issues+1;
         if (out_valid && sink_ready) begin
             if (out_lane_mask !== {LANES{1'b1}} || out_last !== (beats%BEATS==BEATS-1))
-                $fatal(1,"bad vector metadata");
-            if ($fscanf(golden,"%h %h",acc_ref,fp_ref)!=2 ||
-                out_row!==3'(7-beats%8) || out_col!==8'((beats%BEATS)/8) ||
-                acc_ref!==out_acc_vec || fp_ref!==out_fp32_vec)
-                $fatal(1,"mismatch tile=%0d plane=%0d beat=%0d",beats/(4*BEATS),(beats/BEATS)%4,beats%BEATS);
+                $fatal(1,"metadata beat=%0d mask=%h last=%b",beats,out_lane_mask,out_last);
+            if ($fscanf(golden,"%h %h",acc_ref,fp_ref)!=2)
+                $fatal(1,"short plane.mem at output beat=%0d",beats);
+            if (out_row!==3'(7-beats%8) || out_col!==8'((beats%BEATS)/8))
+                $fatal(1,"coordinate beat=%0d expected=(%0d,%0d) actual=(%0d,%0d)",
+                       beats,7-beats%8,(beats%BEATS)/8,out_row,out_col);
+            if (acc_ref!==out_acc_vec || fp_ref!==out_fp32_vec) begin
+                for (integer lane=0;lane<LANES;lane++) begin
+                    if (acc_ref[32*lane +: 32]!==out_acc_vec[32*lane +: 32] ||
+                        fp_ref[32*lane +: 32]!==out_fp32_vec[32*lane +: 32]) begin
+`ifdef BW_REGISTERED_FIXTURE
+                        $display("DUT port lane=%0d ACC=%h FP32=%h",lane,
+                                 core.u_dut.out_acc_vec[32*lane +: 32],core.u_dut.out_fp32_vec[32*lane +: 32]);
+`endif
+                        $fatal(1,"mismatch tile=%0d plane=%0d beat=%0d lane=%0d ACC exp=%h got=%h FP32 exp=%h got=%h",
+                               beats/(4*BEATS),(beats/BEATS)%4,beats%BEATS,lane,
+                               acc_ref[32*lane +: 32],out_acc_vec[32*lane +: 32],
+                               fp_ref[32*lane +: 32],out_fp32_vec[32*lane +: 32]);
+                    end
+                end
+            end
             beats++;
         end
         // Observe after the scoreboard and cycle counters update on this edge.

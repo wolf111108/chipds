@@ -64,7 +64,7 @@ $finish at simulation time 30100000
 | issues / beats | 2,742 / 2,688 |
 | compute / drain / 重叠 | 4,148 / 3,276 / 2,220 |
 | load_only / control | 532 / 1 |
-| IA / W 写入 | 848 / 653 |
+| IA / W 写入事务 | 315 / 681（`INPUT_WRITES`）。848 / 653 是装载与计算 / 排出重叠的周期数 |
 
 七个窗口按 `windows.csv` 切分（`first_load` 532 拍、`early_refill` 532、`early_resident` 729、
 `refill` 755、`resident` 734、`middle_group` 1,722、`full` 5,737），
@@ -92,7 +92,7 @@ Vivado `report_power` 后脚本断言 `Design Nets Matched 97 % (266,272/274,581
 
 ---
 
-## 四、`early_refill` 窗口：首拍 mismatch（失败根因）
+## 四、`early_refill` 窗口：首拍 mismatch（首次观测到的偏差）
 
 `power/early_refill/gate.log`（第 5905–5909 行）：
 
@@ -112,7 +112,7 @@ $finish called at time : 4747500 ps : File "tb_stream.sv" Line 146
 | 仿真在 **t = 4,747.5 ns（cycle ≈ 950）** 终止，早于窗口终点 6,720 ns（= cycle 1,344） | `$finish` 时刻；SAIF 已正常 `close_saif`（5.88 GB） |
 | 报错 `Gate/RTL divergence at cycle: expected 1344, got 950` 只是**下游后果** | `activity.tcl` 的 `check_window_counters` 在仿真结束后读 `/tb_bw/cycle` |
 | `first_load` 通过**不是因为门级正确，而是因为它没有输出** | 该窗 `issues=0`、`beats=0`，记分板从不触发 |
-| 首个输出拍发生在 `early_refill` 窗口内（窗口起点 cycle 812） | RTL 侧首拍之前的计数与门级计数在前 138 拍一致（950 − 812 = 138，无更早的 divergence 报告） |
+| 首个输出拍发生在 `early_refill` 窗口内（窗口起点 cycle 812） | 窗口起点 cycle 812 的计数已核对。接下来的 138 拍没有逐拍计数比对 |
 
 **与已知缺陷的关系（推断，未证实）**：该签名——门级回放在 tile 0 / plane 0 / **beat 0** 首拍
 mismatch——与 AGENTS.md §5 / `soft16_power2_bg50_724f633` 记录的旧功耗夹具缺陷**同签名**
@@ -154,7 +154,7 @@ mismatch——与 AGENTS.md §5 / `soft16_power2_bg50_724f633` 记录的旧功�
 | 怀疑 | 排除依据 |
 | --- | --- |
 | RTL 模型本身错 | VCS 全轨迹记分板 `BW_PASS`，数字与发布值逐位一致 |
-| DCP 或网表导出错 | 同一 DCP 三天前在板级实现收敛；`open_checkpoint` 后断言 `u_dut` 存在；`first_load` 用同一网表通过 |
+| DCP 身份与时序 | 导出脚本检查了顶层、快照寄存器和时序。首拍失败时的网表功能等价性仍待验证 |
 | SAIF 采集截断导致 | mismatch 发生在 `run` 期间，SAIF 正常关闭；`first_load` 的 SAIF 注解 97 % |
 | 窗口计数核对逻辑误报 | 950 vs 1,344 是 `$finish` 提前的后果；真正报错是记分板 `$fatal` |
 | `first_load` 证明门级正确 | 不能——纯装载窗无输出，记分板不参与；它只证明装载通路与功耗流程可用 |
@@ -166,9 +166,9 @@ mismatch——与 AGENTS.md §5 / `soft16_power2_bg50_724f633` 记录的旧功�
 
 1. **位级定位**：比对门级 `u_dut` 输出端口与 `plane.mem` 第一行，确认失败 lane 与差异值——
    直接对齐旧缺陷的审计方法（当时用 `audit_pe7_terms.py`）。只读探针，不改仓库。
-2. 若确认为绑定类根因，修 `v2/sim/soft16/fixture.py` / `tb_stream.sv`（属仓库修改，需批准）。
-3. 修复后用 README 的续跑命令复用已完成的 `first_load`（`done.json` 缓存生效）：
-   `pv_window_replay.py power --replay build/pv-window-200m --dcp … --out build/pv-window-200m/power`。
+2. 核对首个差异字段，并分别检查门级输入绑定与输出采样。
+3. 同版本可复用已完成的 `first_load`。更换绑定或记分板后应使用新的功耗输出目录，例如
+   `pv_window_replay.py power --replay build/pv-window-200m --dcp … --out build/pv-window-200m/power-port-replay`。
 4. 顺手清理 `build/` 的 5.88 GB `core.saif`（复跑会重建）。
 
 ---
@@ -205,10 +205,10 @@ DCP=build/gate-registered-snapshot-a6c094b/v2_resident_registered_routed.dcp
 python3 v2/sim/soft16/pv_window_replay.py run --dcp "$DCP" --out build/pv-window-200m
 ```
 
-失败会在 `early_refill` 复现（`RUN_EXIT=1`）。RTL-only 可用
-`pv_window_replay.py rtl --out <dir>`（约 10 s）。修复后从中断处续跑：
+在原实验版本 `5d7b2f6` 上，失败会在 `early_refill` 复现（`RUN_EXIT=1`）。RTL-only 可用
+`pv_window_replay.py rtl --out <dir>`（约 10 s）。使用新版绑定复测时保留原始证据，另指定功耗目录：
 
 ```bash
 python3 v2/sim/soft16/pv_window_replay.py power --replay build/pv-window-200m \
-  --dcp "$DCP" --out build/pv-window-200m/power
+  --dcp "$DCP" --out build/pv-window-200m/power-port-replay
 ```

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from fixture import write_adapter
+from fixture import wire_window_netlist, write_adapter
 from measure import CLOCK_PERIOD_NS, command, compile_replay, digest, plusargs, save_csv
 from phaseq_vectors import hex_rows, load_capture, rhs_passes, weight_rows
 from run import ROOT, make_reference
@@ -102,6 +102,22 @@ def window_table(points):
     return table
 
 
+def trace_points(lines, start, end, observed, writes, issued):
+    points = [dict.fromkeys(FIELDS, 0)]
+    points[0]['cycle'] = start
+    for line in lines:
+        if line.startswith('PV_POINT '):
+            values = list(map(int, line.split()[1:]))
+            if len(values) != len(FIELDS):
+                raise ValueError(f'Incomplete counter trace: {line}')
+            points.append(dict(zip(FIELDS, values)))
+    if ([p['tile'] for p in points] != [0, *range(TILES+1)]
+            or (points[-1]['cycle'], observed, writes) != (end, issued, MATRICES*K)
+            or points[-1]['issues'] != issued or points[-1]['beats'] != 128*TILES):
+        raise ValueError('Incomplete replay window trace')
+    return points
+
+
 def rtl(out, sim, captures):
     out.mkdir(parents=True, exist_ok=False)
     issued, provenance = prepare_inputs(out, captures)
@@ -116,18 +132,7 @@ def rtl(out, sim, captures):
     if 'BW_PASS' not in lines:
         raise ValueError(f'RTL scoreboard failed in {work}')
     start, end, observed, *_, writes = map(int, (work/'metrics.txt').read_text().split())
-    points = [dict.fromkeys(FIELDS, 0)]
-    points[0]['cycle'] = start
-    for line in lines:
-        if line.startswith('PV_POINT '):
-            values = list(map(int, line.split()[1:]))
-            if len(values) != len(FIELDS):
-                raise ValueError(f'Incomplete counter trace: {line}')
-            points.append(dict(zip(FIELDS, values)))
-    if ([p['tile'] for p in points] != [0, *range(TILES+1)]
-            or (points[-1]['cycle'], observed, writes) != (end, issued, MATRICES*K)
-            or points[-1]['issues'] != issued or points[-1]['beats'] != 128*TILES):
-        raise ValueError('Incomplete RTL window trace')
+    points = trace_points(lines, start, end, observed, writes, issued)
     windows = window_table(points)
     cycles = end-start
     workload = dict(input_kind='capture' if captures else 'profile_proxy', inputs=provenance,
@@ -178,13 +183,38 @@ def elaborate(out, dcp, glbl):
     command(['vivado','-mode','batch','-source',HERE/'registered_power.tcl','-tclargs','export_window',dcp,out],
             out, out/'export.log')
     write_adapter(out/'core.v', out/'fixture.svh', ia_window=True)
-    command(['xvlog','core.v',glbl], out, out/'netlist.log')
+    wire_window_netlist(out/'core.v', out/'pv_bound.v')
+    command(['xvlog','pv_bound.v',glbl], out, out/'netlist.log')
     command(['xvlog','--sv','-i',out,'-d','BW_REGISTERED_FIXTURE','-d','BW_NETLIST','-d','BW_IA_WINDOW',
              '-d','V2_ACC_SNAPSHOT','-d',f'BW_K={K}','-d','SOFT_LANES=64',HERE/'tb_stream.sv'],
             out, out/'tb.log')
     command(['xelab','-debug','all','-L','unisims_ver','-L','unimacro_ver','-L','secureip',
              'work.tb_bw','work.glbl','-s','pv_gate'], out, out/'xelab.log')
     (out/'elaborated').touch()
+
+
+def gate_preflight(out, workload):
+    # Validate every beat before paying for SAIF registration, even when the
+    # requested first window ends during input loading.
+    if (out/'gate_verified').exists():
+        return
+    script = out/'check_gate.tcl'
+    script.write_text('run all\nquit\n')
+    log = out/'gate_check.log'
+    issued = workload['issues']
+    params = plusargs(TILES, 1, issued, 16) + [f'+reuse_tiles={REUSE}', '+pv_windows']
+    simulation = ['xsim','pv_gate','-tclbatch',script]
+    for arg in params:
+        simulation.extend(['-testplusarg', arg[1:]])
+    command(simulation, out, log)
+    lines = log.read_text().splitlines()
+    if 'BW_PASS' not in lines:
+        raise ValueError(f'Gate scoreboard failed before SAIF capture: {log}')
+    start, end, observed, *_, writes = map(int, (out/'metrics.txt').read_text().split())
+    points = trace_points(lines, start, end, observed, writes, issued)
+    if window_table(points) != workload['windows']:
+        raise ValueError(f'Gate/RTL window counters differ: {log}')
+    (out/'gate_verified').touch()
 
 
 def tcl_counters(counters):
@@ -256,6 +286,7 @@ def power(replay, out, dcp, names, keep_saif):
             elif link.resolve() != (replay/source).resolve():
                 raise ValueError(f'Power input link differs: {link}')
         elaborate(out, dcp, glbl)
+        gate_preflight(out, workload)
         for name in dict.fromkeys(names):
             watts = window_power(out, name, workload['windows'][name], workload['issues'], dcp, keep_saif)
             print(f'{name}: {watts:g} W core dynamic', flush=True)
