@@ -1815,6 +1815,29 @@ IA −40,320 B = 7 tile × 5,760 B，权重 −92,160 B。
 200 MHz / 5 ns 只是周期→时间的换算，OOC 仍未闭合，不能宣称时序可用。
 [七投影融合原始报告](evidence/phaseq_linear_fused_d24f201/README.md)
 
+### PV 窗口回放首测：RTL 5,737 拍通过，门级功耗在首拍 mismatch 中断
+
+`5d7b2f6` 新增 `pv_window_replay.py`，在板级收敛的 snapshot DCP（`a6c094b`）上连续发射 3 个单头
+PV（21 tile、4,358,400 次运算、16 GB/s），先跑完整 RTL 轨迹再按 7 个窗口采集门级 SAIF 功耗。
+`5d7b2f6` 上首次运行的结果分两半：
+
+| 阶段 | 结果 |
+| --- | --- |
+| RTL 21 tile（VCS 记分板） | **PASS：5,737 拍 / 151.94 GOPS**，`cycles = compute 4,148 + drain 3,276 − 重叠 2,220 + load 532 + control 1` 恒等式成立 |
+| `first_load` 门级窗口 | **通过：`u_dut` 动态 1.102 W**（SAIF 注解 97 % 网络；器件 Total 1.518 W / Dynamic 1.163 W / Static 0.355 W） |
+| `early_refill` 门级窗口 | **失败：`Fatal: mismatch tile=0 plane=0 beat=0`**（t = 4,747.5 ns） |
+| 其余 5 窗与 `energy.json` | **未产出**——`sampled_full_trace_estimate`、`long_gops_per_w_at_resident_reference` 均不可用 |
+
+失败点是 golden 记分板在**首个输出拍**的比对（`tb_stream.sv` 的 `$fatal("mismatch")`），
+仿真在 cycle ≈ 950 提前 `$finish`，随后 `check_window_counters` 报
+`Gate/RTL divergence at cycle: expected 1344, got 950`——后者只是后果。
+`first_load` 通过不能证明门级正确：它是 0 issue / 0 beat 的纯装载窗，记分板从不触发。
+该签名（门级回放 tile 0 / plane 0 / **beat 0** 首拍 mismatch）与 §5 记录的旧功耗夹具缺陷同签名，
+但 `5d7b2f6` 已重写绑定路径，本轮未做位级审计，不能断定同一根因。
+
+**引用限制**：1.102 W 只是单个 532 拍纯装载窗的数字，不能外推到整条轨迹；RTL 吞吐数字不受此失败影响。
+[PV 窗口首测原始报告](evidence/pv_window_power_5d7b2f6/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。

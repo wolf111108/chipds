@@ -1,0 +1,101 @@
+
+****** Vivado v2018.3 (64-bit)
+  **** SW Build 2405991 on Thu Dec  6 23:36:41 MST 2018
+  **** IP Build 2404404 on Fri Dec  7 01:43:56 MST 2018
+    ** Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+
+source /home/lfwang/lrn/chipds/v2/sim/soft16/registered_power.tcl
+# lassign $argv operation checkpoint dest
+# open_checkpoint $checkpoint
+Command: open_checkpoint /home/lfwang/lrn/chipds/build/gate-registered-snapshot-a6c094b/v2_resident_registered_routed.dcp
+
+Starting open_checkpoint Task
+
+Time (s): cpu = 00:00:00.03 ; elapsed = 00:00:00.08 . Memory (MB): peak = 1560.078 ; gain = 0.000 ; free physical = 96399 ; free virtual = 643789
+INFO: [Netlist 29-17] Analyzing 10536 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-479] Netlist was created with Vivado 2018.3
+INFO: [Device 21-403] Loading part xc7vx690tffg1761-2
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Timing 38-478] Restoring timing data from binary archive.
+INFO: [Timing 38-479] Binary timing data restore complete.
+INFO: [Project 1-856] Restoring constraints from binary archive.
+INFO: [Constraints 18-5170] The checkpoint was created with non-default parameter values which do not match the current Vivado settings.  Mismatching parameters are:
+  general.maxThreads
+INFO: [Project 1-853] Binary constraint restore complete.
+Reading XDEF placement.
+Reading placer database...
+Reading XDEF routing.
+Read XDEF File: Time (s): cpu = 00:00:05 ; elapsed = 00:00:06 . Memory (MB): peak = 3534.969 ; gain = 196.016 ; free physical = 94554 ; free virtual = 641945
+Restored from archive | CPU: 5.630000 secs | Memory: 189.122040 MB |
+Finished XDEF File Restore: Time (s): cpu = 00:00:05 ; elapsed = 00:00:06 . Memory (MB): peak = 3534.969 ; gain = 196.016 ; free physical = 94554 ; free virtual = 641945
+Netlist sorting complete. Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.02 . Memory (MB): peak = 3534.969 ; gain = 0.000 ; free physical = 94571 ; free virtual = 641962
+INFO: [Project 1-111] Unisim Transformation Summary:
+  A total of 766 instances were transformed.
+  RAM32M => RAM32M (RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMD32, RAMS32, RAMS32): 766 instances
+
+INFO: [Project 1-604] Checkpoint was created with Vivado v2018.3 (64-bit) build 2405991
+open_checkpoint: Time (s): cpu = 00:00:32 ; elapsed = 00:00:46 . Memory (MB): peak = 3534.969 ; gain = 1974.891 ; free physical = 94571 ; free virtual = 641962
+# if {[llength [get_ports -quiet sys_clk_p]] != 1 || [llength [get_cells -quiet u_dut]] != 1} {
+#     error "Expected the registered VC709 checkpoint with u_dut"
+# }
+# set clock [get_clocks core_clk]
+# if {[llength $clock] != 1 || abs([get_property PERIOD $clock]-5.0)>0.001} {error "Expected 200 MHz"}
+# if {$operation in {export export_window}} {
+#     if {$operation eq "export_window" && ![llength [filter [all_registers] {NAME =~ "*g_col_wire*drain_q*"}]]} {
+#         error "Expected the routed ACC snapshot bank for the registered PV replay"
+#     }
+#     foreach type {min max} {
+#         set path [get_timing_paths -delay_type $type -max_paths 1]
+#         if {[llength $path]!=1 || [get_property SLACK $path]<0} {error "Timing failed ($type)"}
+#     }
+#     report_route_status -file [file join $dest route_status.rpt]
+#     report_timing_summary -file [file join $dest timing.rpt]
+#     write_verilog -mode funcsim -force [file join $dest core.v]
+# } elseif {$operation in {report report_window}} {
+#     # Leave u_dut in the path after stripping the two simulation-only levels.
+#     if {$operation eq "report_window"} {
+#         read_saif -strip_path tb_bw/core core.saif
+#         report_power -file device_power.rpt
+#     } else {
+#         read_saif -strip_path tb_bw/core -out_file saif_match.rpt core.saif
+#     }
+#     # Small post-annotation audit, with resource data/control pins rather than
+#     # shared clock nets. The activity source column distinguishes SAIF from defaults.
+#     foreach {group pattern primitive pin} {
+#         bram  u_dut/*        RAMB*    ENARDEN
+#         pe    u_dut/*        DSP48E1  CEA2
+#         drain u_dut/*drain*  FD*      D
+#     } {
+#         set cells [get_cells -hier -filter "NAME =~ $pattern && REF_NAME =~ $primitive"]
+#         set probes {}
+#         foreach cell [lrange $cells 0 15] {
+#             set pins [get_pins -quiet -of_objects $cell -filter "REF_PIN_NAME == $pin"]
+#             if {[llength $pins]} {
+#                 foreach net [get_nets -quiet -of_objects $pins] {lappend probes $net}
+#             }
+#         }
+#         if {[llength $probes]} {
+#             report_switching_activity -file activity_${group}.rpt [lsort -unique $probes]
+#         } else {
+#             puts "WARNING: no $group activity probes found"
+#         }
+#     }
+#     set report [report_power -hier power -return_string]
+#     set f [open power.rpt w]
+#     puts $f $report
+#     close $f
+#     if {![regexp -nocase {Design Nets Matched\s*\|\s*([1-9][0-9,]*)} $report]} {
+#         error "Missing matched SAIF nets: inspect power.rpt and the read_saif log"
+#     }
+#     if {![regexp -line {^\s*\|\s*u_dut(?:\s+\([^|]*\))?\s*\|\s*([0-9.]+)\s*\|} $report _ watts] || $watts<=0} {
+#         error "Missing u_dut hierarchy watts in power.rpt"
+#     }
+#     set f [open dynamic_w.txt w]
+#     puts $f $watts
+#     close $f
+# } else {error "Unknown operation $operation"}
+get_timing_paths: Time (s): cpu = 00:00:38 ; elapsed = 00:00:07 . Memory (MB): peak = 3669.926 ; gain = 134.957 ; free physical = 94315 ; free virtual = 641706
+report_route_status: Time (s): cpu = 00:00:09 ; elapsed = 00:00:06 . Memory (MB): peak = 3882.211 ; gain = 212.285 ; free physical = 94302 ; free virtual = 641693
+write_verilog: Time (s): cpu = 00:00:03 ; elapsed = 00:00:11 . Memory (MB): peak = 3969.199 ; gain = 0.000 ; free physical = 94181 ; free virtual = 641653
+INFO: [Common 17-206] Exiting Vivado at Wed Dec  2 01:27:31 2026...
