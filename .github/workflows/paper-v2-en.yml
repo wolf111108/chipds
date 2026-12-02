@@ -1,0 +1,53 @@
+name: Build English manuscript v2
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/v2-minimal-sparse-gemm]
+    paths:
+      - '.github/workflows/paper-v2-en.yml'
+      - 'paper/v2_en/main.tex'
+      - 'paper/v2_en/sections/**'
+      - 'paper/v2_en/scripts/**'
+      - 'paper/v2_en/references.tex'
+permissions:
+  contents: write
+concurrency:
+  group: paper-v2-en
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/feat/v2-minimal-sparse-gemm'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: paper/v2_en
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LaTeX and plotting tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq texlive-latex-base texlive-latex-recommended texlive-fonts-recommended latexmk python3-matplotlib fonts-liberation poppler-utils
+      - name: Reproduce figures and compile
+        run: |
+          python3 scripts/figures.py
+          latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
+          latexmk -pdf -interaction=nonstopmode -halt-on-error annotated.tex
+          python3 scripts/audit.py
+      - name: Archive PDF and vector figures
+        uses: actions/upload-artifact@v4
+        with:
+          name: paper-v2-en
+          path: |
+            paper/v2_en/main.pdf
+            paper/v2_en/annotated.pdf
+            paper/v2_en/VALIDATION.md
+            paper/v2_en/figures/
+      - name: Commit built manuscript
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f main.pdf annotated.pdf figures/ VALIDATION.md
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Build English TCAS-II manuscript v2 and vector figures'
+          git push origin HEAD:feat/v2-minimal-sparse-gemm
