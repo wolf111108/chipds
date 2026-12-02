@@ -1872,6 +1872,37 @@ dense、BG 稀疏跳过、稀疏跳过 + 双 ACC 快照 + 权重复用三组配�
 不能据此声称任何阵列的时序已闭合。QK/PV 仍按「head 0 实测 × 15 头」折算。
 [10×128 阵列对比原始报告](evidence/phaseq_array_10x128_48844ae/README.md)
 
+### 10×128 + 128 B IA 窗口 + 双 ACC 快照的板级 200 MHz：一次布线收敛
+
+`48844ae` 上跑 `v2/scripts/run_route.sh --registered-window-snapshot`，把 `v2_resident_registered`
+顶层按 `P=10 C=128 K_MAX=768 ROW_DRAIN_LANES=64 IA_WINDOW_WRITE=1` + `V2_SOFT16_PLANE V2_ACC_SNAPSHOT`
+布线，5 ns 下**一次收敛**（`stage.txt=complete`、退出码 0、100,617/100,617 布通、0 路由错误，
+未触发 `--postroute-opt`）：
+
+| 指标 | 10×128 快照（`48844ae`） | 8×256 快照（`a6c094b`） |
+| --- | ---: | ---: |
+| WNS | **+0.044** | +0.005 |
+| setup / hold / 脉宽失败 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Slice LUT / FF | **51,907 / 79,631**（11.98 % / 9.19 %） | 74,627 / 117,277 |
+| Block RAM Tile / DSP48E1 | **200 / 215** | 320 / 340 |
+| `drain_q` 快照寄存器 | **20,480**（= P×C×16） | 32,768 |
+
+相对 8×256 快照，LUT −30.4 %、FF −32.1 %、BRAM −37.5 %、DSP −36.8 %、可布网络 −31.6 %，
+**WNS 反而 +0.039 ns**；下降比例与 PE 数 `2048 → 1280`（−37.5 %）一致。器件占用率极低
+（LUT 12 % / FF 9 % / DSP 6 %），资源不是限制。
+
+快照银行四向报告全 0 违例（setup 到/从银行 +0.279 / +1.838，hold +0.048 / +0.049），
+`matched_drain_registers=20480` 匹配。时序演进：`opt +0.741` → `place +0.044`（hold 27,334）
+→ `phys_opt +0.044`（hold 仍 27,334，**无效**）→ `route +0.044`（hold **0**）。
+最差 setup 路径从 8×256 的「权重 BRAM 读出」换成 10×128 的「PE 阵列内部操作数分发」：
+`digit_e1_reg[2]/C → u_mul_dsp/A[2]`，3.657 ns（逻辑 0.223 / 走线 3.434，**0 逻辑级**）——
+TDM 折半后跨 pack 的 digit 分发成为新的关键路径。
+
+**引用限制**：板级寄存顶层结果（含夹具 1,880 LUT / 6,057 FF），与裸核 OOC 不可互换引用；
+8×256 的 LUT/FF/WNS 来自 `a6c094b` 同类板级夹具，BRAM/DSP 取自 soft16 8×256 基线；
+WHS 恰为 0.000 ns 属边界通过，未做重跑重复性验证。
+[10×128 板级快照原始报告](evidence/registered_snapshot_10x128_48844ae/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
