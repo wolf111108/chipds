@@ -70,12 +70,16 @@ def build(work, sim, snapshot=False):
     return compile_replay(work, K, LANES, sim, ia_window=True, snapshot=snapshot)
 
 
-def measure(root, serial_run, snapshot_run=None, steps=1):
+def measure(root, serial_run, snapshot_run=None, steps=1, *, snapshot_reload=False):
     tiles = steps*TILES
     data = json.loads((root/'inputs.json').read_text())
     if data['shape'] != [M,K,N] or any(digest(root/f) != data['sha256'][f] for f in FILES):
         raise ValueError('input shape or file digest mismatch')
     schedules = [('reload', 1, 'weight.mem', serial_run), ('resident', M_BLOCKS, 'resident_w.mem', serial_run)]
+    if snapshot_reload:
+        if snapshot_run is None:
+            raise ValueError('snapshot reload requires a snapshot build')
+        schedules.append(('snapshot_reload', 1, 'weight.mem', snapshot_run))
     if snapshot_run is not None:
         schedules.append(('snapshot_resident', M_BLOCKS, 'resident_w.mem', snapshot_run))
     rows = []
@@ -106,7 +110,7 @@ def measure(root, serial_run, snapshot_run=None, steps=1):
             nbytes = 128*(ia+w)
             if (issues != target or ia != tiles*(K//16) or writes != w or w != tiles//reuse*K
                     or cycles != compute+drain-cd+load+ctrl or lc <= 0 or cycles*RATE*CLOCK_PERIOD_NS < nbytes
-                    or (cd>0) != (schedule=='snapshot_resident') or cd>min(compute,drain)
+                    or (cd>0) != schedule.startswith('snapshot_') or cd>min(compute,drain)
                     or triple>min(cd,lc,ld) or max(concurrent_issues,concurrent_beats)>cd or stalls):
                 raise ValueError(f'inconsistent counts in {out}')
             latency_ns = cycles*CLOCK_PERIOD_NS

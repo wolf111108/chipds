@@ -219,6 +219,27 @@ python3 v2/sim/soft16/average_snapshot.py rtl "$exp" --sim vcs
 - **按同一随机权重比较低、中、高三档**：在新的输出目录上将 `--replay build/bg50` 换为 `--matched-suite build/gate-acc-snapshot16`。此模式复用端点实验的随机 W4 和种子，生成恰好 50% 的合成 IA。历史 Phase P 模式使用采集后注零的 IA 和真实权重，两种来源分别标记在 CSV 的 `source`。
 - 六组通过后，终端列出各配置 dense/skip 的实测周期和加速比。`$exp/metrics.csv` 还包括吞吐、延迟、PE 发射利用率、compute/drain 重叠拍数、同模式相对重载与单 ACC 驻留的加速比。历史十步的吞吐分子为 737,280,000 个有效 MAC，单步为 73,728,000。
 
+### gate_proj 的 17 点 BG 稀疏率扫描
+
+在仓库根目录运行以下命令。默认使用 Python 3、NumPy、Matplotlib 和 VCS，仿真器也可选 `--sim iverilog`。
+
+```bash
+bash v2/scripts/run_gate_sparsity_sweep.sh --sim vcs --out build/gate-sparsity-sweep
+```
+
+覆盖 10% 至 90%，步长 5 个百分点。横轴取 20,160 个独立的（8-token 行块，K，digit plane）组中整组为零的实测比例，最后一个行块含两个有效 token。固定随机种子 20261130，较低稀疏率的零组位置是较高稀疏率零组位置的子集。所有点使用旧 matched-suite 的同一份 W4，50% 档还核对归档的 IA、权重与逐平面 golden 摘要。旧端点的精确值为 23.9087% 和 90.5804%，本次 25% 和 90% 各自重新生成与回放。
+
+每档在相同的 56 个 tile 上交叉测试三项开关，即 BG skip、权重按 7 个行块复用、ACC snapshot，共 8 组。阵列固定为 8×256，L64 drain、宽 IA 写口、16 GB/s、5 ns/拍。RTL 从首次装载计至最后一次排空，独立检查输出、发射数、输入写入次数及重叠周期。
+
+| 输出（图各含 SVG 和 PNG） | 读法 |
+|---|---|
+| `speedup_vs_dense` | 各配置的 dense 周期 ÷ 同配置 skip 周期，沿用旧三点实验口径 |
+| `speedup_vs_reload_dense` | 统一用该档 dense + 重载 W + 关闭 snapshot 的周期作分子，直接比较四条 skip 消融曲线 |
+| `throughput_gops` | 2 × 73,728,000 个有效 MAC ÷（总周期 × 5 ns），显示四条 skip 吞吐曲线与 dense 重载基线 |
+| `metrics.csv` | 136 组原始计数与派生指标，含每组实际 BG 比例、周期、装载字节、暴露 drain、重叠周期与 GOPS |
+
+可用 `--stage prepare` 先生成所有输入，`--stage rtl` 只回放，`--stage plot` 从已有完整 CSV 重画。各档输入、原始日志与分档表保存在 `vectors/<百分比>/`。
+
 ## Phase Q · Expert 七个投影的共享 IA 回放
 
 在仓库根目录运行。默认读取 `data/2026-12-01_phaseQ_block-bg/candidates/expert/{manifest.json,*.npz}`。需要 Python 3.8+、NumPy 和 VCS；`--sim iverilog` 可用 Icarus Verilog 与 vvp。仿真固定使用当前 checkout 的 P8/C256/K_MAX768 DSP packing RTL、L64 drain、5 ns 时钟，沿用 `measure.py` 的编译入口和 `tb_stream.sv` 的逐拍 scoreboard。
