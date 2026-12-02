@@ -1838,6 +1838,39 @@ PV（21 tile、4,358,400 次运算、16 GB/s），先跑完整 RTL 轨迹再按 
 **引用限制**：1.102 W 只是单个 532 拍纯装载窗的数字，不能外推到整条轨迹；RTL 吞吐数字不受此失败影响。
 [PV 窗口首测原始报告](evidence/pv_window_power_5d7b2f6/README.md)
 
+### BG 稀疏率全扫描：17 档 × 4 调度 = 136 组 RTL 回放全部通过
+
+`7ba86eb` 新增 `gate_sparsity_sweep.py`，把 BG **整组为零**的比例从 10 % 扫到 90 %（步长 5 pp，17 档），
+每档交叉 `reload` / `resident` / `snapshot_reload` / `snapshot_resident` 四种调度 × dense/skip，
+共 **136 组 VCS 回放**，输出 `metrics.csv` 与三张曲线（SVG + PNG）。
+几何沿用 gate_proj：`M=50 K=720 N=2048`、`P=8 C=256`、`LANES=64`、56 tile、16 GB/s、200 MHz；
+17 档共用同一份 `resident_w.mem`（`87f9770a…`）与同一 `seed 20261130`。
+
+| 项 | 结果 |
+| --- | --- |
+| 组数 | **136 / 136 通过**（`Passed 136 RTL runs`，rc=0，56 min 54 s） |
+| 每档 `bg_percent == target` | 136/136（10 % → 2016 / 20160，90 % → 18144 / 20160） |
+| 周期恒等式 | `cycles = compute + drain − cd + load_only + ctrl`，**136/136 成立** |
+| dense 周期 | 17 档恒定：`reload` 173,481 · `resident` 173,913 · `snapshot_reload` 165,007 · `snapshot_resident` 165,439 |
+| 50 % 档比对 | 4 个 SHA256 与 `gate_snapshot_bg50_35238ba` 归档**逐字节相同** |
+
+三条机制结论：
+
+1. **snapshot 的节省量在全区间恒为 8,474 拍**：`resident` 系 **17/17 档精确相等**，
+   `compute_drain_overlap` 恒 8,474、`exposed_drain` 恒 262 —— 把 §4.3 的「常数节省」从 6 组输入扩到 17 档。
+   `reload` 系在 ≥ 65 % 只剩 114 拍（`cd` 降到 6,384、`exposed_drain` 升到 2,352）。
+2. **`resident` 的拐点被夹窄到 60 %–65 %**：60 % 仍慢 432 拍（77,145 vs 76,713），
+   65 % 转为快 645 拍（69,097 vs 69,742）。
+3. **≥ 65 % 的瓶颈从计算/排空转移到权重带宽**：`reload` 的 `load_only_cycles` 在 90 % 档达 **40,175**（58 %），
+   `cycles` 逼近纯 W 传输下限 **64,512 拍**（40,320 次 × 128 B ÷ 16 GB/s ÷ 5 ns）；
+   两条 `reload` 曲线因此合流并压平在 2.49–2.52×。`resident` 的 `load_only` 恒为 1,656，故能继续上扬到
+   90 % 档 **7.4985×**（`snapshot_resident`，22,063 拍 / 1,336.68 GOPS）。
+
+**引用限制**：全部为纯 RTL 行为回放，无综合、无布线、无门级；200 MHz 只是周期→时间的换算。
+`V2_ACC_SNAPSHOT` 未在 200 MHz 收敛（LUT +21.1 %、FF +42.5 %，OOC setup/hold 均未闭合），
+其收益是性能上限而非可交付配置。`throughput_gops` 的分子恒为 `M×K×N`，是等效 dense 吞吐而非发射率。
+[BG 稀疏率全扫描原始报告](evidence/gate_sparsity_sweep_7ba86eb/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
