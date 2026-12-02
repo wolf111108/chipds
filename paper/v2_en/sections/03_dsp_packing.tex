@@ -17,9 +17,11 @@ Four token pairs and 85 full three-column clusters per pair require 340 DSP mult
 \paraid{III-B-P1}
 Packing yields six independent products per DSP but still requires independent accumulation. For a reduction tile of at most 768 positions, the prefix sum of any unweighted plane satisfies
 \begin{equation}
+\begin{aligned}
  \left|S_g^{(j)}\right|
- =\left|\sum_{k=0}^{j}(1-2s_{p,k})u_g(a_{p,k})w_{k,c}\right|
- \le 4\cdot8\cdot768=24576<2^{15}.
+ &=\left|\sum_{k=0}^{j}(1-2s_{p,k})u_g(a_{p,k})w_{k,c}\right|\\
+ &\le 4\cdot8\cdot768=24576<2^{15}.
+\end{aligned}
  \label{eq:acc}
 \end{equation}
 A signed 16-bit fabric accumulator therefore suffices. Each plane and reduction tile is drained independently, and sign-extended partial sums are combined using radix-four weights $1,4,16,64$ and cross-$K$ accumulation. Bias and requantization follow reconstruction. This narrow-accumulator design trades storage width for four drains per output tile, exposing output overhead under high sparsity.
