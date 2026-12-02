@@ -1,0 +1,25 @@
+\section{DSP-Packed Sparse Computing}
+\subsection{Exact Six-Product Packing}
+\paraid{III-A-P1}
+A digit-serial outer product requires small multipliers with shared operands. We exploit the DSP48E1 multiplier by forming two nonnegative packed operands from two activation digit magnitudes $u_0,u_1\in[0,4]$ and three W4 magnitudes $v_0,v_1,v_2\in[0,8]$:
+\begin{equation}
+ X=u_0+2^{18}u_1,\qquad Y=v_0+2^6v_1+2^{12}v_2.
+ \label{eq:pack}
+\end{equation}
+Their product is $\sum_{i=0}^{1}\sum_{j=0}^{2}u_iv_j2^{18i+6j}$. Since $u_iv_j\le32<2^6$, the six products occupy disjoint six-bit fields without inter-field carries. The operands fit the nonnegative range of the signed $25\times18$ DSP48E1 multiplier. Fig.~\ref{fig:packing} illustrates extraction and sign restoration by the activation and weight sign XOR. The mapping is exact for the compensated representation.
+
+\archfig{fig2_packing.pdf}{Two-by-three magnitude packing, product extraction, and sign restoration. The DSP counts compare structural mappings of 2,048 digit-product lanes.}{fig:packing}
+
+\paraid{III-A-P2}
+Four token pairs and 85 full three-column clusters per pair require 340 DSP multipliers. The remaining column uses eight fabric product lanes. A regular $2\times2$ mapping of the same array requires 512 multiplier DSPs, yielding a 33.6\% structural count reduction. Larger packing factors can incur correction, routing, and tail-handling costs. A matched resource and power comparison with optimized fabric and ordinary DSP mappings is required to quantify the net savings.
+
+\subsection{Single-Plane Accumulation}
+\paraid{III-B-P1}
+Packing yields six independent products per DSP but still requires independent accumulation. For a reduction tile of at most 768 positions, the prefix sum of any unweighted plane satisfies
+\begin{equation}
+ \left|S_g^{(j)}\right|
+ =\left|\sum_{k=0}^{j}(1-2s_{p,k})u_g(a_{p,k})w_{k,c}\right|
+ \le 4\cdot8\cdot768=24576<2^{15}.
+ \label{eq:acc}
+\end{equation}
+A signed 16-bit fabric accumulator therefore suffices. Each plane and reduction tile is drained independently, and sign-extended partial sums are combined using radix-four weights $1,4,16,64$ and cross-$K$ accumulation. Bias and requantization follow reconstruction. This narrow-accumulator design trades storage width for four drains per output tile, exposing output overhead under high sparsity.

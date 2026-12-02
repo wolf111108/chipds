@@ -1,0 +1,30 @@
+\section{VLA Workload Characteristics}
+\paraid{II-P1}
+The action expert processes short token sequences with comparatively wide projection matrices. The sampled gate projection, for example, has $M=50$, $K=720$, and $N=2048$ in $\mathbf A_{M\times K}\mathbf W_{K\times N}$. With activation and weight bit widths $b_a,b_w$, the arithmetic intensity for loading each input operand once is
+\begin{equation}
+ I=\frac{2MKN}{MKb_a/8+KNb_w/8}
+ \simeq\frac{16M}{b_w}\quad (KNb_w\gg MKb_a).
+ \label{eq:ai}
+\end{equation}
+Short $M$ limits reuse, making repeated weight loading particularly costly when skipping reduces computation. We target A8W4 expert projections; matched policy-success evaluation is required to establish model-level quality for the VLM A8W8/expert A8W4 assignment.
+
+\archfig{fig1_motivation.pdf}{VLA execution context and shared BG skip ratios in a native gate trace (10 denoising steps, 560 tiles, $P=8$). The precision assignment is a deployment target.}{fig:motivation}
+
+\paraid{II-P2}
+Following the bipolar-sparsity representation \cite{bipolar}, let $b_g\in[0,3]$ be the $g$th two-bit field of an A8 two's-complement value $a$, with sign $s$. The implemented digit magnitude is
+\begin{equation}
+\begin{split}
+u_g&=(1-s)b_g+s(3-b_g+\mathbf{1}_{g=0}),\\
+a&=(1-2s)\sum_{g=0}^{3}4^g u_g.
+\end{split}
+\label{eq:digit}
+\end{equation}
+Compensation restores $|a|$ exactly for negative inputs; e.g., $a=-4$ has signed digits $(-4,0,0,0)$ in ascending order. Thus the compensated magnitude requires three bits. For a $P\times C$ outer-product array, an issue at plane $g$ and reduction index $k$ is skipped if
+\begin{equation}
+ Z_{g,k}=\bigwedge_{p\in\mathcal V}(u_g(a_{p,k})=0),
+ \label{eq:skip}
+\end{equation}
+where $\mathcal V$ denotes valid tokens in a tile. The shared BG skip ratio $\rho$ is the number of such zero candidates divided by all candidate issues, including the four planes. It directly represents avoidable array issues.
+
+\paraid{II-P3}
+Fig.~\ref{fig:motivation} shows the native gate trace collected from the first LIBERO Goal action chunk (10 denoising steps, integer A8W4 path with outlier protection). At $P=8$, the four plane-wise skip ratios are 1.32\%, 2.33\%, 10.63\%, and 93.81\%, yielding 27.02\% overall. The most significant plane contributes 86.78\% of skipped issues. Such imbalance creates short and long compute intervals within one projection. Increasing $P$ improves broadcast reuse but restricts jointly zero groups; under independent per-token zeros of probability $q_g$, the joint probability is $q_g^P$. We use the implemented $P=8,C=256$ point; its global optimality across VLA layers remains to be established.

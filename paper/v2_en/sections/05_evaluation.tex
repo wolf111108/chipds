@@ -1,0 +1,69 @@
+\section{Experimental Results}
+\subsection{FPGA Implementation and Protocol}
+\paraid{V-A-P1}
+Table~\ref{tab:resources} reports the register-wrapped XC7VX690T-2 (VC709) implementation with Vivado 2018.3. Both serial and snapshot variants meet the 200-MHz timing constraints. Snapshots add 23.0\% LUTs and 39.2\% FFs while retaining 340 DSPs and 320 BRAM tiles. The snapshot setup margin is 0.005 ns. The 300-MHz experiment has timing violations and is excluded. External DDR timing and complete board operation are outside this report.
+
+\begin{table}[!t]
+\caption{Register-wrapped implementation at 200 MHz}
+\label{tab:resources}
+\centering\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Resource & Serial L64 & Snapshot L64\\
+\midrule
+LUT & 60,682 & 74,627\\
+FF & 84,246 & 117,277\\
+DSP48E1 & 340 & 340\\
+BRAM tiles (36 Kb) & 320 & 320\\
+WNS / WHS (ns) & $0.162/0$ & $0.005/0$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paraid{V-A-P2}
+RTL replay uses a 16-GB/s aggregate input service budget, 200-MHz cycle conversion, and continuously ready output. Effective throughput is $2MKN f_{\rm clk}/T$ for a GEMM, excluding padded operations. It counts the original logical workload, including skipped work. The dense A8W4 arithmetic peak is $2PCf_{\rm clk}/4=204.8$ GOPS. We compare packed dense with reload (B0), packed skip with reload (B1), B1 plus weight residency (B2), and B2 plus ACC snapshots (B3). L64 is common to all; packing is assessed separately from the dataflow ablation.
+
+\subsection{Controlled Sparsity and Bottleneck Transition}
+\paraid{V-B-P1}
+Fig.~\ref{fig:controlled} evaluates the same 56-tile gate projection at three archived shared BG skip ratios: 23.91\%, 50.00\%, and 90.58\%. B0 is a common baseline of 173,481 cycles. At 23.91\%, B1 and B3 achieve 1.29$\times$ and 1.37$\times$ acceleration; at 50\%, they reach 1.87$\times$ and 2.05$\times$. At 90.58\%, B1 saturates at 2.51$\times$ as unhidden loading accounts for 40,916 of 69,045 cycles. Residency reduces loading to 1,656 cycles, bringing execution to 29,785 cycles. Snapshot overlap then reduces exposed drain cycles from 8,736 to 262, resulting in 21,311 cycles, an 8.14$\times$ gain over B0 and 1383.85 effective GOPS. Relative to B3's own dense resident/snapshot baseline, skipping achieves 7.76$\times$.
+
+\archfig{fig5_controlled.pdf}{Recorded controlled-sparsity speedups against B0 (left) and exposed cycle components at 90.58\% (right). The dotted curve is the ideal issue-count gain, not a measured system curve. Only three sparsity points are available.}{fig:controlled}
+
+\paraid{V-B-P2}
+The high-sparsity result demonstrates the transition from computation to input service and draining. Residency incurs 432 additional startup cycles at the two lower sparsity points, where most loading is already hidden. In a separate earlier BG50, 560-tile serial-L64 replay, increasing the input budget from 2 to 16 GB/s raises speedup from 1.0003$\times$ to 1.851$\times$, confirming the importance of input bandwidth. A planned 10--90\% sweep at 5\% intervals will characterize the transition more finely and test sensitivity to plane-wise sparsity distributions.
+
+\subsection{Native VLA GEMM Replay and Energy}
+\paraid{V-C-P1}
+For a representative SmolVLA expert block (block 6), we replay nine GEMMs, including $QK^{\mathsf T}$ and $PV$. Eight-bit right-hand operands are decomposed into W4 passes; paired PV combines low/high components across output columns. All profiles use the same PV layout and separate Q/K/V projections. One sampled attention head is replayed and its cycles are scaled to 15 heads. Fig.~\ref{fig:workload} shows operator throughput and the aggregate, calculated from 335.136 million logical MACs. Dense, skip, and full configurations require 1,018,254, 697,427, and 623,507 cycles, corresponding to 5.091, 3.487, and 3.118 ms. Full optimization yields 215.0 GOPS (operator range 79.0--292.6 GOPS), a 1.63$\times$ gain over dense and 1.12$\times$ over skip alone. These are block GEMM results, not a complete expert or policy latency.
+
+\archfig{fig6_workload.pdf}{Representative Expert block-6 GEMM replay. All profiles use paired PV. Aggregate throughput is total logical operations divided by total time.}{fig:workload}
+
+\paraid{V-C-P2}
+In a separate earlier serial-L64 BG50 experiment, post-route activity-based estimates on two tiles show dynamic power rising from 3.331 to 3.738 W while execution time falls from 36.885 to 22.675 $\mu$s. Dynamic energy decreases from 122.864 to 84.759 $\mu$J (31.0\%). This demonstrates the potential benefit of shorter execution for that frozen design. Matched full-design energy remains unreported: the latest snapshot PV gate-level replay failed its output scoreboard before a compute-active power window completed. Its valid loading-only power cannot represent steady-state computation.
+
+\subsection{Comparison and Scope}
+\paraid{V-D-P1}
+Table~\ref{tab:compare} places the results alongside related FPGA accelerators. Workload, precision, operation normalization, and power boundaries differ across reports. We list the representative expert aggregate and operator range separately from the controlled synthetic maximum. Full-model comparison requires native VLM/expert coverage, matched task-success measurements, output reconstruction and transfer accounting, and validated energy per workload.
+
+\begin{table*}[!t]
+\caption{Comparison with related FPGA accelerators (as reported)}
+\label{tab:compare}
+\centering\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & OBS \cite{obs} & PUSH \cite{push} & HEAT \cite{heat} & DDP \cite{ddp} & This work\\
+\midrule
+Workload & TNT-S & cosFormer & Swin-T & ResNet-50 & Expert block 6\\
+Evaluation scope & Model & Model & Model & Model & GEMM replay\\
+FPGA & Virtex-7$^\dagger$ & VC709 & ZCU102 & ZC706 & VC709\\
+Clock (MHz) & 200 & 200 & 300 & 200 & 200\\
+Precision & INT8 & INT8 & Hybrid & Mixed & A8W4/W8\\
+DSP & 2048 & 3072 & 768 & 840 & 340\\
+Throughput (GOPS) & 728.3 & 2820$^*$ & 1023.3 & 330.2 & 215.0\\
+Operator range (GOPS) & -- & -- & -- & -- & 79.0--292.6\\
+Energy efficiency (GOPS/W) & 58.31 & 144.54$^*$ & 43.58 & 119.64 & Pending\\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\scriptsize
+$^*$PUSH reports INT8-normalized performance. $^\dagger$OBS Table IV and its implementation description differ in board label; the device family is shown. This work uses dense-equivalent GEMM operations, RTL cycle conversion, and register-wrapped resources. Power and model-level scope are not matched.
+\end{table*}

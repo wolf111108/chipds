@@ -1,0 +1,21 @@
+\section{VLA-Oriented Pipelined Dataflow}
+\subsection{Architecture and Bottleneck Model}
+\paraid{IV-A-P1}
+Fig.~\ref{fig:arch} shows the implemented GEMM organization. The 16-$K$ window front end computes a compensated shared-zero mask, selects active positions, and issues corresponding absolute $K$ indices to weight SRAM. A zero window requires a scan slot but performs no weight-row read or array issue. Operand half-buffers support concurrent loading; a 128-B activation-window write and a 128-B W4 row write serve the $8\times256$ array. The controller tracks operand ownership, plane execution, and output handshakes. Total cycles satisfy
+\begin{equation}
+ T=T_c+T_d-T_{c\cap d}+T_{\ell,\rm exp}+T_{\rm ctrl},
+ \label{eq:cycle}
+\end{equation}
+where $T_c$ includes scan, issue, and pipeline overhead, $T_d$ includes draining, and $T_{\ell,\rm exp}$ counts unhidden input service. Without snapshots, $T_{c\cap d}=0$. The ideal issue-count gain $1/(1-\rho)$ excludes scan and non-compute costs. As $\rho$ increases, fixed output work and repeated loading occupy a larger fraction of execution.
+
+\archfig{fig3_architecture.pdf}{Proposed FPGA GEMM core. Shared active indices control weight reads and digit issues. The packed array, snapshot bank, and parallel drain operate within the timed kernel; reconstruction and nonlinear operations remain outside.}{fig:arch}
+
+\subsection{Compute--Drain Decoupling}
+\paraid{IV-B-P1}
+For each plane, $L$ drain lanes transfer $PC/L$ result vectors when $L$ divides $PC$. Increasing $L$ from 32 to 64 reduces the observed per-plane drain from 71 to 39 cycles, including control and pipeline overhead. Wider draining alone still serializes computation and result removal. We add an independently drained ACC16 snapshot bank beside the live accumulators. When a plane completes, its state is captured and the live accumulators are released for the next command. The drain consumes the captured state while the next plane is computed (Fig.~\ref{fig:pipeline}). If the drain has not released its bank, the next snapshot must wait. The register cost is evaluated in Table~\ref{tab:resources}.
+
+\archfig{fig4_pipeline.pdf}{Illustrative serial and snapshot schedules and weight-resident traversal. $C_i$ and $D_i$ denote compute and drain intervals. A weight tile is retained across seven token tiles for the gate projection; the last tile has two valid tokens.}{fig:pipeline}
+
+\subsection{Weight-Resident Scheduling}
+\paraid{IV-C-P1}
+Skipping suppresses local weight reads but does not automatically eliminate external-to-local loading. Traversal of $R_M=\lceil M/P\rceil$ token tiles with the same weights enables residency. Loading a weight tile once reduces weight traffic to $1/R_M$ of reload traffic when capacity and dependencies permit. At $M=50,P=8$, $R_M=7$; the archived gate workload transfers 5.161 MB of weights in reload mode versus 0.737 MB with residency. Total input bytes decrease from 5.484 to 1.060 MB (80.68\%). The next resident group can load while the current group computes and drains. Under low sparsity, a larger initial resident-group load can offset the benefit; under high sparsity it prevents input service from dominating the shorter compute intervals.
