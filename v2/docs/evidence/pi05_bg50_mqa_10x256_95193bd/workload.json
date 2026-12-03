@@ -1,0 +1,180 @@
+{
+  "manifest_sha256": "1b3a46780f42b10d6685db06e81bcec9d4b0ab1e93e63b394740b90798243114",
+  "input_kind": "synthetic_pi05_bg50",
+  "logical_macs": 1079853056,
+  "prefix_tokens": 968,
+  "attention_method": "all_query_heads_rtl_shared_kv",
+  "array_rows": 10,
+  "array_cols": 256,
+  "profiles": [
+    "dense_l64",
+    "skip_l64",
+    "skip_l64_snapshot_reuse"
+  ],
+  "input_gbps": 16,
+  "clock_ns": 5,
+  "drain_lanes": 64,
+  "sim": "vcs",
+  "pv_layout": "paired",
+  "linear_layout": "fused",
+  "prepare_only": false,
+  "output_slices": {
+    "attn_mod": [
+      {
+        "operator": "attn_mod",
+        "start": 0,
+        "stop": 3072
+      }
+    ],
+    "qkv_proj": [
+      {
+        "operator": "q_proj",
+        "start": 0,
+        "stop": 2048
+      },
+      {
+        "operator": "k_proj",
+        "start": 2048,
+        "stop": 2304
+      },
+      {
+        "operator": "v_proj",
+        "start": 2304,
+        "stop": 2560
+      }
+    ],
+    "qk": [
+      {
+        "operator": "qk.h0",
+        "axis": "m",
+        "start": 0,
+        "stop": 50
+      },
+      {
+        "operator": "qk.h1",
+        "axis": "m",
+        "start": 50,
+        "stop": 100
+      },
+      {
+        "operator": "qk.h2",
+        "axis": "m",
+        "start": 100,
+        "stop": 150
+      },
+      {
+        "operator": "qk.h3",
+        "axis": "m",
+        "start": 150,
+        "stop": 200
+      },
+      {
+        "operator": "qk.h4",
+        "axis": "m",
+        "start": 200,
+        "stop": 250
+      },
+      {
+        "operator": "qk.h5",
+        "axis": "m",
+        "start": 250,
+        "stop": 300
+      },
+      {
+        "operator": "qk.h6",
+        "axis": "m",
+        "start": 300,
+        "stop": 350
+      },
+      {
+        "operator": "qk.h7",
+        "axis": "m",
+        "start": 350,
+        "stop": 400
+      }
+    ],
+    "pv": [
+      {
+        "operator": "pv.h0",
+        "axis": "m",
+        "start": 0,
+        "stop": 50
+      },
+      {
+        "operator": "pv.h1",
+        "axis": "m",
+        "start": 50,
+        "stop": 100
+      },
+      {
+        "operator": "pv.h2",
+        "axis": "m",
+        "start": 100,
+        "stop": 150
+      },
+      {
+        "operator": "pv.h3",
+        "axis": "m",
+        "start": 150,
+        "stop": 200
+      },
+      {
+        "operator": "pv.h4",
+        "axis": "m",
+        "start": 200,
+        "stop": 250
+      },
+      {
+        "operator": "pv.h5",
+        "axis": "m",
+        "start": 250,
+        "stop": 300
+      },
+      {
+        "operator": "pv.h6",
+        "axis": "m",
+        "start": 300,
+        "stop": 350
+      },
+      {
+        "operator": "pv.h7",
+        "axis": "m",
+        "start": 350,
+        "stop": 400
+      }
+    ],
+    "o_proj": [
+      {
+        "operator": "o_proj",
+        "start": 0,
+        "stop": 1024
+      }
+    ],
+    "ffn_mod": [
+      {
+        "operator": "ffn_mod",
+        "start": 0,
+        "stop": 3072
+      }
+    ],
+    "gate_up_proj": [
+      {
+        "operator": "gate_proj",
+        "start": 0,
+        "stop": 4096
+      },
+      {
+        "operator": "up_proj",
+        "start": 4096,
+        "stop": 8192
+      }
+    ],
+    "down_proj": [
+      {
+        "operator": "down_proj",
+        "start": 0,
+        "stop": 1024
+      }
+    ]
+  }
+}
