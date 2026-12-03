@@ -7,10 +7,10 @@ Usage: bash v2/scripts/run_phaseq_block.sh [--compare] OUT [--samples DIR]
           [--sim vcs|iverilog|verilator] [--gbps N] [--profile NAME]
           [--pv-layout paired|serial] [--prepare-only]
 
-Run the 10x128 array on the complete Expert block GEMM suite. The default
+Run the 10x256 array on the complete Expert block GEMM suite. The default
 capture is data/2026-12-01_phaseQ_block-bg/candidates/expert (manifest.json
 and nine NPZ files). Default settings are VCS, 16 GB/s, paired PV and all
-three profiles. OUT must be a new directory. With --compare, both arrays
+three profiles. OUT must be a new directory. With --compare, the historical 8x256 and 10x128 arrays
 use the same settings and write OUT/{8x256,10x128}/block.csv plus
 OUT/comparison.csv. A speedup above 1 favors 10x128.
 HELP
@@ -24,7 +24,7 @@ out=$1
 shift
 sim_dir="$(cd "$(dirname "$0")/../sim/soft16" && pwd)"
 if (( ! compare )); then
-    exec python3 "$sim_dir/phaseq_expert.py" "$@" --block --array 10x128 --out "$out"
+    exec python3 "$sim_dir/phaseq_expert.py" "$@" --block --array 10x256 --out "$out"
 fi
 
 mkdir -p "$(dirname "$out")"

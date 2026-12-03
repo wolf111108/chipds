@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash v2/scripts/run_phaseq_linear.sh [--compare] OUT [--samples DIR] [--array 8x256|10x128] [--sim vcs|iverilog|verilator] [--gbps N]"
+    echo "Usage: bash v2/scripts/run_phaseq_linear.sh [--compare] OUT [--samples DIR] [--array 8x256|10x128|10x256] [--sim vcs|iverilog|verilator] [--gbps N]"
 }
 compare=0
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi

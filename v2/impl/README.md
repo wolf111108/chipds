@@ -10,7 +10,7 @@ bash v2/scripts/route_standalone_core.sh --window-snapshot --postroute-opt build
 bash v2/scripts/route_standalone_core.sh --window-serial --postroute-opt build/gate-serial-200m
 ```
 
-两组都实现 `v2_gemm_core`，器件为 `xc7vx690tffg1761-2`，P10/C128/K_MAX768、64 路输出、`RESIDENT_TILES=2`、`IA_WINDOW_WRITE=1`。对齐 16 个 K 行的 IA 写口为 1,280 bit，W 单行写口为 512 bit。每个 ping/pong 半区保留 16,384 行 IA 和 4,096 行 W，分别容纳 160 KiB 与 256 KiB。两个配置共同启用 `V2_SOFT16_PLANE` 和裸核物理写口缓冲 `V2_BARE_L64_WRITE_BUFFERS`。双 ACC 额外启用 `V2_ACC_SNAPSHOT`，每个 PE 有 16 bit 结果快照。综合后检查 IA 写口宽度、215 个乘法 DSP 和 BRAM 容量下限。每两个 token 共用 42 个 2×3 pack 和一个 2×2 尾组。两次实现即可覆盖这组硬件对照，BG 稀疏率和 W 重载次数由[功能回放](../sim/soft16/README.md)选择。
+两组都实现 `v2_gemm_core`，器件为 `xc7vx690tffg1761-2`，P10/C256/K_MAX768、64 路输出、`RESIDENT_TILES=2`、`IA_WINDOW_WRITE=1`。对齐 16 个 K 行的 IA 写口为 1,280 bit，W 单行写口为 1,024 bit。每个 ping/pong 半区保留 16,384 行 IA 和 4,096 行 W，分别容纳 160 KiB 与 512 KiB。两个配置共同启用 `V2_SOFT16_PLANE` 和裸核物理写口缓冲 `V2_BARE_L64_WRITE_BUFFERS`。双 ACC 额外启用 `V2_ACC_SNAPSHOT`，每个 PE 有 16 bit 结果快照。综合后检查 IA 写口宽度、425 个乘法 DSP 和 BRAM 容量下限。每两个 token 共用 85 个 2×3 DSP pack，尾列走逻辑乘法。两次实现即可覆盖这组硬件对照，BG 稀疏率和 W 重载次数由[功能回放](../sim/soft16/README.md)选择。
 
 OOC 单时钟约束为 5.000 ns，uncertainty 为 0.200 ns，输入和输出延迟均为 max 1.000 ns、min 0.000 ns。以 `config.txt` 确认宏和参数，以 `source_revision.txt` 确认源码版本。旧窄写口裸核 `66a39ff` 的 WNS +0.104 ns、WHS +0.049 ns 仅适用于该次实现。
 
@@ -25,7 +25,7 @@ bash v2/scripts/run_route.sh --registered-window-snapshot
 bash v2/scripts/run_route.sh --registered-window-snapshot build/control-8x256 8 256 768 5.000
 ```
 
-下文归档的历史时序和资源结果适用于各自标明的提交及旧阵列。本分支的 10×128 时序和资源需要重新布局布线。
+下文归档的历史时序和资源结果适用于各自标明的提交及旧阵列。本分支的 10×256 时序和资源以新布局布线报告为准。
 
 | 运行结果 | 查看内容 |
 |---|---|

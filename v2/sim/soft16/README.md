@@ -1,6 +1,38 @@
 # Soft16 GEMM 仿真
 
-## 10×128 SmolVLA Expert block 回放
+## 10×256 Expert block 三配置测试
+
+在仓库根目录执行，默认依次测试实采 SmolVLA Expert 和合成 π₀.₅ Expert，各跑三组消融。物理阵列固定 P10/C256，L64 每平面排出 40 拍。安装 Python 3、NumPy 并加载 VCS，或用 `--sim verilator` / `--sim iverilog`。输出目录须为新目录。
+
+```bash
+bash v2/scripts/run_experts_10x256.sh build/experts-10x256 --sim vcs
+# 单测合成 π₀.₅，自定义实际送入注意力的前缀 KV 长度
+bash v2/scripts/run_experts_10x256.sh build/pi05-prefix512 --workload pi05 --prefix-tokens 512
+# 单测原始采样目录
+bash v2/scripts/run_experts_10x256.sh build/smol-10x256 --workload smolvla --samples /path/to/candidates/expert
+```
+
+默认 `--gbps 16`，5 ns/拍。三组按顺序为稠密串行排出 `dense_l64`、BG 跳过串行排出 `skip_l64`、BG 跳过 + ACC snapshot + 宽 IA 写口 + 权重复用 `skip_l64_snapshot_reuse`。各配置读取相同输入，周期覆盖本组首拍装载至末拍排空。两个模型各自输出 `block.csv`（总周期、GOPS、加速比）、`operators.csv` 与 `groups.csv`。加 `--prepare-only` 可只生成输入、核对所有整数结果和逐平面向量。需要板级资源时使用 `bash v2/scripts/run_route.sh --registered-window-snapshot build/route-10x256`。
+
+**SmolVLA** 默认读取 `data/2026-12-01_phaseQ_block-bg/candidates/expert/` 的 manifest 和九份原始 NPZ，逐项校验 SHA256。沿用此前的 Q/K/V 和 Gate/Up 拼接、paired PV，以及 head 0 实测周期乘 15 头的口径。BG 按 10 个 token 重新统计。
+
+**π₀.₅** 采用 OpenPI 的 `pi05=True`、`gemma_300m`，batch=1，取一个 Expert block 和一个去噪步。设前缀槽位数为 F，总 KV 长度 S=F+50。默认 F=968，代表 3 张 224×224 图像、14×14 patch、200 个文本/状态槽位的定长填充场景。`--prefix-tokens` 可改成部署时保留的长度。[Expert 配置与 block](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/models/gemma.py) · [图像及 prompt 配置](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/models/pi0_config.py) · [前缀缓存与去噪](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/models/pi0.py)
+
+| Block 内 GEMM | M | K | N | 调用与映射 |
+|---|---:|---:|---:|---|
+| Attention / FFN 的 adaRMS 条件投影 | 1 | 1024 | 3072 | 共用时间向量，独立权重，各一次 |
+| Q、K、V 投影 | 50 | 1024 | 2048、256、256 | 同一 IA，拼接 N=2560 |
+| QK | 50 | 256 | S | 8 个 Q 头分别回放，共用一个 K；INT8 RHS 双 W4 pass |
+| PV | 50 | S | 256 | 8 个概率矩阵分别回放，共用一个 V；低高半字节并排 |
+| O 投影 | 50 | 2048 | 1024 | 一次 |
+| Gate、Up 投影 | 50 | 1024 | 4096、4096 | 同一 IA，拼接 N=8192 |
+| Down 投影 | 50 | 4096 | 1024 | 一次 |
+
+共 25 个逻辑矩阵乘法，融合后 22 个作业。默认合计 **1,079,853,056 MAC**。本项为定点架构实验，线性层及条件投影采用 A8/W4，QK/PV 采用 A8/A8。块外的动作输入/输出投影、共享时间 MLP、最终归一化，以及 softmax 等非 GEMM 运算单独计量。每个算子输入独立合成，刻意保留共享 IA、单头 KV 缓存和两处调制的共享条件；这些数据用于周期测量，与官方权重和真实轨迹有别。
+
+π₀.₅ 默认种子为 `20261203`，可通过 `--seed` 修改。左操作数的一个 BG 为固定 K、连续最多 10 个有效行、一个 2-bit bipolar 平面；右操作数在固定 K 上按连续 10 个输出列同样生成。每个张量对全部有效组/平面合计精确 50% 全零，尾组只在有效 lane 上生成数据；负数最低平面按 RTL 的 +1 修正。右操作数的 50% 用于定义输入分布，跳过逻辑依据左操作数。每头 PV 使用非负合成概率码。原始 A、B、INT32 golden、哈希及逐平面实测率写入 `pi05/inputs/`，无需下载模型权重。
+
+## 历史 8×256 / 10×128 对照
 
 在仓库根目录加载原有 Python/NumPy 与 VCS 环境。脚本默认读取 `data/2026-12-01_phaseQ_block-bg/candidates/expert/` 中的 `manifest.json` 和九份 NPZ。样本放在其他位置时，追加 `--samples DIR`。
 
@@ -8,8 +40,8 @@
 # 两种阵列使用同一份实采输入，比较全部三组配置
 bash v2/scripts/run_phaseq_block.sh --compare build/phaseq-array-ab --sim vcs --gbps 16
 
-# 仅运行新阵列
-bash v2/scripts/run_phaseq_block.sh build/phaseq-10x128 --sim vcs --gbps 16
+# 复现单独的 10×128 回放
+python3 v2/sim/soft16/phaseq_expert.py --block --array 10x128 --out build/phaseq-10x128 --sim vcs --gbps 16
 ```
 
 支持 `--prepare-only` 单独核对输入哈希、重新分组的 BG 跳过率、整数矩阵乘法和逐平面向量。每次运行使用新输出目录。仿真器也可选 `--sim iverilog` 或 `--sim verilator`。

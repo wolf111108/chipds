@@ -75,9 +75,9 @@ proc implement {v2 p c k period {top v2_gemm_core} {row_drain_lanes 0} {acc_plac
     if {$window_write && (!$soft16 || $row_drain_lanes != 64)} {
         error "Window replay requires the soft16 core with 64 drain lanes"
     }
-    set soft16_shape [expr {($p == 10 && $c == 128) || ($p == 8 && $c == 256)}]
+    set soft16_shape [expr {($p == 10 && $c in {128 256}) || ($p == 8 && $c == 256)}]
     if {$soft16 && (!$soft16_shape || $k != 768 || $row_drain_lanes ni {32 64})} {
-        error "soft16 supports 10x128 and 8x256 with K_MAX=768 and 32 or 64 drain lanes"
+        error "soft16 supports 10x256, 10x128 and 8x256 with K_MAX=768 and 32 or 64 drain lanes"
     }
     set impl_scripts [list [file join $v2 impl route.tcl] [file join $v2 impl setup_endpoints.tcl]]
     if {$window_profile eq "snapshot"} {

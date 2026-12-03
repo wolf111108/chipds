@@ -1,5 +1,7 @@
 # chipds — BSC + DSP packing + PoT
 
+10×256 的 SmolVLA 与 π₀.₅ Expert 三组消融命令见 [Soft16 测试说明](v2/sim/soft16/README.md)。
+
 ## VC709 稀疏 GEMM v2
 
 [v2 实现与复现说明](v2/README.md)包含 3 MiB 片上操作数缓冲、按 16 个 K 检测的单平面稀疏计算核、功能仿真和 Vivado OOC 入口。

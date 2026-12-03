@@ -166,14 +166,14 @@ def fused_entry(name, members):
                 episode_lhs_skip=first.get('episode_lhs_skip'))
 
 
-def pack_skip_rates(a, p):
+def pack_skip_rates(a, p, bits=8):
     """Zero fraction per physical BG plane after regrouping captured token rows."""
     m, k = a.shape
     rows = np.pad(a, ((0, -m % p), (0, 0))).reshape(-1, p, k)
     negative = rows < 0
     magnitude = np.where(negative, ~rows, rows)
     rates = []
-    for plane in range(4):
+    for plane in range(bits // 2):
         live = ((magnitude >> (2*plane)) & 3) != 0
         if plane == 0:
             live |= negative  # the bipolar encoding adds one to negative low digits

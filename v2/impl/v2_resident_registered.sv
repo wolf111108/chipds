@@ -8,7 +8,7 @@
 module v2_resident_registered #(
 `ifdef V2_SOFT16_PLANE
     parameter integer P = 10,
-    parameter integer C = 128,
+    parameter integer C = 256,
 `else
     parameter integer P = 8,
     parameter integer C = 256,

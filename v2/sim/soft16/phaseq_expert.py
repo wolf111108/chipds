@@ -123,9 +123,11 @@ def report_pv_comparison(out, entries, c=C, profiles=PROFILES):
     save_csv(out/'pv_comparison.csv', rows)
 
 
-def report_block(out, entries, block, rate, fused=False, p=P, c=C, profiles=PROFILES):
+def report_block(out, entries, block, rate, fused=False, p=P, c=C, profiles=PROFILES, *,
+                 expected_jobs=None, attention_heads=None, attention_method='head0_rtl_times_manifest_heads',
+                 layers=LAYERS):
     results = []
-    expected = {*LINEAR_GROUPS, 'qk', 'pv'} if fused else set(OPERATORS)
+    expected = expected_jobs if expected_jobs is not None else ({*LINEAR_GROUPS, 'qk', 'pv'} if fused else set(OPERATORS))
     for profile in profiles:
         ops = [r for r in entries if r['profile'] == profile]
         if len(ops) != len(expected) or {r['operator'] for r in ops} != expected:
@@ -133,17 +135,17 @@ def report_block(out, entries, block, rate, fused=False, p=P, c=C, profiles=PROF
         cycles = sum(r['op_cycles'] for r in ops)
         macs = sum(r['logical_macs'] for r in ops)
         measured = rates(macs, cycles)
-        pv = next(r for r in ops if r['operator'] == 'pv')
+        pv = next(r for r in ops if r['operator'].split('.')[0] == 'pv')
         issues = sum(r['sample_issues']*r['matrix_instances'] for r in ops)
         slots = sum(r['sample_mapped_slots']*r['matrix_instances'] for r in ops)
         row = dict(profile=profile, array_rows=p, array_cols=c, linear_layout='fused' if fused else 'separate',
-                   pv_layout=pv['rhs_layout'], attention_method='head0_rtl_times_manifest_heads',
-                   attention_heads=pv['matrix_instances'], sampled_block=block, input_gbps=rate, clock_mhz=1000/CLOCK_PERIOD_NS,
+                   pv_layout=pv['rhs_layout'], attention_method=attention_method,
+                   attention_heads=attention_heads or pv['matrix_instances'], sampled_block=block, input_gbps=rate, clock_mhz=1000/CLOCK_PERIOD_NS,
                    issues=issues, **utilization(issues, slots, cycles, p, c),
                    block_cycles=cycles, block_macs=macs, block_latency_ms=measured['latency_ms'],
                    gmac_s=measured['gmac_s'], gops=measured['gops'],
-                   layers=LAYERS, denoise_steps=STEPS, estimated_diffusion_gemm_cycles=cycles*LAYERS*STEPS,
-                   estimated_diffusion_gemm_ms=measured['latency_ms']*LAYERS*STEPS)
+                   layers=layers, denoise_steps=STEPS, estimated_diffusion_gemm_cycles=cycles*layers*STEPS,
+                   estimated_diffusion_gemm_ms=measured['latency_ms']*layers*STEPS)
         results.append(row)
     by_profile = {r['profile']: r['block_cycles'] for r in results}
     for row in results:
@@ -152,7 +154,7 @@ def report_block(out, entries, block, rate, fused=False, p=P, c=C, profiles=PROF
             row[key] = by_profile[name] / cycles if name in by_profile else None
         print(f"{row['profile']}: {cycles:,} cycles/block, {row['block_latency_ms']:.6f} ms, "
               f"{row['gops']:.3f} GOPS, "
-              f"{row['estimated_diffusion_gemm_ms']:.4f} ms / 16 x 10", flush=True)
+              f"{row['estimated_diffusion_gemm_ms']:.4f} ms / {layers} x {STEPS}", flush=True)
     save_csv(out / 'block.csv', results)
 
 
@@ -218,14 +220,36 @@ def compare_arrays(out):
     save_csv(out/'comparison.csv', rows)
 
 
+def run_operator(out, source, directory, entry, sources, op, layout, profiles, rate, sim, p, c, runs, prepare_only):
+    array = f'{p}x{c}'
+    groups = prepare(source, directory, entry, paired=(layout == 'paired'), members=sources, p=p, c=c)
+    write_json(directory/'groups.json', groups)
+    if prepare_only:
+        return [], []
+    parts = []
+    for group in groups:
+        k = group['k']
+        for profile in profiles:
+            wide_snapshot = profile == PROFILES[2]
+            key = wide_snapshot
+            if key not in runs:
+                build = out / 'compile' / f"{array}-{'snapshot' if wide_snapshot else 'row'}"
+                build.mkdir(parents=True)
+                runs[key] = compile_replay(build, k, LANES, sim, ia_window=wide_snapshot, snapshot=wide_snapshot, p=p, c=c)
+            print(f"  {profile} K={k}, {group['tiles']} tiles", flush=True)
+            metrics = replay(directory / f'k{k}', group, profile, rate, runs[key], p, c)
+            parts.append(dict(operator=op, profile=profile, rhs_layout=layout, **metrics))
+    return parts, report_operator(entry, parts, layout, p, c, profiles)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--samples', type=Path, default=SAMPLES, help='expert directory containing manifest.json')
     parser.add_argument('--out', type=Path, help='new output directory')
     parser.add_argument('--sim', choices=('vcs', 'iverilog', 'verilator'), default='vcs')
     parser.add_argument('--gbps', type=int, default=16, help='shared IA + RHS input GB/s (decimal)')
-    parser.add_argument('--array', choices=('8x256', '10x128'),
-                        help='physical P x C (default: 10x128 for --block, 8x256 for legacy suites)')
+    parser.add_argument('--array', choices=('8x256', '10x128', '10x256'),
+                        help='physical P x C (default: 10x256 for --block, 8x256 for legacy suites)')
     parser.add_argument('--block', action='store_true',
                         help='complete Expert block GEMMs: shared-IA projections, QK and PV (paired by default)')
     parser.add_argument('--profile', choices=PROFILES, action='append',
@@ -249,7 +273,7 @@ def main():
     if not args.block and not args.operator and not args.pv_layout and not linear:
         linear = 'fused'
     default_dir = f'phaseq-linear-{linear}' if linear else 'phaseq-expert-l64'
-    array = args.array or ('10x128' if args.block else '8x256')
+    array = args.array or ('10x256' if args.block else '8x256')
     p, c = map(int, array.split('x'))
     profiles = tuple(profile for profile in PROFILES if not args.profile or profile in args.profile)
     if args.block:
@@ -286,25 +310,12 @@ def main():
         instances(entry)
         print(f"{op} ({layout}): M,K,N={entry['m']},{entry['k']},{entry['n']} — preparing", flush=True)
         directory = out / op / layout if compare else out / op
-        groups = prepare(source, directory, entry, paired=(layout == 'paired'), members=sources, p=p, c=c)
-        write_json(directory/'groups.json', groups)
+        parts, rows = run_operator(out, source, directory, entry, sources, op, layout, profiles,
+                                   args.gbps, args.sim, p, c, runs, args.prepare_only)
         if args.prepare_only:
             continue
-        parts = []
-        for group in groups:
-            k = group['k']
-            for profile in profiles:
-                wide_snapshot = profile == PROFILES[2]
-                key = wide_snapshot
-                if key not in runs:
-                    build = out / 'compile' / f"{array}-{'snapshot' if wide_snapshot else 'row'}"
-                    build.mkdir(parents=True)
-                    runs[key] = compile_replay(build, k, LANES, args.sim, ia_window=wide_snapshot, snapshot=wide_snapshot, p=p, c=c)
-                print(f"  {profile} K={k}, {group['tiles']} tiles", flush=True)
-                metrics = replay(directory / f'k{k}', group, profile, args.gbps, runs[key], p, c)
-                parts.append(dict(operator=op, profile=profile, rhs_layout=layout, **metrics))
         all_parts.extend(parts)
-        all_operators.extend(report_operator(entry, parts, layout, p, c, profiles))
+        all_operators.extend(rows)
         save_csv(out/'groups.csv', all_parts)
         save_csv(out/'operators.csv', all_operators)
     if args.prepare_only:
