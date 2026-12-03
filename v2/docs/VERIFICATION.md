@@ -1903,6 +1903,23 @@ TDM 折半后跨 pack 的 digit 分发成为新的关键路径。
 WHS 恰为 0.000 ns 属边界通过，未做重跑重复性验证。
 [10×128 板级快照原始报告](evidence/registered_snapshot_10x128_48844ae/README.md)
 
+### 10×256 + 160 B IA 窗口 + 24-bit 解耦半区的板级 200 MHz：`serial` 与 `snapshot` 均收敛
+
+`95193bd` 将 `HALF_BUFFERS` 的 `compute_bank` 扩为 24 bit（独立 `W_half` / `IA_half`）以支持无窗口上限的跨头 KV 驻留复用；首次 10×256 板级布线中 `serial` 通过（WNS `+0.025 ns`），`snapshot` 因 `u_mm_tile_ram_act → remaining_q`（5 级 10-token 归约，`−0.391 ns`）与 `drain_start → 40,960 drain_q` 组合扇出（120 条违例，`−0.157 ns`）未收敛。`af5acbf` 为 IA BRAM 开启硬核输出寄存级（两级零气泡预取）并将 `snapshot` 经核内寄存与 55 个 `2×24` 局部副本二级扇出后，两组均在 5.000 ns 下**一次布线收敛**（0 路由错误、0 DRC 错误、setup/hold/脉宽失败端点全 0）：
+
+| 指标 | 10×256 `serial`（`af5acbf`） | 10×256 `snapshot`（`af5acbf`） |
+| --- | ---: | ---: |
+| WNS / WHS（ns） | **+0.099 / 0.000** | **+0.166 / 0.000** |
+| 可布 / 已布通 | 136,974 / 136,974 | 178,273 / 178,273 |
+| Slice LUT / FF | **72,466 / 100,425**（16.73 % / 11.59 %） | **91,166 / 141,506**（21.04 % / 16.33 %） |
+| Block RAM Tile / DSP48E1 | **328 / 425**（22.31 % / 11.81 %） | **328 / 425**（22.31 % / 11.81 %） |
+| `drain_q` 快照银行（40,960 FF） | — | setup to/from **+0.563 / +0.945**，hold **+0.047 / +0.047** |
+
+同源码在 π₀.₅ Expert 单 block（合成 BG50、16 GB/s、968 前缀槽位、8 头 MQA 沿 `M=400` 跨头共享 KV）上的 42 组 VCS 记分板全部通过：KV `weight_bytes` 削减 **87.50 %**（`4,182,016 → 522,752 B`），`dense_l64` / `skip_l64` / `skip_l64_snapshot_reuse` 分别为 **2,378,378 / 1,326,666 / 1,119,834 拍**（200 MHz 下 `5.599 ms`、等效吞吐 **385.72 GOPS**、相对同口径 dense **2.1239×**）。
+
+**引用限制**：时序与资源来自 VC709 板级寄存顶层 `v2_resident_registered`（含夹具逻辑，不含外部 DDR/真实 IO，不可与裸核 OOC 混用；`output` 组 WHS 为 `0.000 ns`）；π₀.₅ 吞吐来自 `BG_PE_BEHAVIORAL` 行为 RTL 回放的等效 dense GOPS。
+[10×256 板级 200 MHz 原始报告](evidence/registered_window_10x256_af5acbf/README.md) · [π₀.₅ MQA 回放原始结果](evidence/pi05_bg50_mqa_10x256_af5acbf/README.md)
+
 ## 对照仓库 RTL 规范
 
 设计采用单时钟、同步高复位、单模块文件、具名参数与端口、双语文件头及 Author: wolf111108。SRAM、乘积载荷和指数表由所有权及有效位限定访问。两个 DSP48E1 wrapper 隔离器件原语和仿真模型。可综合核心中没有参数扫描、指令译码、异常状态和运行时错误检查；有效配置、命令互斥、bank 归属由外围遵守，验证环境检查这些前提。
