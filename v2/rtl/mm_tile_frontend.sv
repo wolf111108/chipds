@@ -83,7 +83,11 @@ module mm_tile_frontend #(
     assign capture_k_last = k_last;
 `endif
 
-    // RAM outputs hold one lookahead window while the previous window issues.
+    // RAM outputs hold lookahead windows while the previous window issues.
+    reg                  fetching_q;
+    reg [WINDOW_AW-1:0]  fetch_window_q;
+    reg                  s1_valid_q;
+    reg [WINDOW_AW-1:0]  s1_window_q;
     reg                  pref_valid_q;
     reg [WINDOW_AW-1:0]  pref_window_q;
     wire                 pref_last = (pref_window_q == last_window_q);
@@ -115,12 +119,18 @@ module mm_tile_frontend #(
     wire        can_replace = !window_valid_q ||
                               !(multiple_set4(active_quads) || (|multiple_in_quad));
     wire        take_pref = pref_valid_q && can_replace;
-    wire        read_a = start || (take_pref && !pref_last);
+    wire        s2_ready = !pref_valid_q || take_pref;
+    wire        take_s1 = HALF_BUFFERS ? (s1_valid_q && s2_ready) : 1'b0;
+    wire        s1_ready = !s1_valid_q || take_s1;
+    wire        fetch_last = (fetch_window_q == last_window_q);
+    wire        read_a = HALF_BUFFERS ? (start || (fetching_q && !fetch_last && s1_ready))
+                                      : (start || (take_pref && !pref_last));
     localparam integer A_RAM_AW = HALF_BUFFERS ? 10 : WINDOW_AW;
     localparam integer A_DEPTH = HALF_BUFFERS ? 1024 : WINDOW_COUNT;
     localparam integer W_DEPTH = HALF_BUFFERS ? 4096 : K_MAX;
     wire [PAIR_W-1:0] read_cmd = start ? run_bank : bank_q;
-    wire [WINDOW_AW-1:0] next_window = start ? '0 : pref_window_q + 1'b1;
+    wire [WINDOW_AW-1:0] next_window = start ? '0
+        : (HALF_BUFFERS ? (fetch_window_q + 1'b1) : (pref_window_q + 1'b1));
     wire [A_RAM_AW-1:0] write_a_window = A_RAM_AW'(act_addr >> 4);
     wire [A_RAM_AW-1:0] read_a_window;
     wire [A_BANK_W-1:0] read_a_bank;
@@ -201,7 +211,8 @@ module mm_tile_frontend #(
                 reg [3*P-1:0]  digit_q;
                 reg [P-1:0]    sign_q;
                 mm_tile_ram #(
-                    .WIDTH(8*P), .K_MAX(A_DEPTH), .K_AW(A_RAM_AW), .BANK_BITS(A_BANK_W)
+                    .WIDTH(8*P), .K_MAX(A_DEPTH), .K_AW(A_RAM_AW),
+                    .BANK_BITS(A_BANK_W), .OUT_REG(HALF_BUFFERS)
                 ) u_mm_tile_ram_act (
                     .clk(clk),
                     .wr_en(ia_write_enable[lane/4] && (IA_WINDOW_WRITE || (4'(act_addr) == 4'(lane)))),
@@ -209,7 +220,7 @@ module mm_tile_frontend #(
                     .wr_addr(ia_write_row[lane/4][A_RAM_AW-1:0]),
                     .wr_data(ia_write_data[lane/4][DATA_BIT +: 8*P]),
                     .rd_en(read_a), .rd_bank(read_a_bank), .rd_addr(read_a_window),
-                    .rd_data(act_row)
+                    .out_en(take_s1), .rd_data(act_row)
                 );
                 for (token=0; token<P; token=token+1) begin : g_token
                     wire [7:0] a = act_row[8*token +: 8];
@@ -318,7 +329,8 @@ module mm_tile_frontend #(
                 .clk(clk), .wr_en(wr_en_q), .wr_bank(wr_row_q[W_ADDR_W +: W_BANK_W]),
                 .wr_addr(wr_row_q[W_ADDR_W-1:0]), .wr_data(data_q),
                 .rd_en(rd_en_q), .rd_bank(rd_row_q[W_ADDR_W +: W_BANK_W]),
-                .rd_addr(rd_row_q[W_ADDR_W-1:0]), .rd_data(issue_weight[128*g +: WIDTH])
+                .rd_addr(rd_row_q[W_ADDR_W-1:0]), .out_en(1'b1),
+                .rd_data(issue_weight[128*g +: WIDTH])
             );
         end
     end else begin : g_w_direct
@@ -333,7 +345,7 @@ module mm_tile_frontend #(
                 .wr_en(weight_we), .wr_bank(weight_bank),
                 .wr_addr(weight_addr), .wr_data(weight_data),
                 .rd_en(schedule), .rd_bank(read_half),
-                .rd_addr(read_row), .rd_data(issue_weight)
+                .rd_addr(read_row), .out_en(1'b1), .rd_data(issue_weight)
             );
     end
 
@@ -341,14 +353,29 @@ module mm_tile_frontend #(
     // slot with the W port disabled. Prefetch overlaps mask consumption.
     always @(posedge clk) begin
         if (valid_rst) begin
+            fetching_q <= 1'b0;
+            s1_valid_q <= 1'b0;
             pref_valid_q <= 1'b0;
             window_valid_q <= 1'b0;
             issue_valid <= 1'b0;
             last_scheduled_q <= 1'b0;
             frontend_done <= 1'b0;
         end else begin
-            if (read_a || take_pref)
-                pref_valid_q <= read_a;
+            if (HALF_BUFFERS) begin
+                if (start)
+                    fetching_q <= 1'b1;
+                else if (fetch_last)
+                    fetching_q <= 1'b0;
+                if (read_a || take_s1)
+                    s1_valid_q <= read_a;
+                if (take_s1 || take_pref)
+                    pref_valid_q <= take_s1;
+            end else begin
+                fetching_q <= 1'b0;
+                s1_valid_q <= 1'b0;
+                if (read_a || take_pref)
+                    pref_valid_q <= read_a;
+            end
             if (can_replace)
                 window_valid_q <= pref_valid_q;
             issue_valid <= issue_next;
@@ -366,8 +393,16 @@ module mm_tile_frontend #(
                 last_window_q <= WINDOW_AW'(capture_k_last >> 4);
                 last_lane_q <= 4'(capture_k_last);
             end
-            if (read_a)
+            if (HALF_BUFFERS) begin
+                if (read_a) begin
+                    fetch_window_q <= next_window;
+                    s1_window_q <= next_window;
+                end
+                if (take_s1)
+                    pref_window_q <= s1_window_q;
+            end else if (read_a) begin
                 pref_window_q <= next_window;
+            end
             if (take_pref) begin
                 window_q <= pref_window_q;
                 window_last_q <= pref_last;

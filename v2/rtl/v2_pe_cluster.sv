@@ -24,7 +24,7 @@ module v2_pe_cluster #(
     input  wire [4*NC-1:0]        weight,    // Signed W4 columns at E1, LSB first.
     output wire [2*NC*32-1:0]     sums       // Local ACC32 words, row-major.
 );
-    reg [5:0] digit_e1;
+    (* max_fanout = 16 *) reg [5:0] digit_e1;
     reg [1:0] weight_code_e1, weight_code_e2, weight_code_e3, weight_code_e4;
     reg [4*NC-1:0] magnitude_e1;
     wire [NC-1:0] weight_neg;

@@ -79,7 +79,16 @@ module v2_pe_array #(
             localparam integer RESET_BLOCKS = (C+23)/24;
             wire [RESET_BLOCKS-1:0] cluster_clear;
             wire [RESET_BLOCKS-1:0] cluster_valid_e4;
+`ifdef V2_ACC_SNAPSHOT
+            wire [RESET_BLOCKS-1:0] cluster_snapshot;
+`endif
             for (genvar rb=0; rb<RESET_BLOCKS; rb=rb+1) begin : g_reset_block
+`ifdef V2_ACC_SNAPSHOT
+                (* DONT_TOUCH = "yes" *) reg snapshot_q;
+                always @(posedge clk)
+                    snapshot_q <= !valid_rst && snapshot;
+                assign cluster_snapshot[rb] = snapshot_q;
+`endif
                 if (LOCAL_E4_VALID) begin : g_local_valid
                     // Replica of valid_q[3] at the same edge, for up to eight packs.
                     (* DONT_TOUCH = "yes" *) reg valid_e4_q;
@@ -132,7 +141,7 @@ module v2_pe_array #(
                         // No reset on B: snapshot initializes every bit before first reserve executes.
                         reg signed [15:0] drain_q;
                         always @(posedge clk) begin
-                            if (snapshot)
+                            if (cluster_snapshot[col_base/24])
                                 drain_q <= local_sums[WORD +: 16];
                             else if (shift_col[offset])
                                 drain_q <= from_above[WORD +: 16];

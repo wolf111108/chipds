@@ -139,12 +139,26 @@ module v2_gemm_core #(
     assign drain_active = active_q;
 `endif
     localparam bit OVERLAP_DRAIN = 1;
+    // Stage drain_start before broadcasting snapshot across the PE array;
+    // clear_e5 reaches A three edges after any following compute_start.
+    reg drain_start_q, drain_start_q2;
+    always @(posedge clk) begin
+        if (state_rst) begin
+            drain_start_q <= 1'b0;
+            drain_start_q2 <= 1'b0;
+        end else begin
+            drain_start_q <= drain_start;
+            drain_start_q2 <= drain_start_q;
+        end
+    end
+    wire row_drain_start = drain_start_q2;
     if (ROW_DRAIN_LANES < 2) initial $fatal(1,"snapshot requires vector drain");
 `ifndef V2_SOFT16_PLANE
     initial $fatal(1,"snapshot requires V2_SOFT16_PLANE");
 `endif
 `else
     wire drain_active = core_cs == ST_DRAIN;
+    wire row_drain_start = drain_start;
     localparam bit OVERLAP_DRAIN = 0;
 `endif
 `ifdef V2_SOFT16_PLANE
@@ -264,7 +278,7 @@ module v2_gemm_core #(
         .issue_weight(issue_weight),
         .issue_weight_code((ROW_DRAIN_LANES > 1) ? weight_code_q : 2'b0),
 `ifdef V2_ACC_SNAPSHOT
-        .snapshot(drain_start),
+        .snapshot(drain_start_q),
 `endif
         .shift_reserve(shift_reserve),
         .reserve_group(reserve_group),
@@ -284,7 +298,7 @@ module v2_gemm_core #(
             assign out_acc = out_acc_vec[31:0];
             assign out_fp32 = out_fp32_vec[31:0];
             v2_row_drain #(.P(P), .C(C), .LANES(OUT_LANES)) u_row_drain (
-                .clk(clk), .rst(rst), .start(drain_start),
+                .clk(clk), .rst(rst), .start(row_drain_start),
                 .cfg_we(cfg_we), .cfg_col(cfg_col), .cfg_exp(cfg_exp),
                 .reserve(shift_reserve), .reserve_group(reserve_group),
                 .read_en(), .read_group(drain_group), .read_sums(drain_sums),
