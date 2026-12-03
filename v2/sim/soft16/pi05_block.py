@@ -84,8 +84,8 @@ def generate(source, prefix, seed):
         add('qkv_proj', name, pre_attn, rhs(WIDTH, n, 4), 4)
     keys_t, values = rhs(HEAD_DIM, context, 8), rhs(context, HEAD_DIM, 8)
     for head in range(HEADS):
-        add(f'qk.h{head}', 'qk', bg50(rng, HORIZON, HEAD_DIM, 8), keys_t, 8, head)
-        add(f'pv.h{head}', 'pv', bg50(rng, HORIZON, context, 8, nonnegative=True), values, 8, head)
+        add('qk', 'qk', bg50(rng, HORIZON, HEAD_DIM, 8), keys_t, 8, head)
+        add('pv', 'pv', bg50(rng, HORIZON, context, 8, nonnegative=True), values, 8, head)
     add('o_proj', 'o_proj', bg50(rng, HORIZON, HEADS * HEAD_DIM, 8), rhs(HEADS * HEAD_DIM, WIDTH, 4), 4)
     add('ffn_mod', 'ffn_mod', cond, rhs(WIDTH, 3 * WIDTH, 4), 4)
     pre_ffn = bg50(rng, HORIZON, WIDTH, 8)
@@ -116,7 +116,7 @@ def run_pi05(out: Path, prefix, seed, rate, sim, prepare_only):
     runs, groups, operators = {}, [], []
     for job, keys in jobs.items():
         sources = [records[key] for key in keys]
-        entry = fused_entry(job, sources) if len(sources) > 1 else sources[0]
+        entry = fused_entry(job, sources, p=ROWS) if len(sources) > 1 else sources[0]
         layout = {'qk': 'serial', 'pv': 'paired'}.get(entry['operator'], 'w4')
         print(f"pi05 {job}: M,K,N={entry['m']},{entry['k']},{entry['n']}", flush=True)
         parts, rows = run_operator(out, source, out/job, entry, sources, job, layout, PROFILES,

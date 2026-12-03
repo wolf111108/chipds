@@ -5,8 +5,8 @@ import unittest
 
 import numpy as np
 
-from pi05_block import DEFAULT_PREFIX, HEADS, bg50, block_macs, generate
-from phaseq_vectors import pack_skip_rates
+from pi05_block import COLS, DEFAULT_PREFIX, HEADS, ROWS, bg50, block_macs, generate
+from phaseq_vectors import fused_entry, pack_skip_rates, prepare
 
 
 class Pi05BlockTest(unittest.TestCase):
@@ -27,7 +27,7 @@ class Pi05BlockTest(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)/'inputs'
             m = generate(root, DEFAULT_PREFIX, 23)
-            self.assertEqual((m['kv_tokens'], len(m['operators']), len(m['jobs'])), (1018, 25, 22))
+            self.assertEqual((m['kv_tokens'], len(m['operators']), len(m['jobs'])), (1018, 25, 8))
             self.assertEqual(m['logical_macs'], 1079853056)
             self.assertEqual(block_macs(969) - block_macs(968), 2 * 8 * 50 * 256)
             def tensor(name, field):
@@ -41,6 +41,20 @@ class Pi05BlockTest(unittest.TestCase):
                 for h in range(1, HEADS):
                     np.testing.assert_array_equal(first, tensor(f'{op}.h{h}', 'b_kn'))
                     self.assertFalse(np.array_equal(tensor(f'{op}.h0', 'a_mk'), tensor(f'{op}.h{h}', 'a_mk')))
+                sources = [m['operators'][key] for key in m['jobs'][op]]
+                entry = fused_entry(op, sources, p=ROWS)
+                groups = prepare(root, Path(tmp)/op, entry, paired=(op == 'pv'), members=sources, p=ROWS, c=COLS)
+                self.assertTrue(all(g['reuse_tiles'] == 40 for g in groups))
+                if op == 'pv':
+                    # 40 M-tiles * 48 windows = 1920 > 1024 windows of one IA half-bank.
+                    self.assertEqual([(g['k'], g['tiles'], g['reuse_tiles']) for g in groups],
+                                     [(768, 80, 40), (250, 80, 40)])
+                else:
+                    self.assertEqual([(g['k'], g['tiles'], g['reuse_tiles']) for g in groups],
+                                     [(256, 320, 40)])
+                bad = [dict(sources[0], m=25, lhs_shape=[1, 1, 25, sources[0]['k']]), sources[1]]
+                with self.assertRaisesRegex(ValueError, 'align to P=10'):
+                    fused_entry(op, bad, p=ROWS)
             self.assertEqual(tensor('attn_mod','a_mk').shape, (1, 1024))
             self.assertEqual(tensor('ffn_mod','b_kn').shape, (1024, 3072))
 

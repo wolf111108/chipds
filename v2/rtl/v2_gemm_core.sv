@@ -33,7 +33,7 @@ module v2_gemm_core #(
     localparam integer W_ADDR_W = HALF_BUFFERS ? 12 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
     localparam integer A_BANK_W = RESIDENT_TILES == 1 ? 3 : 1,
     localparam integer W_BANK_W = RESIDENT_TILES == 1 ? 5 : 1,
-    localparam integer PAIR_W = HALF_BUFFERS ? 23 : RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1,
+    localparam integer PAIR_W = HALF_BUFFERS ? 24 : RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1,
     localparam integer OUT_LANES = (ROW_DRAIN_LANES > 1) ? ROW_DRAIN_LANES : 1,
     localparam integer GROUPS = (C + OUT_LANES - 1) / OUT_LANES,
     localparam integer GROUP_W = (GROUPS > 1) ? $clog2(GROUPS) : 1,

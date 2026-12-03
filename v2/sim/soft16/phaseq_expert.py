@@ -306,7 +306,7 @@ def main():
     runs, all_parts, all_operators = {}, [], []
     for op, layout in cases:
         sources = members[op]
-        entry = fused_entry(op, sources) if len(sources) > 1 else sources[0]
+        entry = fused_entry(op, sources, p=p) if len(sources) > 1 else sources[0]
         instances(entry)
         print(f"{op} ({layout}): M,K,N={entry['m']},{entry['k']},{entry['n']} — preparing", flush=True)
         directory = out / op / layout if compare else out / op

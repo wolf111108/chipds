@@ -105,11 +105,11 @@ DSP48E1s implement the packed multiplies.
 | W | 1 MiB | 512 KiB | 12-bit row, 256 W4 per row |
 
 act_bank and weight_bank select the write half independently. compute_bank
-is {half[0], W_base_row[11:0], IA_base_window[9:0]}. IA starts on a 16-row
-boundary. For K rows require 16*IA_base_window+K <= 16384 and W_base_row+K
-<= 4096. Limits apply per half. The driver owns allocation, swaps halves
-after use, and writes the inactive half while the other is computing.
-Both operands for a compute use the same half. A 720 KiB matrix spans batches.
+is {W_half[0], IA_half[0], W_base_row[11:0], IA_base_window[9:0]}. IA starts
+on a 16-row boundary. For K rows require 16*IA_base_window+K <= 16384 and
+W_base_row+K <= 4096. Limits apply per half. The driver owns allocation, may
+keep a stationary W half across arbitrary M tiles while ping-ponging IA halves,
+and writes any inactive half while the other is computing.
 
 Issue one compute with digit_plane=g and 1 <= K=k_last+1 <= 768. Each compute
 clears the 16-bit signed fabric accumulator. The command interface requires a

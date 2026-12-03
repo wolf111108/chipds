@@ -14,11 +14,11 @@ module tb_bw;
     parameter K=`BW_K; // Also used by the registered 8x256 gate fixture.
     integer k=K, ia_windows;
     integer gbps, service, reuse_tiles=1;
-    reg group_loaded=0;
+    reg first_ready_logged=0;
     reg clk=0, rst=1;
     always #2.5 clk=~clk;
     reg cfg_we=0, compute=0, drain=0;
-    reg [22:0] compute_bank=0;
+    reg [23:0] compute_bank=0;
     reg first_tile=0, skip_enable=0;
     reg [1:0] digit_plane=0;
     reg [COL_W-1:0] cfg_col=0;
@@ -31,12 +31,13 @@ module tb_bw;
     reg [9:0] tile_addr=0;
     `ifdef BW_IA_WINDOW
     localparam IA_WINDOW = 1;
-    reg weight_write=0;
+    reg weight_write=0, weight_tile_bank=0;
     reg [13:0] ia_write_k=0;
     reg [16*IA_BITS-1:0] act_data=0;
     `else
     localparam IA_WINDOW = 0;
     wire weight_write = act_we;
+    wire weight_tile_bank = tile_bank;
     wire [9:0] ia_write_k = tile_addr;
     reg [IA_BITS-1:0] act_data=0;
     `endif
@@ -60,19 +61,19 @@ module tb_bw;
 `ifndef BW_NETLIST
         #(.P(P),.C(C),.K_MAX(768),.ROW_DRAIN_LANES(LANES),.RESIDENT_TILES(2),.IA_WINDOW_WRITE(IA_WINDOW))
 `endif
-        core(.weight_we(weight_write),.weight_bank(tile_bank),.act_bank(tile_bank),.weight_addr(12'(tile_addr)),
+        core(.weight_we(weight_write),.weight_bank(weight_tile_bank),.act_bank(tile_bank),.weight_addr(12'(tile_addr)),
         .act_addr(14'(ia_write_k)),.k_last(10'(k-1)),.cfg_exp(7'd0),.weight_code(digit_plane),
         .out_ready(sink_ready),.out_acc(),.out_fp32(),.*);
 `endif
 
     bit trace_pv_windows;
     initial trace_pv_windows = $test$plusargs("pv_windows");
-    integer cycle=0, issues=0, beats=0, tiles, first_edge=0, loaded=0,released=0;
+    integer cycle=0, issues=0, beats=0, tiles, first_edge=0, ia_loaded=0, w_loaded=0, released=0;
     integer act_fd, weight_fd, golden, result, mode, target_issues;
     integer completed_planes=0, drained=0;
     integer compute_cycles=0, drain_cycles=0, load_only=0, control=0;
     integer load_compute=0, load_drain=0, load_service_cycles=0;
-    integer ia_writes=0, writes=0, active_bank=0;
+    integer ia_writes=0, writes=0, active_a_bank=0, active_w_bank=0;
     reg computing=0, draining=0, serving=0;
     reg [32*LANES-1:0] acc_ref,fp_ref;
     integer issues_while_draining=0, beats_while_computing=0;
@@ -104,20 +105,22 @@ module tb_bw;
         end
         if (compute && cmd_ready) begin
             computing=1;
-            active_bank=compute_bank[22];
+            active_w_bank=compute_bank[23];
+            active_a_bank=compute_bank[22];
         end
         if (drain && cmd_ready) draining=1;
-        if ((act_we || weight_write) && computing && tile_bank==active_bank)
+        if (computing && ((act_we && tile_bank==active_a_bank) ||
+                          (weight_write && weight_tile_bank==active_w_bank)))
             $fatal(1,"active bank write");
         if (act_we) begin
             if (IA_WINDOW && ia_write_k%16 != 0) $fatal(1,"unaligned IA window");
             ia_writes++;
+            if (ia_writes%(IA_WINDOW ? ia_windows : k) == 0) ia_loaded++;
         end
         if (weight_write) begin
             writes++;
-            if (!IA_WINDOW && tile_addr==k-1) loaded++;
+            if (writes%k == 0) w_loaded++;
         end
-        if (group_loaded) loaded+=reuse_tiles;
         if (first_edge>0 && cycle>=first_edge && (drained<tiles*4 || drain_done)) begin
 `ifndef V2_ACC_SNAPSHOT
             if (computing && draining) $fatal(1,"overlapping core commands");
@@ -143,7 +146,7 @@ module tb_bw;
         end
         if (tiles==2 && (cycle%512==0 || drain_done))
             $display("REPLAY cycle=%0d loaded=%0d computed=%0d drained=%0d issues=%0d beats=%0d",
-                     cycle,loaded,completed_planes,drained,issues,beats);
+                     cycle,ia_loaded,completed_planes,drained,issues,beats);
         if (issue_valid) issues=issues+1;
         if (out_valid && sink_ready) begin
             if (out_lane_mask !== {LANES{1'b1}} || out_last !== (beats%BEATS==BEATS-1))
@@ -156,10 +159,11 @@ module tb_bw;
         end
         // Observe after the scoreboard and cycle counters update on this edge.
         if (trace_pv_windows && first_edge>0 &&
-            ((group_loaded && loaded==reuse_tiles) || (drain_done && drained%4==0)))
+            ((!first_ready_logged && ia_loaded>=1 && w_loaded>=1) || (drain_done && drained%4==0)))
             $display("PV_POINT %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d %0d",
                      drained/4, cycle, issues, beats, compute_cycles, drain_cycles, compute_drain,
                      load_only, control, ia_writes, writes, load_service_cycles, drained);
+        if (first_edge>0 && ia_loaded>=1 && w_loaded>=1) first_ready_logged=1;
     end
     initial begin
         wait(first_edge>0);
@@ -168,53 +172,64 @@ module tb_bw;
     end
     `ifdef BW_IA_WINDOW
     task automatic fill_banks;
-        integer t, row, ia_window_idx, credit, lane, offset_k;
+        integer w_groups, ia_tile, ia_win, w_group, w_row, credit, lane, want_ia, want_w, ia_urgent;
         reg [IA_BITS-1:0] ia_row;
+        w_groups=tiles/reuse_tiles;
+        ia_tile=0; ia_win=0;
+        w_group=0; w_row=0;
         credit=0;
         first_edge=cycle+1;
-        for (t=0;t<tiles;t+=reuse_tiles) begin
-            while (t>=2*reuse_tiles && released<t-reuse_tiles) begin
+        while (ia_tile<tiles || w_group<w_groups) begin
+            want_ia=(ia_tile<tiles) && (ia_tile<released+2);
+            want_w=(w_group<w_groups) && (w_group<2 || released>=(w_group-1)*reuse_tiles);
+            if (!want_ia && !want_w) begin
+                serving=0;
                 credit=0;
                 @(negedge clk);
-            end
-            tile_bank=(t/reuse_tiles)%2;
-            serving=1;
-            row=0;
-            ia_window_idx=0;
-            while (row<k || ia_window_idx<ia_windows*reuse_tiles) begin
+            end else begin
+                serving=1;
                 credit=credit+service;
-                // Reserve the IA window before its first W row. Both ports may fire.
-                if (ia_window_idx<ia_windows*reuse_tiles && credit>=IA_WINDOW_BYTES &&
-                    (ia_window_idx*16<=row || row==k || credit>=IA_WINDOW_BYTES+W_BYTES)) begin
-                    ia_write_k=ia_window_idx*16;
-                    offset_k=(ia_window_idx%ia_windows)*16;
+                // Prioritize whichever stream is needed at an earlier tile by run_core.
+                ia_urgent=want_ia && (!want_w || ia_tile<w_group*reuse_tiles ||
+                          (ia_tile==w_group*reuse_tiles &&
+                           (ia_win*16<=w_row || credit>=IA_WINDOW_BYTES+W_BYTES)));
+                if (want_ia && credit>=IA_WINDOW_BYTES &&
+                    (ia_urgent || credit>=IA_WINDOW_BYTES+W_BYTES)) begin
+                    tile_bank=ia_tile%2;
+                    ia_write_k=ia_win*16;
                     act_data='0;
-                    for (lane=0;lane<16 && offset_k+lane<k;lane++) begin
+                    for (lane=0;lane<16 && ia_win*16+lane<k;lane++) begin
                         if ($fscanf(act_fd,"%h",ia_row)!=1) $fatal(1,"short IA stream");
                         act_data[IA_BITS*lane +: IA_BITS]=ia_row;
                     end
                     act_we=1;
-                    ia_window_idx++;
+                    ia_win++;
+                    if (ia_win==ia_windows) begin
+                        ia_win=0;
+                        ia_tile++;
+                    end
                     credit-=IA_WINDOW_BYTES;
                 end
-                if (row<k && row<ia_window_idx*16 && credit>=W_BYTES) begin
+                if (want_w && credit>=W_BYTES && (!ia_urgent || act_we)) begin
+                    weight_tile_bank=w_group%2;
                     if ($fscanf(weight_fd,"%h",weight_data)!=1) $fatal(1,"short W stream");
-                    tile_addr=row;
+                    tile_addr=w_row;
                     weight_write=1;
-                    row++;
+                    w_row++;
+                    if (w_row==k) begin
+                        w_row=0;
+                        w_group++;
+                    end
                     credit-=W_BYTES;
                 end
-                // Preserve fractional service toward the next IA window. Once only
-                // weights remain the one-write-per-cycle port limits the carry.
-                credit=credit % (ia_window_idx<ia_windows*reuse_tiles ? IA_WINDOW_BYTES : W_BYTES);
-                group_loaded=(row==k && ia_window_idx==ia_windows*reuse_tiles);
+                want_ia=(ia_tile<tiles) && (ia_tile<released+2);
+                credit=credit % ((ia_tile<tiles && (want_ia || w_group==w_groups)) ? IA_WINDOW_BYTES : W_BYTES);
                 @(negedge clk);
-                group_loaded=0;
                 act_we=0;
                 weight_write=0;
             end
-            serving=0;
         end
+        serving=0;
     endtask
     `else
     task automatic fill_banks;
@@ -251,12 +266,12 @@ module tb_bw;
         integer t,g;
         for(t=0;t<tiles;t++) begin
             // Use observed posedge handshakes to avoid races between drivers.
-            while(loaded<=t) @(negedge clk);
+            while(ia_loaded<=t || w_loaded<=t/reuse_tiles) @(negedge clk);
             for(g=0;g<4;g++) begin
 `ifndef V2_ACC_SNAPSHOT
                 while(!cmd_ready) @(negedge clk);
 `endif
-                compute_bank={1'((t/reuse_tiles)%2),12'd0,10'((t%reuse_tiles)*ia_windows)};
+                compute_bank={1'((t/reuse_tiles)%2),1'(t%2),12'd0,10'd0};
                 compute=1; first_tile=(g==0); digit_plane=g;
 `ifdef V2_ACC_SNAPSHOT
                 // Ready depends on command type and ownership of A/B.
@@ -287,7 +302,7 @@ module tb_bw;
         if (!$value$plusargs("gbps=%d",gbps) || gbps<1) $fatal(1,"missing input rate");
         if (!$value$plusargs("reuse_tiles=%d",reuse_tiles)) reuse_tiles=1;
         if (reuse_tiles<1) $fatal(1,"invalid reuse_tiles");
-        if (tiles%reuse_tiles || reuse_tiles*ia_windows>1024 || (!IA_WINDOW && reuse_tiles!=1))
+        if (tiles%reuse_tiles || (!IA_WINDOW && reuse_tiles!=1))
             $fatal(1,"invalid group size for replay or bank");
         service=5*gbps;
         if (service>(IA_WINDOW ? IA_WINDOW_BYTES+W_BYTES : ROW_BYTES))
@@ -307,7 +322,7 @@ module tb_bw;
         join
         while(drained<4*tiles) @(negedge clk);
         if(beats!=tiles*4*BEATS || writes!=(tiles/reuse_tiles)*k || completed_planes!=4*tiles) $fatal(1,"incomplete output");
-        if(loaded!=tiles || released!=tiles || drained!=4*tiles) $fatal(1,"incomplete schedule");
+        if(ia_loaded!=tiles || w_loaded!=tiles/reuse_tiles || released!=tiles || drained!=4*tiles) $fatal(1,"incomplete schedule");
         if(ia_writes!=tiles*(IA_WINDOW ? ((k+15)/16) : k)) $fatal(1,"IA write count mismatch");
         $display("INPUT_WRITES ia=%0d weight=%0d",ia_writes,writes);
         if(issues!=target_issues) $fatal(1,"issue count mismatch");

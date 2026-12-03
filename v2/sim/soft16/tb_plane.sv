@@ -16,7 +16,7 @@ module tb_plane;
     reg compute=0,drain=0,cfg_we=0,skip_enable=0,out_ready=1;
     reg [7:0] cfg_col;
     reg [1:0] digit_plane=0;
-    reg [22:0] compute_bank;
+    reg [23:0] compute_bank;
     wire cmd_ready,compute_done,drain_done,issue_valid,out_valid,out_last;
     wire [2:0] out_row;
     wire [7:0] out_col;
@@ -29,7 +29,7 @@ module tb_plane;
     integer tiles,af,wf,gf,target_issues,mode;
     integer loaded_pages=0, released_pages=0, drains=0, beats=0, issues=0;
     integer overlap=0, ticks=0;
-    reg computing=0, active_half=0;
+    reg computing=0, active_a_half=0, active_w_half=0;
     reg [32*LANES-1:0] acc_ref, fp_ref;
     function automatic integer a_base(input integer tile);
         a_base=(tile%PAGE==0) ? 0 : 16384-A_STRIDE;
@@ -41,10 +41,11 @@ module tb_plane;
         ticks++;
         if (compute && cmd_ready) begin
             computing=1;
-            active_half=compute_bank[22];
+            active_w_half=compute_bank[23];
+            active_a_half=compute_bank[22];
         end
         if (act_we && computing) begin
-            if (act_bank==active_half || weight_bank==active_half) $fatal(1,"active half write");
+            if (act_bank==active_a_half || (weight_we && weight_bank==active_w_half)) $fatal(1,"active half write");
             overlap++;
         end
         if (compute_done) computing=0;
@@ -86,7 +87,7 @@ module tb_plane;
             while(loaded_pages<=t/PAGE) @(negedge clk);
             for(g=0;g<4;g++) begin
                 while(!cmd_ready) @(negedge clk);
-                compute_bank={1'((t/PAGE)%2),12'(w_base(t)),10'(a_base(t)/16)};
+                compute_bank={1'((t/PAGE)%2),1'((t/PAGE)%2),12'(w_base(t)),10'(a_base(t)/16)};
                 digit_plane=g; compute=1;
                 @(negedge clk); compute=0;
                 while(!cmd_ready) @(negedge clk);

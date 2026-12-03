@@ -23,7 +23,7 @@ module mm_tile_frontend #(
     localparam integer W_ADDR_W = HALF_BUFFERS ? 12 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
     localparam integer A_BANK_W = RESIDENT_TILES == 1 ? 3 : 1,
     localparam integer W_BANK_W = RESIDENT_TILES == 1 ? 5 : 1,
-    localparam integer PAIR_W = HALF_BUFFERS ? 23 : RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1
+    localparam integer PAIR_W = HALF_BUFFERS ? 24 : RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1
 ) (
     input  wire                   clk,
     input  wire                   rst,
@@ -126,7 +126,7 @@ module mm_tile_frontend #(
     wire [A_BANK_W-1:0] read_a_bank;
     wire [W_ADDR_W-1:0] weight_base;
     if (HALF_BUFFERS) begin : g_half_address
-        // {ping/pong half, W base in rows, IA base in 16-row windows}
+        // {W ping/pong half, IA ping/pong half, W base in rows, IA base in 16-row windows}
         assign read_a_bank = read_cmd[22];
         assign read_a_window = read_cmd[9:0] + next_window;
         assign weight_base = bank_q[21:10];

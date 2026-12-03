@@ -106,10 +106,9 @@ def write_group(directory, a, b, bits, k, reconstructed, paired=False, p=P, c=C)
     m, full_k = a.shape
     n = b.shape[1]
     m_tiles = (m + p - 1) // p
-    # tb_bw uses a constant group size. Pick the largest divisor that both fits
-    # an IA half-bank and ends on the boundary of this exact RHS tile/pass.
-    windows = (k + 15) // 16
-    reuse = max(i for i in range(1, min(m_tiles, 1024 // windows) + 1) if m_tiles % i == 0)
+    # Decoupled W and IA half-banks let IA ping-pong one M-tile at a time
+    # while keeping the current RHS tile stationary across all M-tiles.
+    reuse = m_tiles
     cols = c // 2 if paired else c
     tile = 0
     valid_lanes = []
@@ -147,7 +146,18 @@ def write_group(directory, a, b, bits, k, reconstructed, paired=False, p=P, c=C)
                 skip_mapped_slots=sum(count*lanes for count, lanes in zip(tile_issues, valid_lanes)))
 
 
+def shared_rhs_fusion(members):
+    return len(members) > 1 and all(member.get('head') is not None for member in members)
+
+
 def output_slices(members):
+    if shared_rhs_fusion(members):
+        start = 0
+        for member in members:
+            stop = start + member['m']
+            yield dict(operator=f"{member['operator']}.h{member['head']}", axis='m', start=start, stop=stop)
+            start = stop
+        return
     start = 0
     for member in members:
         stop = start + member['n']
@@ -155,8 +165,24 @@ def output_slices(members):
         start = stop
 
 
-def fused_entry(name, members):
+def fused_entry(name, members, p=P):
     first = members[0]
+    if shared_rhs_fusion(members):
+        for member in members:
+            if (instances(member) != 1 or member['operator'] != first['operator']
+                    or member['k'] != first['k'] or member['n'] != first['n']
+                    or member['rhs_bits'] != first['rhs_bits']):
+                raise ValueError(f"{name}: incompatible MQA operator shape or precision at {member}")
+        for member in members[:-1]:
+            if member['m'] % p != 0:
+                raise ValueError(f"{name}: head M={member['m']} must align to P={p} to preserve per-head BGs")
+        total_m = sum(member['m'] for member in members)
+        p8_skip = [sum(member['m'] * member['sample_lhs_skip'][g] for member in members) / total_m
+                   for g in range(4)]
+        return dict(operator=first['operator'], m=total_m, k=first['k'], n=first['n'],
+                    lhs_shape=[1, 1, total_m, first['k']], rhs_bits=first['rhs_bits'],
+                    sample_lhs_skip=p8_skip, episode_lhs_skip=first.get('episode_lhs_skip'),
+                    fusion='rows')
     for member in members:
         if (instances(member) != 1 or member['rhs_bits'] != 4 or member['lhs_shape'] != first['lhs_shape']
                 or member.get('scales', {}).get('a_interval') != first.get('scales', {}).get('a_interval')):
@@ -187,7 +213,16 @@ def prepare(source, directory, entry, paired=False, members=None, p=P, c=C):
     members = [entry] if members is None else members
     captures = [load_capture(source, member) for member in members]
     a, b, bias, _ = captures[0]
-    if len(captures) > 1:
+    row_fused = len(captures) > 1 and (entry.get('fusion') == 'rows' or shared_rhs_fusion(members))
+    if row_fused:
+        for member in members[:-1]:
+            if member['m'] % p != 0:
+                raise ValueError(f"{entry['operator']}: head M={member['m']} must align to P={p}")
+        for member, (_, other_b, other_bias, _) in zip(members[1:], captures[1:]):
+            if not np.array_equal(b, other_b) or not np.array_equal(bias, other_bias):
+                raise ValueError(f"{entry['operator']}: shared RHS or bias differs at head {member['head']}")
+        a = np.concatenate([capture[0] for capture in captures], axis=0)
+    elif len(captures) > 1:
         for member, (other_a, _, _, _) in zip(members[1:], captures[1:]):
             if not np.array_equal(a, other_a):
                 raise ValueError(f"{entry['operator']}: quantized IA differs at {member['operator']}")
@@ -205,10 +240,17 @@ def prepare(source, directory, entry, paired=False, members=None, p=P, c=C):
     physical_rates = pack_skip_rates(a, p)
     np.testing.assert_allclose(1 - skip / dense, np.mean(physical_rates), atol=1e-12, rtol=0,
                                err_msg=f"{entry['operator']}: reference issues disagree with P{p} packs")
-    capture_rates = physical_rates if p == 8 else pack_skip_rates(a, 8)
-    for member, channels, capture in zip(members, output_slices(members), captures):
-        actual = reconstructed[:, channels['start']:channels['stop']]
-        np.testing.assert_array_equal(actual, capture[3], err_msg=member['operator'])
-        np.testing.assert_allclose(capture_rates, member['sample_lhs_skip'], atol=1e-8, rtol=0,
-                                   err_msg=f"{member['operator']}: P8 BG rates disagree with captured metadata")
+    if row_fused:
+        for member, rows, capture in zip(members, output_slices(members), captures):
+            actual = reconstructed[rows['start']:rows['stop'], :]
+            np.testing.assert_array_equal(actual, capture[3], err_msg=rows['operator'])
+            np.testing.assert_allclose(pack_skip_rates(capture[0], 8), member['sample_lhs_skip'], atol=1e-8, rtol=0,
+                                       err_msg=f"{rows['operator']}: P8 BG rates disagree with captured metadata")
+    else:
+        capture_rates = physical_rates if p == 8 else pack_skip_rates(a, 8)
+        for member, channels, capture in zip(members, output_slices(members), captures):
+            actual = reconstructed[:, channels['start']:channels['stop']]
+            np.testing.assert_array_equal(actual, capture[3], err_msg=member['operator'])
+            np.testing.assert_allclose(capture_rates, member['sample_lhs_skip'], atol=1e-8, rtol=0,
+                                       err_msg=f"{member['operator']}: P8 BG rates disagree with captured metadata")
     return groups

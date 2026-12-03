@@ -16,7 +16,7 @@ module v2_resident_registered #(
     parameter integer K_MAX = 768,
 `ifdef V2_SOFT16_PLANE
     parameter integer ROW_DRAIN_LANES = 64,
-    localparam integer BUFFER_MODE = 2, ABW = 1, WBW = 1, CMD_W = 23,
+    localparam integer BUFFER_MODE = 2, ABW = 1, WBW = 1, CMD_W = 24,
     localparam integer ACT_AW = 14, WEIGHT_AW = 12,
 `else
     parameter integer ROW_DRAIN_LANES = 0,
