@@ -1,0 +1,115 @@
+=== Starting kv_int8 (VCS RTL measurement + post-route SAIF power) ===
+[RTL kv_int8] qkv_proj: M,K,N=50,1024,2560 (rhs_bits=4, layout=w4)
+  dense_l64 K=768, 50 tiles
+  skip_l64 K=768, 50 tiles
+  skip_l64_snapshot_reuse K=768, 50 tiles
+  dense_l64 K=256, 50 tiles
+  skip_l64 K=256, 50 tiles
+  skip_l64_snapshot_reuse K=256, 50 tiles
+[RTL kv_int8] qk: M,K,N=400,256,1018 (rhs_bits=8, layout=serial)
+  dense_l64 K=256, 320 tiles
+  skip_l64 K=256, 320 tiles
+  skip_l64_snapshot_reuse K=256, 320 tiles
+[RTL kv_int8] pv: M,K,N=400,1018,256 (rhs_bits=8, layout=paired)
+  dense_l64 K=768, 80 tiles
+  skip_l64 K=768, 80 tiles
+  skip_l64_snapshot_reuse K=768, 80 tiles
+  dense_l64 K=250, 80 tiles
+  skip_l64 K=250, 80 tiles
+  skip_l64_snapshot_reuse K=250, 80 tiles
+[RTL kv_int8] o_proj: M,K,N=50,2048,1024 (rhs_bits=4, layout=w4)
+  dense_l64 K=768, 40 tiles
+  skip_l64 K=768, 40 tiles
+  skip_l64_snapshot_reuse K=768, 40 tiles
+  dense_l64 K=512, 20 tiles
+  skip_l64 K=512, 20 tiles
+  skip_l64_snapshot_reuse K=512, 20 tiles
+[RTL kv_int8] gate_up_proj: M,K,N=50,1024,8192 (rhs_bits=4, layout=w4)
+  dense_l64 K=768, 160 tiles
+  skip_l64 K=768, 160 tiles
+  skip_l64_snapshot_reuse K=768, 160 tiles
+  dense_l64 K=256, 160 tiles
+  skip_l64 K=256, 160 tiles
+  skip_l64_snapshot_reuse K=256, 160 tiles
+[RTL kv_int8] down_proj: M,K,N=50,4096,1024 (rhs_bits=4, layout=w4)
+  dense_l64 K=768, 100 tiles
+  skip_l64 K=768, 100 tiles
+  skip_l64_snapshot_reuse K=768, 100 tiles
+  dense_l64 K=256, 20 tiles
+  skip_l64 K=256, 20 tiles
+  skip_l64_snapshot_reuse K=256, 20 tiles
+dense_l64: 2,265,400 cycles/block, 11.327000 ms, 189.558 GOPS, 2038.8600 ms / 18 x 10
+skip_l64: 1,297,450 cycles/block, 6.487250 ms, 330.976 GOPS, 1167.7050 ms / 18 x 10
+skip_l64_snapshot_reuse: 1,036,983 cycles/block, 5.184915 ms, 414.110 GOPS, 933.2847 ms / 18 x 10
+[POWER kv_int8] Running 60/60 gate SAIF + Vivado jobs (1,345,709 gate cycles)...
+[DONE] kv8_down_proj_k768_dense_l64_l12: 40974 cyc, u_dut=3.289 W, match=97%, E=673.817 uJ
+[DONE] kv8_o_proj_k768_dense_l64_l12: 40974 cyc, u_dut=3.871 W, match=97%, E=793.052 uJ
+[DONE] kv8_gate_up_proj_k768_dense_l64_l12: 40974 cyc, u_dut=3.968 W, match=97%, E=812.924 uJ
+[DONE] kv8_qkv_proj_k768_dense_l64_l12: 40974 cyc, u_dut=3.915 W, match=97%, E=802.066 uJ
+[DONE] kv8_o_proj_k512_dense_l64_full: 46485 cyc, u_dut=3.837 W, match=97%, E=891.815 uJ
+[DONE] kv8_pv_k250_skip_l64_full: 34922 cyc, u_dut=1.872 W, match=97%, E=326.870 uJ
+[DONE] kv8_qkv_proj_k256_skip_l64_full: 42873 cyc, u_dut=4.194 W, match=97%, E=899.047 uJ
+[DONE] kv8_qkv_proj_k256_dense_l64_full: 63243 cyc, u_dut=3.639 W, match=97%, E=1150.706 uJ
+[DONE] kv8_qk_k256_skip_l64_snapshot_reuse_s80: 58107 cyc, u_dut=4.724 W, match=97%, E=1372.487 uJ
+[DONE] kv8_down_proj_k256_dense_l64_full: 25563 cyc, u_dut=3.023 W, match=97%, E=386.385 uJ
+[DONE] kv8_o_proj_k512_skip_l64_full: 28561 cyc, u_dut=4.662 W, match=97%, E=665.757 uJ
+[DONE] kv8_qkv_proj_k256_skip_l64_snapshot_reuse_full: 34971 cyc, u_dut=4.671 W, match=97%, E=816.748 uJ
+[DONE] kv8_qkv_proj_k768_skip_l64_l12: 26299 cyc, u_dut=4.719 W, match=97%, E=620.525 uJ
+[DONE] kv8_gate_up_proj_k768_skip_l64_l12: 26274 cyc, u_dut=4.782 W, match=97%, E=628.211 uJ
+[DONE] kv8_pv_k250_skip_l64_snapshot_reuse_full: 16786 cyc, u_dut=1.975 W, match=97%, E=165.762 uJ
+[DONE] kv8_pv_k250_dense_l64_l12: 15217 cyc, u_dut=1.963 W, match=97%, E=149.355 uJ
+[DONE] kv8_qkv_proj_k256_dense_l64_cal_l12: 15515 cyc, u_dut=3.573 W, match=97%, E=277.175 uJ
+[DONE] kv8_o_proj_k768_skip_l64_l12: 24518 cyc, u_dut=4.777 W, match=97%, E=585.612 uJ
+[DONE] kv8_down_proj_k768_skip_l64_l12: 17871 cyc, u_dut=4.416 W, match=97%, E=394.592 uJ
+[DONE] kv8_qk_k256_dense_l64_l12: 15515 cyc, u_dut=3.835 W, match=97%, E=297.500 uJ
+[DONE] kv8_gate_up_proj_k256_dense_l64_l12: 15515 cyc, u_dut=3.626 W, match=97%, E=281.287 uJ
+[DONE] kv8_qkv_proj_k768_dense_l64_s4: 14542 cyc, u_dut=3.697 W, match=97%, E=268.809 uJ
+[DONE] kv8_down_proj_k768_dense_l64_s4: 14542 cyc, u_dut=3.110 W, match=97%, E=226.128 uJ
+[DONE] kv8_o_proj_k768_dense_l64_s4: 14542 cyc, u_dut=3.666 W, match=97%, E=266.555 uJ
+[DONE] kv8_gate_up_proj_k768_dense_l64_s4: 14542 cyc, u_dut=3.751 W, match=97%, E=272.735 uJ
+[DONE] kv8_down_proj_k256_skip_l64_full: 12443 cyc, u_dut=3.665 W, match=97%, E=228.018 uJ
+[DONE] kv8_qk_k256_skip_l64_l12: 11046 cyc, u_dut=4.361 W, match=97%, E=240.858 uJ
+[DONE] kv8_gate_up_proj_k256_skip_l64_snapshot_reuse_l20: 14279 cyc, u_dut=4.661 W, match=97%, E=332.772 uJ
+[DONE] kv8_qkv_proj_k256_skip_l64_snapshot_reuse_cal_l20: 14283 cyc, u_dut=4.585 W, match=97%, E=327.438 uJ
+[DONE] kv8_gate_up_proj_k256_skip_l64_l12: 10667 cyc, u_dut=4.142 W, match=97%, E=220.914 uJ
+[DONE] kv8_down_proj_k256_skip_l64_snapshot_reuse_full: 9671 cyc, u_dut=4.043 W, match=97%, E=195.499 uJ
+[DONE] kv8_qkv_proj_k256_skip_l64_cal_l12: 10645 cyc, u_dut=4.076 W, match=97%, E=216.945 uJ
+[DONE] kv8_gate_up_proj_k768_skip_l64_s4: 9643 cyc, u_dut=4.380 W, match=97%, E=211.182 uJ
+[DONE] kv8_qkv_proj_k256_dense_l64_cal_s4: 5467 cyc, u_dut=3.403 W, match=97%, E=93.021 uJ
+[DONE] kv8_qk_k256_skip_l64_snapshot_reuse_l160: 115723 cyc, u_dut=4.751 W, match=97%, E=2749.000 uJ
+[DONE] kv8_down_proj_k768_skip_l64_s4: 6800 cyc, u_dut=3.899 W, match=97%, E=132.566 uJ
+[DONE] kv8_qkv_proj_k256_skip_l64_snapshot_reuse_cal_s10: 7387 cyc, u_dut=4.449 W, match=97%, E=164.324 uJ
+[DONE] kv8_pv_k250_dense_l64_s4: 5361 cyc, u_dut=1.881 W, match=97%, E=50.420 uJ
+[DONE] kv8_qkv_proj_k768_skip_l64_s4: 9633 cyc, u_dut=4.319 W, match=97%, E=208.025 uJ
+[DONE] kv8_qk_k256_dense_l64_s4: 5467 cyc, u_dut=3.644 W, match=97%, E=99.609 uJ
+[DONE] kv8_gate_up_proj_k256_dense_l64_s4: 5467 cyc, u_dut=3.459 W, match=97%, E=94.552 uJ
+[DONE] kv8_o_proj_k768_skip_l64_s4: 9065 cyc, u_dut=4.357 W, match=97%, E=197.481 uJ
+[DONE] kv8_gate_up_proj_k256_skip_l64_snapshot_reuse_s10: 7385 cyc, u_dut=4.524 W, match=97%, E=167.049 uJ
+[DONE] kv8_qk_k256_skip_l64_s4: 3963 cyc, u_dut=4.068 W, match=97%, E=80.607 uJ
+[DONE] kv8_gate_up_proj_k256_skip_l64_s4: 3846 cyc, u_dut=3.866 W, match=97%, E=74.343 uJ
+[DONE] kv8_qkv_proj_k256_skip_l64_cal_s4: 3843 cyc, u_dut=3.795 W, match=97%, E=72.921 uJ
+Traceback (most recent call last):
+  File "/home/lfwang/lrn/chipds_new/v2/scripts/../sim/soft16/pi05_captured.py", line 702, in <module>
+    main()
+  File "/home/lfwang/lrn/chipds_new/v2/scripts/../sim/soft16/pi05_captured.py", line 697, in main
+    run_captured_suite(args.samples, args.out.resolve(), args.serial_dcp,
+  File "/home/lfwang/lrn/chipds_new/v2/scripts/../sim/soft16/pi05_captured.py", line 641, in run_captured_suite
+    blk_power = run_power_on_prepared_inputs(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/lfwang/lrn/chipds_new/v2/scripts/../sim/soft16/pi05_captured.py", line 428, in run_power_on_prepared_inputs
+    res = fut.result()
+          ^^^^^^^^^^^^
+  File "/usr/lib64/python3.12/concurrent/futures/_base.py", line 449, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+  File "/usr/lib64/python3.12/concurrent/futures/thread.py", line 59, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/lfwang/lrn/chipds_new/v2/sim/soft16/pi05_power.py", line 348, in run_single_gate_power
+    comps_w = parse_components(report_text, summary['u_dut_dynamic_w'])
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/lfwang/lrn/chipds_new/v2/sim/soft16/pi05_power.py", line 66, in parse_components
+    raise ValueError(f'hierarchy {key}: matched {len(values)}/{expected} rows in power.rpt')
+ValueError: hierarchy dequant: matched 63/64 rows in power.rpt
