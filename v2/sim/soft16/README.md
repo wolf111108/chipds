@@ -32,6 +32,19 @@ bash v2/scripts/run_experts_10x256.sh build/smol-10x256 --workload smolvla --sam
 
 π₀.₅ 默认种子为 `20261203`，可通过 `--seed` 修改。左操作数的一个 BG 为固定 K、连续最多 10 个有效行、一个 2-bit bipolar 平面；右操作数在固定 K 上按连续 10 个输出列同样生成。每个张量对全部有效组/平面合计精确 50% 全零，尾组只在有效 lane 上生成数据；负数最低平面按 RTL 的 +1 修正。右操作数的 50% 用于定义输入分布，跳过逻辑依据左操作数。每头 PV 使用非负合成概率码。原始 A、B、INT32 golden、哈希及逐平面实测率写入 `pi05/inputs/`，无需下载模型权重。
 
+### 10×256 实采 π₀.₅（INT8 KV vs INT4 KV）VCS 回放与 200 MHz 门级 SAIF 能耗套件
+
+当具备两份 200 MHz 收敛的板级寄存检查点（`build/registered-serial-10x256-af5acbf/v2_resident_registered_routed.dcp` 与 `build/registered-snapshot-10x256-af5acbf/v2_resident_registered_routed.dcp`）与实采样本包（`pi05_phaseq_gemm_samples.zip` 或解压后的 `candidates/expert/` 目录）时，使用单条串行命令依次完成原始 `INT8 KV` 与按列对称缩放 `INT4 KV` 的三配置 VCS 周期实测及门级 SAIF + Vivado `report_power` 能耗签核：
+
+```bash
+bash v2/scripts/run_pi05_captured_suite.sh \
+  pi05_phaseq_gemm_samples.zip build/pi05-captured-suite-10x256
+# 合成 π₀.₅ BG50 的独立门级功耗评估入口：
+bash v2/scripts/run_pi05_power_10x256.sh --out build/pi05-power-10x256
+```
+
+瞬态网表与 `.saif` 默认置于 `/dev/shm` 并在每次报告完成后自动删除；输出含 `kv_int{8,4}/vcs_rtl/{block,operators,groups}.csv`、`kv_int{8,4}/power/{block_power,operators_power,groups_power,component_power,calibration,energy_summary}.*` 及跨精度汇总 `kv_int8_vs_int4_comparison.csv`。
+
 ## 历史 8×256 / 10×128 对照
 
 在仓库根目录加载原有 Python/NumPy 与 VCS 环境。脚本默认读取 `data/2026-12-01_phaseQ_block-bg/candidates/expert/` 中的 `manifest.json` 和九份 NPZ。样本放在其他位置时，追加 `--samples DIR`。

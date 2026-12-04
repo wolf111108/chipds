@@ -59,11 +59,11 @@ def load_capture(source, entry):
         a, b = data['a_mk'], data['b_kn']
         bits, bias, normal = int(data['rhs_bits']), data['bias_i32'], data['normal_i32']
     m, k, n = (entry[key] for key in ('m', 'k', 'n'))
-    expected_bits = 8 if name in ATTENTION else 4
+    expected_bits = (4, 8) if name in ATTENTION else (4,)
     if (a.shape != (m, k) or b.shape != (k, n) or normal.shape != (m, n)
             or bias.shape != (n,) or a.dtype != np.int8 or b.dtype != np.int8
             or bias.dtype != np.int32 or normal.dtype != np.int32
-            or bits != expected_bits or bits != entry['rhs_bits']):
+            or bits not in expected_bits or bits != entry['rhs_bits']):
         raise ValueError(f'{path}: incompatible dimensions, dtype or precision')
     if bits == 4 and (b.min() < -8 or b.max() > 7):
         raise ValueError(f'{path}: invalid signed W4 codes')
