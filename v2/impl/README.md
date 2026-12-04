@@ -14,7 +14,7 @@ bash v2/scripts/route_standalone_core.sh --window-serial --postroute-opt build/g
 
 OOC 单时钟约束为 5.000 ns，uncertainty 为 0.200 ns，输入和输出延迟均为 max 1.000 ns、min 0.000 ns。以 `config.txt` 确认宏和参数，以 `source_revision.txt` 确认源码版本。旧窄写口裸核 `66a39ff` 的 WNS +0.104 ns、WHS +0.049 ns 仅适用于该次实现。
 
-宽口 OOC 的 `HD.CLK_SRC` 取自[同板寄存顶层的实际 BUFG 站点](../docs/evidence/soft16_l64_a4d9244/route_routed_setup_input.rpt)。宽写使能按四个 IA stripe 分支，经组合缓冲在原写入沿到达 BRAM。快照所有权寄存器使用独立的同步复位引脚，PE 的 E4 valid 按八个 pack 同拍复制。
+宽口 OOC 的 `HD.CLK_SRC` 取自[同板寄存顶层的实际 BUFG 站点](../../experiments/2026-11-26_phaseP_p8c256-soft16-baseline/evidence/soft16_l64_a4d9244/route_routed_setup_input.rpt)。宽写使能按四个 IA stripe 分支，经组合缓冲在原写入沿到达 BRAM。快照所有权寄存器使用独立的同步复位引脚，PE 的 E4 valid 按八个 pack 同拍复制。
 
 以下命令使用板载差分时钟、BUFG 及收发寄存器，分别实现同一个 1,280 bit IA 端口的两组配置。板级顶层使用真实寄存器间的路径，裸核输入延迟缓冲只在 OOC 中启用。两组各自以 `stage.txt=complete`、完整布通和 `summary.csv` 中 setup、hold、脉宽失败数全为零判断收敛。
 
@@ -36,11 +36,11 @@ bash v2/scripts/run_route.sh --registered-window-snapshot build/control-8x256 8 
 
 脚本将报告和日志汇入 `timing_evidence.tar.gz`，DCP 单独保留。命令成功退出表示首次布线或所选补救轮次满足时序，且所有可布网络均已布通。对照两组时应对齐阶段，例如比较两份根目录的 `summary.csv`。本实验验证裸核在给定片内接口预算下的实现；板级寄存边界和外接 DDR 需各自的实现结果。
 
-`9ca27d5` 的两次运行已归档为[原始证据](../docs/evidence/gate_snapshot_200m_9ca27d5/README.md)：两组都完整布通（0 路由错误），但都未在 5 ns 闭合——单 ACC 为 WNS +0.017 / WHS −0.436，双 ACC 为 WNS −0.041 / WHS −0.436，补救轮后为 −0.010 / −0.436。快照银行自身的四向路径报告 0 违例；hold 缺口全部落在输入端口 `act_we`，与 `core_ooc.xdc` 的 `-min 0.000` 同源。引用这两个 DCP 时必须同时给出 setup 与 hold。
+`9ca27d5` 的两次运行已归档为[原始证据](../../experiments/archive/ooc_hold_and_timing_trials/gate_snapshot_200m_9ca27d5/README.md)：两组都完整布通（0 路由错误），但都未在 5 ns 闭合——单 ACC 为 WNS +0.017 / WHS −0.436，双 ACC 为 WNS −0.041 / WHS −0.436，补救轮后为 −0.010 / −0.436。快照银行自身的四向路径报告 0 违例；hold 缺口全部落在输入端口 `act_we`，与 `core_ooc.xdc` 的 `-min 0.000` 同源。引用这两个 DCP 时必须同时给出 setup 与 hold。
 
-`3f25e4e` 的同一命令复验已归档为[原始证据](../docs/evidence/gate_snapshot_200m_3f25e4e/README.md)，结论是**负结果**：单 ACC 的 hold 从 64 条降到 **0**（WHS +0.033、THS 0.000），但 setup 从 +0.017 塌到 **−2.430 / 1,458 条**；双 ACC 的 hold 从 65 条降到 **2**，setup 从 −0.041 塌到 **−2.514 / 10,085 条**。塌陷点在 `route_design`（`phys_opt` 时单 ACC 仍为 −0.003 / 4）。量化原因是新增的 `HD.CLK_SRC` 让输入路径 DCD 从 0.537 ns 涨到 1.567–1.899 ns，而输入仍是 `-min 0.000`，布局阶段 hold 违例因此放大到 25,127→38,744（单 ACC）/ 32,836→75,580（双 ACC），`route_design` 耗时从 4 min 51 s 涨到 1 h 13 min 52 s，代价是一条 fo=64 的共享地址网络被拉到 3.403 ns。该目录同样不能作为 200 MHz 可运行的证据；`HD.CLK_SRC` 与输入保持预算是否需要配套调整仍未定论。
+`3f25e4e` 的同一命令复验已归档为[原始证据](../../experiments/archive/ooc_hold_and_timing_trials/gate_snapshot_200m_3f25e4e/README.md)，结论是**负结果**：单 ACC 的 hold 从 64 条降到 **0**（WHS +0.033、THS 0.000），但 setup 从 +0.017 塌到 **−2.430 / 1,458 条**；双 ACC 的 hold 从 65 条降到 **2**，setup 从 −0.041 塌到 **−2.514 / 10,085 条**。塌陷点在 `route_design`（`phys_opt` 时单 ACC 仍为 −0.003 / 4）。量化原因是新增的 `HD.CLK_SRC` 让输入路径 DCD 从 0.537 ns 涨到 1.567–1.899 ns，而输入仍是 `-min 0.000`，布局阶段 hold 违例因此放大到 25,127→38,744（单 ACC）/ 32,836→75,580（双 ACC），`route_design` 耗时从 4 min 51 s 涨到 1 h 13 min 52 s，代价是一条 fo=64 的共享地址网络被拉到 3.403 ns。该目录同样不能作为 200 MHz 可运行的证据；`HD.CLK_SRC` 与输入保持预算是否需要配套调整仍未定论。
 
-`a6c094b` 上用板级入口 `--registered-window-serial|--registered-window-snapshot` 实现了同一个 1,024 bit IA 端口的两组配置，已归档为[原始证据](../docs/evidence/registered_window_200m_a6c094b/README.md)：板级顶层走 `vc709_registered.xdc`，用真实差分时钟与 `u_bufg`，**不含** `HD.CLK_SRC`，也不启用裸核写口缓冲。两组都在首次布线即收敛（`stage.txt=complete`、退出码 0）：单 ACC 的 WNS/WHS 为 **+0.162 / 0.000**，双 ACC 快照为 **+0.005 / 0.000**，setup、hold、脉宽失败端点全为 0，布通 114,493 / 114,493 与 147,095 / 147,095，0 路由错误、0 DRC error。资源为 60,682 / 84,246 与 74,627 / 117,277（LUT / FF），BRAM 320、DSP 340 不变。
+`a6c094b` 上用板级入口 `--registered-window-serial|--registered-window-snapshot` 实现了同一个 1,024 bit IA 端口的两组配置，已归档为[原始证据](../../experiments/2026-11-30_snapshot_p8c256-wreuse-sparsity/evidence/registered_window_200m_a6c094b/README.md)：板级顶层走 `vc709_registered.xdc`，用真实差分时钟与 `u_bufg`，**不含** `HD.CLK_SRC`，也不启用裸核写口缓冲。两组都在首次布线即收敛（`stage.txt=complete`、退出码 0）：单 ACC 的 WNS/WHS 为 **+0.162 / 0.000**，双 ACC 快照为 **+0.005 / 0.000**，setup、hold、脉宽失败端点全为 0，布通 114,493 / 114,493 与 147,095 / 147,095，0 路由错误、0 DRC error。资源为 60,682 / 84,246 与 74,627 / 117,277（LUT / FF），BRAM 320、DSP 340 不变。
 
 这一组结果同时说明上轮 OOC 的负结果来自约束建模而不是 RTL：`HD.CLK_SRC` 把输入 DCD 抬到 1.57–1.90 ns 后，布局阶段产生 3.9 万–7.6 万条 hold 违例，布线器被迫用绕线换 hold；板级有真实收发寄存器对齐时钟通路，布线阶段反而把 snapshot 的 setup 从 `placed` 的 −0.221 / 836 收到 +0.005 / 0。OOC 里 704 个 IA 地址端点与 8,934 个 `drain_q` 端点在板级都是 0。下一处瓶颈变成权重 BRAM 与 PE 的通路：snapshot 最差路径为 `g_weight_group[6]/u_mm_tile_ram_weight/memory_reg_23/CLKBWRCLK → g_pair[3].g_pack[213]/g_abs_w4[2]/magnitude_e1_reg[8]/D`，RAM 侧 SCD 5.101 ns 比目标 FF 的 DCD 4.434 ns 深 0.667 ns。snapshot 的 +0.005 ns 属脆弱通过，**裸核 OOC 仍未收敛**，两者不可互换引用。
 
@@ -91,7 +91,7 @@ bash v2/scripts/run_route.sh --buffered-registered --row32 build/v2_registered_r
 
 ## row32 同列 ACC 相邻布局对照
 
-上一轮 row32 的布局后报告显示，最差 setup 路径连接逻辑相邻的两个累加器，位置为 `DSP48_X14Y151` 和 `DSP48_X14Y55`，DSP 站点的纵向编号相差 96。南、北拥塞窗口达到 6 级，路由在完成前退出。[原始时序与拥塞报告](../docs/evidence/vivado_p8_c256_k768_5ns_row32_ed08666/README.md)
+上一轮 row32 的布局后报告显示，最差 setup 路径连接逻辑相邻的两个累加器，位置为 `DSP48_X14Y151` 和 `DSP48_X14Y55`，DSP 站点的纵向编号相差 96。南、北拥塞窗口达到 6 级，路由在完成前退出。[原始时序与拥塞报告](../../experiments/archive/early_core_and_row32/vivado_p8_c256_k768_5ns_row32_ed08666/README.md)
 
 从同一提交分别执行以下命令。两次均使用 P8/C256/K768、32 路排出、3 MiB 操作数缓冲、5 ns 时钟以及相同的综合和布线流程。
 
@@ -117,7 +117,7 @@ RTL 通过 DSP 的 P 输出和下一行的 A:B 输入传值。约束缩短两个
 
 每个 row32 lane 从连续 8 列的底行 ACC 读数。约束脚本先按原来的分位点选出 DSP 栈，再按时钟区域分配逻辑列。在 VC709 的 X0 区域带从 Y0 走到 Y9，进入 X1 后从 Y9 走回 Y0，各区域内部保留原有站点顺序。已有 LOC 固定的列沿用其站点。约束运行的 `config.txt` 记录 `acc_stack_order=serpentine_after_quantiles`。
 
-在 `1722bbf` 的站点表上，这个顺序让通道 99 和 100 从 X0Y9 接到 X1Y9。lane 12 的 8 个底行输入的 DSP Y 跨度从 190 降到 10，32 路的最大跨度从 190 降到 30。这些数字取第 7 行 DSP 的坐标。5 ns 时序以新运行的 `summary.csv` 为准。[上一版站点表](../docs/evidence/vivado_p8_c256_k768_5ns_row32_lane_1722bbf/acc_placement_plan.csv)
+在 `1722bbf` 的站点表上，这个顺序让通道 99 和 100 从 X0Y9 接到 X1Y9。lane 12 的 8 个底行输入的 DSP Y 跨度从 190 降到 10，32 路的最大跨度从 190 降到 30。这些数字取第 7 行 DSP 的坐标。5 ns 时序以新运行的 `summary.csv` 为准。[上一版站点表](../../experiments/archive/early_core_and_row32/vivado_p8_c256_k768_5ns_row32_lane_1722bbf/acc_placement_plan.csv)
 
 在仓库根目录可用以下命令验证站点顺序，并和 `1722bbf` 的布线结果对照。
 

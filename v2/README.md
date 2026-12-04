@@ -1,76 +1,43 @@
-# VC709 稀疏 GEMM core
+# `v2/` —— VC709 位切片稀疏 GEMM 硬件设计与验证底座
 
-当前 soft16 使用核内 1 MiB W 与 256 KiB IA，各分两个半区。每个 digit 平面单独 compute 和 drain。完整 Phase P、带宽扫描及功耗见 [soft16 实验说明](sim/soft16/README.md)。
+本目录包含 **独立稀疏矩阵核心（`v2_gemm_core`）的可综合 RTL、VC709 物理实现流程与通用验证/功耗基础设施**。
 
-`v2_gemm_core` 每次 compute 计算一个二位 digit 平面的 P×C 部分和。外部按 K 写入完整 A8/W4 行，命令 `digit_plane[1:0]` 选择 0…3 中的一个平面。前端按每 16 个 K 建立共享有效掩码，依次选出有效 K，以其绝对地址读取权重 SRAM 并送入 PE。全零窗口在稀疏模式中产生零次权重读和零次 PE 发射；最后窗口屏蔽超过 k_last 的位置。
+> **解耦约定**：本目录只保留与特定 VLA 模型实验无关的硬件设计与通用验证工具；所有面向具体模型工作负载（Phase P、SmolVLA Phase Q、π₀.₅ `INT8/INT4 KV` 等）的实验配置、脚本、三件套文档与原始证据统一存放在 [`../experiments/`](../experiments/README.md)。
 
-当前 128 B IA 窗口写入、双 ACC 快照版本的 200 MHz 布线测试入口为 `bash v2/scripts/route_standalone_core.sh --window-snapshot --postroute-opt`。同宽单 ACC 对照与报告说明见[布局布线回归](impl/README.md#当前-gate-projection-的-200-mhz-裸核回归)。
+---
 
-**32 路配置**（`ROW_DRAIN_LANES=32`）支持核内位权累加。一次写入 A8/W4，每个平面发一个 compute，依次令 `weight_code=0,1,2,3` 得到完整整数点积，最后统一反量化。P8/C256 时，每路负责连续 8 个输出通道，例如 lane 16 负责 128 至 135。每路锁存当前通道的指数，按 token 7 至 0 接收完该通道的 8 个 ACC，再切换到相邻通道。每次输入握手让当前 32 列各下移一格，一个 tile 共传输 64 个向量。输出坐标、有效掩码与背压语义见[接口说明](docs/INTERFACE.md#32-路位权累加与通道优先排出)。
+## 1. 目录结构
 
-原标量配置（默认参数 0）下，同一平面可跨 K tile 续加。drain 提供未计入 digit 位权的 ACC32 和逐列 PoT 反量化的 FP32。外围可配置平面指数 a+w+2g，让 FP32 表示该平面对完整点积的贡献，再在核外合并各平面。整数全精度对照、浮点舍入边界及配置示例见 [接口合同](docs/INTERFACE.md)。
+| 子目录 | 职责 |
+| :--- | :--- |
+| [`rtl/`](rtl/) | 可综合 SystemVerilog 核心源码与 `files.f`（16-K 共享有效掩码稀疏前端、2×3 DSP48E1 打包乘法、Soft16 单平面累加器、可选 `drain_q` 双 ACC 快照、24-bit 独立 W/IA 半区、64 路 PoT 反量化排空） |
+| [`impl/`](impl/README.md) | VC709（`xc7vx690tffg1761-2`）板级寄存顶层 `v2_resident_registered`、OOC 约束模板、Vivado 自动布局布线与快照路径静态时序检查 Tcl |
+| [`sim/`](sim/soft16/README.md) | 通用验证底座：`unit/`（前端与 DSP 原语单测）、`quick/`（定向回归）、`uvm/`（UVM 1.2 随机回归）、`bandwidth/`（通用带宽模型回放）、`soft16/`（流式 TB、网表绑定器、VCS SAIF 监视器与两前缀精确差分功耗引擎） |
+| [`model/`](model/bandwidth.md) | 独立解析带宽调度模型与单元测试 |
+| [`scripts/`](scripts/) | 通用硬件回归与综合布线入口：`run_quick.sh`、`run_uvm.sh`、`run_route.sh`、`route_standalone_core.sh` |
+| [`docs/`](docs/VERIFICATION.md) | 硬件规范文档：[接口合同](docs/INTERFACE.md)、[架构方案](docs/PLAN.md)、[验证与签核矩阵](docs/VERIFICATION.md) |
 
-[修改方案](docs/PLAN.md) · [快速仿真](sim/quick/README.md) · [Phase P 真实输入回放](sim/phasep/README.md) · [UVM](sim/uvm/README.md) · [布局布线](impl/README.md) · [带宽模型](model/bandwidth.md)
+---
 
-Vivado 2018.3 的 P8/C256/K768 缓冲系统（`980bd0e`）全部布通，占用 749.5 个 BRAM tile。5 ns 约束下，最差输入 setup / hold 为 −0.146 / −0.489 ns。本轮描述符修复的回归结果与实现入口见[验证记录](docs/VERIFICATION.md)。
+## 2. 硬件设计快速自检（不依赖外部模型数据）
 
-## 计算核直连写口的 RTL 周期
-
-P8/C256、两个 K=768 的 tile，输入为同一组合成 A8/W4，所选平面 g=0 在每块恰好保留 384 个 K。以下是单平面运行的 Verilator 行为仿真，输出端一直可接收。
-
-| 指标 | 稠密发射 | 稀疏发射 |
-|---|---:|---:|
-| 每块发射的 K 地址数 | 768 | 384 |
-| 每块 compute 至 compute_done（拍） | 777 | 393 |
-| 两块计算时间合计（拍） | 1,554 | 786 |
-| 第二块装载与第一块计算重叠（拍） | 768 | 392 |
-| 2,048 个结果的 drain（拍） | 2,056 | 2,056 |
-| 首次 SRAM 写入至 drain_done（含两端，拍） | 4,379 | 3,987 |
-
-计算窗口加速 1.98×，计入输入装载和排出后为 1.10×。每块输入 104,448 B，原始 A/W 写口合计每拍 136 B，连续装满需要 768 拍。稀疏执行缩短到 393 拍后，第二块的装载开始限制整体速度。每个数字均对应一个选定平面；四平面的外部重建单独验证。
-
-[小阵列原始计数](docs/evidence/small_metrics.json) · [目标规模原始计数和输入哈希](docs/evidence/full_metrics.json)
-
-## Phase P 连续回放
-
-在保存 Phase P trace 的机器上运行回放，可测量真实 A8/W4 在双缓冲调度下的周期。
+在仓库根目录执行：
 
 ```bash
-bash v2/scripts/run_phasep.sh smoke --architecture row32 --sim vcs
-bash v2/scripts/run_phasep.sh full --architecture row32 --sim vcs
-# 以同一 trace 为起点，生成约 50% 共享 BG 跳过率的派生输入
-bash v2/scripts/run_phasep.sh full --architecture row32 --sim vcs --target-bg-sparsity 0.50 --seed 42
-```
+# 1. Python 仿真/网表绑定/SAIF 功耗底座单元测试（秒级，无需许可证）
+python3 -m unittest \
+  v2/sim/soft16/test_window_fixture.py \
+  v2/sim/soft16/test_vectors_geometry.py \
+  v2/sim/soft16/test_saif_power_lib.py -v
 
-Phase P 回放默认采用 row32，对全部选定 tile 连续仿真，dense 和 skip 各运行一次。第一块从 bank 0 冷启动，计算期间可向另一 bank 装载下一块。同一块的四个 digit 平面共用一次装载。计时从第一次写本地 SRAM 持续到末块排空完成，包含首块预装、实际重叠和末块 drain。`--schedule serialized` 可复现早期逐 tile 独立运行的结果。逐块计数、对照命令和测量边界见 [Phase P 回放说明](sim/phasep/README.md)。
+# 2. 小阵列端到端四平面与 Soft16 定向回归
+bash v2/scripts/run_quick.sh --p 2 --c 7 --k 17 --last-k 3 --check-all-planes --out outputs/v2-small
+python3 v2/sim/soft16/run.py --sim vcs
 
-## 在服务器复现
-
-在 chipds 仓库根目录执行。快速回归需要 Python 3 和 Icarus Verilog（含 vvp），也可选 Verilator 或 Synopsys VCS。
-
-```bash
-# 32 路整核快速检查：四个 compute、一次排出，覆盖反压及跨 K 块累加
-python3 v2/sim/quick/row_profile.py --p 8 --c 256 --lanes 32 --k 17 --tiles 2 --last-k 3
-# 小阵列端到端；包含 PE 与反量化单元测试
-bash v2/scripts/run_quick.sh --p 2 --c 7 --k 17 --last-k 3 --check-all-planes --out build/v2-small
-# 目标阵列，两个 K 块，输出三种模式的周期、数据指纹与对照结果
-bash v2/scripts/run_quick.sh --sim verilator --p 8 --c 256 --k 768 --tiles 2 \
-  --pattern half --plane 0 --check-all-planes --out build/v2-full
-python3 v2/model/bandwidth.py build/v2-full/metrics.json --bandwidth 384
-# 前端逐发射检查与 Xilinx DSP48E1 原语检查（先设置 Vivado 环境）
-bash v2/sim/unit/run_frontend.sh
-python3 v2/sim/unit/run_pe.py --unisim-src "$XILINX_VIVADO/data/verilog/src"
-```
-
-```bash
-# UVM 1.2，VCS，P4/C7/K17，3 个种子，可用 P/C/K/PAIRS 指定规模
+# 3. UVM 随机种子回归（VCS）
 bash v2/scripts/run_uvm.sh 101 202 303
-# VC709，Vivado 2018.3，先测小阵列，再测 P8/C256
-bash v2/scripts/run_route.sh build/v2-route-small 2 16 64 5.0
-bash v2/scripts/run_route.sh build/v2-route-full  8 256 768 5.0
-bash v2/scripts/run_route.sh --soft16-plane build/v2-soft16
+
+# 4. VC709 200 MHz（5.000 ns）10×256 板级寄存顶层布局布线
+bash v2/scripts/run_route.sh --registered-window-serial   outputs/route-10x256-serial   10 256 768 5.0
+bash v2/scripts/run_route.sh --registered-window-snapshot outputs/route-10x256-snapshot 10 256 768 5.0
 ```
-
-row32 的基线实现在 PE 阵列南北向出现 6 级拥塞。同列 ACC 相邻布局用于检验排出移位连线距离对布通率和时序的影响。两组实现的布局距离、拥塞与时序报告见[实现说明](impl/README.md)。
-
-[验证记录](docs/VERIFICATION.md)标明使用的工具及范围。目标器件为 `xc7vx690tffg1761-2`。5 ns 是约束目标。实际资源见 `routed_util.rpt`，完整布线后的 setup/hold 及路由计数见 `summary.csv`。

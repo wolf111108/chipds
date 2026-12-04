@@ -4,7 +4,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixture import launch_signals, wire_registered_netlist, wire_window_netlist, write_adapter
 
 NETLIST = """module pv_cell(clk, act_data, weight_data, act_addr, act_bank, weight_bank, compute_bank, extra, result);
