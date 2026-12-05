@@ -14,6 +14,11 @@ module v2_pe_array #(
     parameter integer C = 32,
     parameter integer DRAIN_LANES = 1,
     parameter bit LOCAL_E4_VALID = 0,
+`ifdef V2_ROW_ZERO_GATE
+    parameter bit PRE_REG_PAIR_CE = 1'b0,
+    localparam integer PAIR_COUNT = (P/2 > 0) ? (P/2) : 1,
+    localparam integer RB_COUNT = (C + 23) / 24,
+`endif
     localparam integer DRAIN_GROUPS = (C + DRAIN_LANES - 1) / DRAIN_LANES,
     localparam integer DRAIN_GROUP_W = (DRAIN_GROUPS > 1) ? $clog2(DRAIN_GROUPS) : 1,
     localparam integer ROW_W = (P > 1) ? $clog2(P) : 1,
@@ -27,6 +32,10 @@ module v2_pe_array #(
     input  wire [P-1:0]             issue_sign,   // 1 negates the matching row digit.
     input  wire [4*C-1:0]           issue_weight, // One signed INT4 per column.
     input  wire [1:0]               issue_weight_code, // Vector mode: product weight is 4^code.
+`ifdef V2_ROW_ZERO_GATE
+    input  wire [PAIR_COUNT*RB_COUNT-1:0] issue_pair_ce = '0,
+    input  wire [P-1:0]                   issue_row_valid = '0,
+`endif
 `ifdef V2_ACC_SNAPSHOT
     input  wire                     snapshot,      // Copy the committed A plane into B.
 `endif
@@ -79,16 +88,59 @@ module v2_pe_array #(
             localparam integer RESET_BLOCKS = (C+23)/24;
             wire [RESET_BLOCKS-1:0] cluster_clear;
             wire [RESET_BLOCKS-1:0] cluster_valid_e4;
+`ifdef V2_ROW_ZERO_GATE
+            wire [RESET_BLOCKS-1:0] cluster_ce_e1;
+            wire [RESET_BLOCKS-1:0] cluster_ce_e2;
+            wire [RESET_BLOCKS-1:0] cluster_ce_e3;
+            wire [2*RESET_BLOCKS-1:0] cluster_row_ce_e4;
+            wire [2*RESET_BLOCKS-1:0] cluster_row_ce_e5;
+            wire [1:0] pair_row_v0 = PRE_REG_PAIR_CE
+                ? issue_row_valid[2*pair_index +: 2]
+                : {(!valid_rst && issue_valid && (|issue_digit[6*pair_index+3 +: 3])),
+                   (!valid_rst && issue_valid && (|issue_digit[6*pair_index   +: 3]))};
+`endif
 `ifdef V2_ACC_SNAPSHOT
             wire [RESET_BLOCKS-1:0] cluster_snapshot;
 `endif
             for (genvar rb=0; rb<RESET_BLOCKS; rb=rb+1) begin : g_reset_block
+`ifdef V2_ROW_ZERO_GATE
+                wire pair_ce_t0 = PRE_REG_PAIR_CE
+                    ? issue_pair_ce[pair_index*RESET_BLOCKS + rb]
+                    : (|pair_row_v0);
+                (* DONT_TOUCH = "yes" *) reg pair_ce_t1, pair_ce_t2;
+                (* DONT_TOUCH = "yes" *) reg [1:0] row_v_t1, row_v_t2, row_v_t3, row_v_t4;
+                always @(posedge clk) begin
+                    if (valid_rst) begin
+                        pair_ce_t1 <= 1'b0;
+                        pair_ce_t2 <= 1'b0;
+                        row_v_t1   <= 2'b0;
+                        row_v_t2   <= 2'b0;
+                        row_v_t3   <= 2'b0;
+                        row_v_t4   <= 2'b0;
+                    end else begin
+                        pair_ce_t1 <= pair_ce_t0;
+                        pair_ce_t2 <= pair_ce_t1;
+                        row_v_t1   <= pair_row_v0;
+                        row_v_t2   <= row_v_t1;
+                        row_v_t3   <= row_v_t2;
+                        row_v_t4   <= row_v_t3;
+                    end
+                end
+                assign cluster_ce_e1[rb] = pair_ce_t0;
+                assign cluster_ce_e2[rb] = pair_ce_t1;
+                assign cluster_ce_e3[rb] = pair_ce_t2;
+                assign cluster_row_ce_e4[2*rb +: 2] = row_v_t3;
+                assign cluster_row_ce_e5[2*rb +: 2] = row_v_t4;
+`endif
 `ifdef V2_ACC_SNAPSHOT
                 (* DONT_TOUCH = "yes" *) reg snapshot_q;
                 always @(posedge clk)
                     snapshot_q <= !valid_rst && snapshot;
                 assign cluster_snapshot[rb] = snapshot_q;
 `endif
+`ifdef V2_ROW_ZERO_GATE
+                assign cluster_valid_e4[rb] = 1'b0;
+`else
                 if (LOCAL_E4_VALID) begin : g_local_valid
                     // Replica of valid_q[3] at the same edge, for up to eight packs.
                     (* DONT_TOUCH = "yes" *) reg valid_e4_q;
@@ -98,6 +150,7 @@ module v2_pe_array #(
                 end else begin : g_shared_valid
                     assign cluster_valid_e4[rb] = valid_q[3];
                 end
+`endif
 `ifdef V2_BARE_L64_WRITE_BUFFERS
                 // The E5 clear sinks can land next to their reset driver.
                 // Give each group a minimum-depth clear path.
@@ -130,6 +183,13 @@ module v2_pe_array #(
                     .digit(issue_digit[6*pair_index +: 6]),
                     .act_neg(issue_sign[2*pair_index +: 2]),
                     .weight(issue_weight[4*col_base +: 4*NC]),
+`ifdef V2_ROW_ZERO_GATE
+                    .ce_e1(cluster_ce_e1[col_base/24]),
+                    .ce_e2(cluster_ce_e2[col_base/24]),
+                    .ce_e3(cluster_ce_e3[col_base/24]),
+                    .row_ce_e4(cluster_row_ce_e4[2*(col_base/24) +: 2]),
+                    .row_ce_e5(cluster_row_ce_e5[2*(col_base/24) +: 2]),
+`endif
                     .sums(local_sums)
                 );
                 for (pair_row = 0; pair_row < 2; pair_row = pair_row + 1) begin : g_row_wire

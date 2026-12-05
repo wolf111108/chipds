@@ -46,7 +46,7 @@ def atomic_json(path: Path, data) -> None:
 
 
 def plusargs(tiles: int, skip: int, expect_issues: int, rate: int) -> list[str]:
-    return [f'+tiles={tiles}', f'+skip={int(skip)}', f'+expect_issues={expect_issues}', f'+rate={rate}']
+    return [f'+tiles={tiles}', f'+skip={int(skip)}', f'+issues={expect_issues}', f'+gbps={rate}']
 
 
 def command(args, cwd: Path, log: Path, env=None) -> None:

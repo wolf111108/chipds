@@ -1,5 +1,6 @@
 """Unit tests for reusable hierarchy power parsing and exact differential SAIF energy accounting."""
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,6 +8,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from replay_lib import SOFT16_DIR, plusargs
 from saif_power_lib import (COMPONENT_ORDER, parse_components, prefix_issues,
                             reconstruct_differential, slice_pair_tiles)
 from vectors import write_group
@@ -100,6 +102,15 @@ class SaifPowerLibTest(unittest.TestCase):
             p1 = prefix_issues(vec / 'act.mem', 32, 1, 1, 10)
             p2 = prefix_issues(vec / 'act.mem', 32, 2, 1, 10)
             self.assertTrue(0 < p1 < p2 < info['skip_issues'])
+
+    def test_plusargs_matches_tb_stream(self):
+        tb_text = (SOFT16_DIR / 'tb_stream.sv').read_text()
+        tb_flags = set(re.findall(r'\$value\$plusargs\("([a-zA-Z0-9_]+)=', tb_text))
+        emitted = plusargs(tiles=50, skip=1, expect_issues=36480, rate=16)
+        self.assertEqual(emitted, ['+tiles=50', '+skip=1', '+issues=36480', '+gbps=16'])
+        for arg in emitted:
+            name = arg.lstrip('+').split('=', 1)[0]
+            self.assertIn(name, tb_flags)
 
 
 if __name__ == '__main__':

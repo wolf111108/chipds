@@ -12,15 +12,28 @@ module v2_pe_dsp (
     input  wire         clk,      // Rising-edge core clock.
     input  wire [20:0]  a,        // Two magnitude digits at bit 0/18.
     input  wire [15:0]  b,        // Up to three weight magnitudes at bit 0/6/12.
+`ifdef V2_ROW_ZERO_GATE
+    input  wire         ce_m,     // E2 MREG clock enable.
+    input  wire         ce_p,     // E3 PREG clock enable.
+`endif
     output wire [47:0]  product   // Product of the input sampled two edges ago (E2/E3).
 );
 `ifdef BG_PE_BEHAVIORAL
     reg [36:0] multiply_q;
     reg [47:0] product_q;
+`ifdef V2_ROW_ZERO_GATE
+    always @(posedge clk) begin
+        if (ce_m)
+            multiply_q <= a * b;
+        if (ce_p)
+            product_q <= {11'b0, multiply_q};
+    end
+`else
     always @(posedge clk) begin
         multiply_q <= a * b;
         product_q <= {11'b0, multiply_q};
     end
+`endif
     assign product = product_q;
 `else
     // X/Y=M, Z=0. E2 captures M, E3 captures P.
@@ -67,8 +80,13 @@ module v2_pe_dsp (
         .CEC(1'b0),
         .CED(1'b0),
         .CEAD(1'b0),
+`ifdef V2_ROW_ZERO_GATE
+        .CEM(ce_m),
+        .CEP(ce_p),
+`else
         .CEM(1'b1),
         .CEP(1'b1),
+`endif
         .CECTRL(1'b0),
         .CEINMODE(1'b0),
         .CEALUMODE(1'b0),

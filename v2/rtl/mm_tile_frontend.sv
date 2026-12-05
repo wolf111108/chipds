@@ -23,6 +23,10 @@ module mm_tile_frontend #(
     localparam integer W_ADDR_W = HALF_BUFFERS ? 12 : ((K_MAX > 1) ? $clog2(K_MAX) : 1),
     localparam integer A_BANK_W = RESIDENT_TILES == 1 ? 3 : 1,
     localparam integer W_BANK_W = RESIDENT_TILES == 1 ? 5 : 1,
+`ifdef V2_ROW_ZERO_GATE
+    localparam integer PAIR_COUNT = (P/2 > 0) ? (P/2) : 1,
+    localparam integer RB_COUNT = (C + 23) / 24,
+`endif
     localparam integer PAIR_W = HALF_BUFFERS ? 24 : RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1
 ) (
     input  wire                   clk,
@@ -45,6 +49,10 @@ module mm_tile_frontend #(
     output reg  [P-1:0]           issue_sign,
     output reg  [1:0]             issue_plane,   // Tag for observation.
     output wire [4*C-1:0]         issue_weight,  // W at the selected absolute K.
+`ifdef V2_ROW_ZERO_GATE
+    output wire [PAIR_COUNT*RB_COUNT-1:0] issue_pair_ce,
+    output wire [P-1:0]                   issue_row_valid,
+`endif
     output reg                    frontend_done
 );
     localparam integer WINDOW_SIZE = 16;
@@ -417,6 +425,37 @@ module mm_tile_frontend #(
             end
         end
     end
+`ifdef V2_ROW_ZERO_GATE
+    generate
+        for (genvar r_idx = 0; r_idx < P; r_idx = r_idx + 1) begin : g_issue_row_valid
+            reg row_valid_q;
+            always @(posedge clk) begin
+                if (valid_rst)
+                    row_valid_q <= 1'b0;
+                else
+                    row_valid_q <= issue_next && (|digit_next[3*r_idx +: 3]);
+            end
+            assign issue_row_valid[r_idx] = row_valid_q;
+        end
+        if (P >= 2) begin : g_issue_pair_ce
+            for (genvar p_idx = 0; p_idx < P/2; p_idx = p_idx + 1) begin : g_pair_ce
+                wire pair_nz_next = issue_next && (|digit_next[6*p_idx +: 6]);
+                for (genvar rb_idx = 0; rb_idx < RB_COUNT; rb_idx = rb_idx + 1) begin : g_rb_ce
+                    (* DONT_TOUCH = "yes" *) reg pair_ce_q;
+                    always @(posedge clk) begin
+                        if (valid_rst)
+                            pair_ce_q <= 1'b0;
+                        else
+                            pair_ce_q <= pair_nz_next;
+                    end
+                    assign issue_pair_ce[p_idx*RB_COUNT + rb_idx] = pair_ce_q;
+                end
+            end
+        end else begin : g_issue_pair_ce_single
+            assign issue_pair_ce = '0;
+        end
+    endgenerate
+`endif
 endmodule
 
 `ifdef V2_BARE_L64_WRITE_BUFFERS

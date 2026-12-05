@@ -234,6 +234,11 @@ module v2_gemm_core #(
     wire [P-1:0] issue_sign;
     wire [1:0] unused_issue_plane; // Frontend observation; PE consumes the selected digits.
     wire [4*C-1:0] issue_weight;
+`ifdef V2_ROW_ZERO_GATE
+    localparam integer PAIR_CE_W = ((P/2 > 0) ? (P/2) : 1) * ((C + 23) / 24);
+    wire [PAIR_CE_W-1:0] issue_pair_ce;
+    wire [P-1:0] issue_row_valid;
+`endif
     mm_tile_frontend #(.P(P), .C(C), .K_MAX(K_MAX), .RESIDENT_TILES(RESIDENT_TILES),
                        .IA_WINDOW_WRITE(IA_WINDOW_WRITE)) u_mm_tile_frontend (
         .clk(clk),
@@ -256,6 +261,10 @@ module v2_gemm_core #(
         .issue_sign(issue_sign),
         .issue_plane(unused_issue_plane),
         .issue_weight(issue_weight),
+`ifdef V2_ROW_ZERO_GATE
+        .issue_pair_ce(issue_pair_ce),
+        .issue_row_valid(issue_row_valid),
+`endif
         .frontend_done(frontend_done)
     );
 
@@ -268,6 +277,9 @@ module v2_gemm_core #(
     wire [GROUP_W-1:0] drain_group;
     wire [OUT_LANES*32-1:0] drain_sums;
     v2_pe_array #(.P(P), .C(C), .DRAIN_LANES(OUT_LANES),
+`ifdef V2_ROW_ZERO_GATE
+                  .PRE_REG_PAIR_CE(1'b1),
+`endif
                   .LOCAL_E4_VALID(IA_WINDOW_WRITE && ROW_DRAIN_LANES > 1)) u_v2_pe_array (
         .clk(clk),
         .rst(rst),
@@ -277,6 +289,10 @@ module v2_gemm_core #(
         .issue_sign(issue_sign),
         .issue_weight(issue_weight),
         .issue_weight_code((ROW_DRAIN_LANES > 1) ? weight_code_q : 2'b0),
+`ifdef V2_ROW_ZERO_GATE
+        .issue_pair_ce(issue_pair_ce),
+        .issue_row_valid(issue_row_valid),
+`endif
 `ifdef V2_ACC_SNAPSHOT
         .snapshot(drain_start_q),
 `endif

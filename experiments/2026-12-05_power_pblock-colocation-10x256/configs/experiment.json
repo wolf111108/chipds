@@ -1,0 +1,67 @@
+{
+  "experiment": "2026-12-05_power_pblock-colocation-10x256",
+  "hardware": {
+    "part": "xc7vx690tffg1761-2",
+    "top": "v2_resident_registered",
+    "clock_period_ns": 5.0,
+    "clock_mhz": 200.0,
+    "array_rows": 10,
+    "array_cols": 256,
+    "k_max": 768,
+    "drain_lanes": 64,
+    "macros": ["V2_SOFT16_PLANE", "V2_ACC_SNAPSHOT"]
+  },
+  "arms": {
+    "baseline_af5acbf": {
+      "description": "Unconstrained Vivado placement baseline (12 active clock regions, unaligned channel groups)",
+      "dcp": "build/registered-snapshot-10x256-af5acbf/v2_resident_registered_routed.dcp",
+      "dcp_sha256": "e59d3385186d86cff7df8d7d95c438585032d97b4c1932feda7f01f7286cbdb1"
+    },
+    "arm1_pblock_8grp_cr": {
+      "description": "Centered 8-CR outer Pblock (X0Y2:X1Y5 around BUFGCTRL_X0Y16) + 8 serpentine 1-CR channel-group Pblocks (g=0..7)",
+      "outer_pblock": "CLOCKREGION_X0Y2:CLOCKREGION_X1Y5",
+      "group_pblocks": {
+        "0": "CLOCKREGION_X0Y2",
+        "1": "CLOCKREGION_X0Y3",
+        "2": "CLOCKREGION_X0Y4",
+        "3": "CLOCKREGION_X0Y5",
+        "4": "CLOCKREGION_X1Y5",
+        "5": "CLOCKREGION_X1Y4",
+        "6": "CLOCKREGION_X1Y3",
+        "7": "CLOCKREGION_X1Y2"
+      },
+      "power_opt": false
+    },
+    "arm2_pblock_6cr_compact": {
+      "description": "Ultra-compact 6-CR outer Pblock (X0Y2:X1Y4, ~71% LUT / 75% BRAM local density) + West(g=0..3) / East(g=4..7) hemisphere Pblocks",
+      "outer_pblock": "CLOCKREGION_X0Y2:CLOCKREGION_X1Y4",
+      "hemisphere_pblocks": {
+        "west_g0_3": "CLOCKREGION_X0Y2:CLOCKREGION_X0Y4",
+        "east_g4_7": "CLOCKREGION_X1Y2:CLOCKREGION_X1Y4"
+      },
+      "power_opt": false
+    },
+    "arm3_pblock_8grp_cr_pwropt": {
+      "description": "Arm 1 8-channel-group serpentine Pblocks + Vivado power_opt_design (automatic BRAM/FF clock-enable gating)",
+      "outer_pblock": "CLOCKREGION_X0Y2:CLOCKREGION_X1Y5",
+      "power_opt": true
+    },
+    "arm4_pblock_6cr_compact_pwropt": {
+      "description": "Arm 2 200 MHz-converged 6-CR compact + West(g=0..3)/East(g=4..7) hemisphere Pblocks + Vivado power_opt_design",
+      "outer_pblock": "CLOCKREGION_X0Y2:CLOCKREGION_X1Y4",
+      "hemisphere_pblocks": {
+        "west_g0_3": "CLOCKREGION_X0Y2:CLOCKREGION_X0Y4",
+        "east_g4_7": "CLOCKREGION_X1Y2:CLOCKREGION_X1Y4"
+      },
+      "power_opt": true
+    }
+  },
+  "saif_benchmarks": {
+    "samples_archive": "pi05_phaseq_gemm_samples.zip",
+    "samples_sha256": "2d2861c4059cb201add3954e6cd7600be14422a236016736f7cc1dd4e793bbb1",
+    "cases": [
+      {"operator": "qkv_proj", "kv_bits": 8, "k": 256, "tiles": 50, "profile": "skip_l64_snapshot_reuse", "role": "compute_heavy_linear_full_saif"},
+      {"operator": "pv", "kv_bits": 4, "k": 768, "tiles": 80, "profile": "skip_l64_snapshot_reuse", "role": "ultra_sparse_attention_full_saif"}
+    ]
+  }
+}

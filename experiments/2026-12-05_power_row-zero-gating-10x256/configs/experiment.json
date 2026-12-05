@@ -1,0 +1,42 @@
+{
+  "experiment": "2026-12-05_power_row-zero-gating-10x256",
+  "hardware": {
+    "part": "xc7vx690tffg1761-2",
+    "top": "v2_resident_registered",
+    "clock_period_ns": 5.0,
+    "clock_mhz": 200.0,
+    "array_rows": 10,
+    "array_cols": 256,
+    "k_max": 768,
+    "drain_lanes": 64,
+    "rtl_feature_macro": "V2_ROW_ZERO_GATE"
+  },
+  "arms": {
+    "baseline_af5acbf": {
+      "description": "Unconstrained baseline (V2_SOFT16_PLANE + V2_ACC_SNAPSHOT, free-running PE cluster E1-E5 datapath)",
+      "defines": ["V2_SOFT16_PLANE", "V2_ACC_SNAPSHOT"],
+      "pblock": "none",
+      "dcp": "build/registered-snapshot-10x256-af5acbf/v2_resident_registered_routed.dcp",
+      "dcp_sha256": "e59d3385186d86cff7df8d7d95c438585032d97b4c1932feda7f01f7286cbdb1"
+    },
+    "rzg_unconstrained": {
+      "description": "Pure RTL Row-Pair & Single-Row Zero Operand Isolation (V2_ROW_ZERO_GATE), unconstrained placement",
+      "defines": ["V2_SOFT16_PLANE", "V2_ACC_SNAPSHOT", "V2_ROW_ZERO_GATE"],
+      "pblock": "none"
+    },
+    "rzg_pblock_6cr": {
+      "description": "Orthogonal stack: RTL V2_ROW_ZERO_GATE + 200 MHz-validated 6-CR compact Pblock (CLOCKREGION_X0Y2:CLOCKREGION_X1Y4)",
+      "defines": ["V2_SOFT16_PLANE", "V2_ACC_SNAPSHOT", "V2_ROW_ZERO_GATE"],
+      "pblock": "CLOCKREGION_X0Y2:CLOCKREGION_X1Y4 (west g=0..3, east g=4..7)"
+    }
+  },
+  "saif_benchmarks": {
+    "samples_archive": "pi05_phaseq_gemm_samples.zip",
+    "samples_sha256": "2d2861c4059cb201add3954e6cd7600be14422a236016736f7cc1dd4e793bbb1",
+    "cases": [
+      {"name": "qkv_proj_k256", "operator": "qkv_proj", "k": 256, "tiles": 50, "group_skip_pct": 40.84, "issued_pair_zero_pct": 15.40, "issued_row_zero_pct": 30.47},
+      {"name": "down_proj_k768", "operator": "down", "k": 768, "tiles": 20, "group_skip_pct": 65.46, "issued_pair_zero_pct": 22.02, "issued_row_zero_pct": 34.85},
+      {"name": "pv_kv4_k768", "operator": "pv_kv4", "k": 768, "tiles": 80, "group_skip_pct": 98.48, "issued_pair_zero_pct": 39.09, "issued_row_zero_pct": 48.61}
+    ]
+  }
+}

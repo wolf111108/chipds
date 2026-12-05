@@ -88,6 +88,7 @@ bash experiments/2026-12-04_pi05_captured-kv8-kv4-power-edap/scripts/run_pi05_ca
 | [`2026-12-01_phaseQ_smolvla-expert-8x256-vs-10x128`](experiments/2026-12-01_phaseQ_smolvla-expert-8x256-vs-10x128/docs/results.md) | `8×256` vs `10×128` @ 200 MHz | 真实采样 SmolVLA Expert 线性融合 + PV 配对（`2.22×`）；`10×128` 200 MHz 收敛（`+0.044 ns`）并论证保留满 `C=256` 列宽的必要性 | `done` |
 | [`2026-12-03_pi05_10x256-200mhz-mqa-bg50`](experiments/2026-12-03_pi05_10x256-200mhz-mqa-bg50/docs/results.md) | `10×256` @ 200 MHz | 24-bit 独立 W/IA 半区 + IA `DOB_REG=1` + 快照二级扇出：板级 200 MHz 双收敛（`+0.099 / +0.166 ns`），8 头 MQA 省 **87.5%** KV 权重流量 | `done` |
 | [`2026-12-04_pi05_captured-kv8-kv4-power-edap`](experiments/2026-12-04_pi05_captured-kv8-kv4-power-edap/docs/results.md) | `10×256` @ 200 MHz | 真实采样 π₀.₅（`INT8 KV` vs `INT4 KV`）VCS 门级 SAIF 功耗与 EDAP 签核：达 **`4.523 ms / 21.549 mJ / 99.64 GOPS/W`**，纯核 $\text{EDAP}/N_{\text{MAC}}^2$ 优 **`3.962×`**（全片优 **`4.094×`**） | `done` |
+| [`2026-12-05_power_pblock-colocation-10x256`](experiments/2026-12-05_power_pblock-colocation-10x256/docs/results.md) | `10×256` @ 200 MHz | Pblock 布局共置消融：6-CR 紧凑共置 200 MHz 收敛（`WNS +0.047 ns`），关停 4 个时钟区恒省 `Clocks` **`~0.080 W`**（`pv` 省 `5.03%`），定位 `Signals` 源于横向广播与簇内高频短线负载 | `done` |
 | [`experiments/archive/`](experiments/archive/README.md) | 历史演进 | 早期 `row32` 基线、裸核 OOC 18 轮 hold 微调与 XSim 门级 bit0 探针分类归档 | `archived` |
 
 ---
