@@ -74,3 +74,30 @@ python3 "$S/compute_edap.py" --suite-dir "$O/suite" --out-dir "$O/suite"
 
 - 功耗实测基于 VC709 板级寄存顶层 `v2_resident_registered`，不含片外 DRAM 读写功耗；引用时须区分纯核 `u_dut` 动态能耗与含静态漏电的全片总能耗。
 - 本实验基于真实抓取 π₀.₅ 轨迹，严禁与合成 `BG50` 混画稀疏趋势曲线；`INT4 KV` 为硬件评估，未包含端到端机器人策略成功率回归。
+
+## 9. 行级零值门控的整块复测
+
+在运行过 12 月 5 日布线实验的主机上，从仓库根目录运行以下命令。
+
+```bash
+S=experiments/2026-12-04_pi05_captured-kv8-kv4-power-edap/scripts
+bash "$S/run_gated_block.sh"
+```
+
+入口读取仓库根目录的 `pi05_phaseq_gemm_samples.zip`，以及 `outputs/2026-12-05_power_row-zero-gating-10x256/route/{rzg_unconstrained,rzg_pblock_6cr}/v2_resident_registered_routed.dcp`。自定义路径用 `--samples` 和 `--route-root`。默认最多同时运行 4 个 VCS 门级作业、2 个 Vivado 功耗作业，可用 `--vcs-jobs 2 --vivado-jobs 1` 调低。中断后使用原命令续跑。
+
+- 固定上一轮实采 Block 9、8 个查询头沿用采样头复制、10×256、200 MHz、16 GB/s、BG skip、L64、ACC snapshot 和权重复用。按 KV8、KV4 分别重放 QKV、QK、PV、O、gate/up 和 down 六组 GEMM，每组精度共 1,073,561,600 MAC。范围为采样清单中的 GEMM，排除 softmax、归一化与片外 DDR 能耗。
+- 主对照为无布局约束的门控开/关，关门控沿用本实验归档的 `skip_l64_snapshot_reuse`。第二个开启组使用 6 个时钟区的 Pblock，与相同关门控基线的差值包含门控和布局的共同影响。
+- 全组全长 RTL 重放并校验输出。默认复用旧功耗协议，小组全长 SAIF，大组用两个前缀估计整组能量，并保留 QKV 的直接全长与差分校准结果。脚本校验采样清单与各张量 SHA256，以及每个算子/K 分组的周期、发射数、字节数、tile 数、复用和 SAIF 窗口。只在同一物理实现内复用逐字节相同的门级任务。
+- 逐 tile 门级采集可用 `bash "$S/run_gated_block.sh" --full-saif --out outputs/row_gate_full_saif`。该诊断模式对所有 gated 组使用全长 SAIF，关门控列仍为已归档的混合窗口协议。
+- 打开实际用于 SAIF 的 DCP，验证 5 ns 时钟、snapshot、布局和 425 个 PE DSP 的 CEM 连线，再从同一 DCP 的层次利用率报告读取核心与顶层 LUT、DSP。旧组面积取自已归档的 `edap_summary.csv`。
+- 整块功耗采用总能量除以总时间。核心报告 `u_dut` 动态功耗，全片报告包含静态和板级寄存顶层的片上总功耗。两者各自用对应层级的 Eq.LUT 计算 EDAP。原始单位为 J·s·Eq.LUT，归一化值再除以逻辑 GMAC 数的平方。
+
+默认输出目录为 `outputs/2026-12-05_power_row-zero-gating-10x256/full_block/`。
+
+| 文件 | 内容 |
+| --- | --- |
+| `block_comparison.csv` | 两种 KV 精度 × 两个布线实现的关/开原值与百分比变化，百分比为 100 × (开/关 − 1) |
+| `<arm>/kv_int{8,4}/power/vs_gate_off.csv` | 单组完成后立即生成的对照行 |
+| `<arm>/kv_int{8,4}/power/{operators_power,groups_power,rtl_groups,component_power,calibration}.csv` | 逐算子和分组结果、模块功耗、差分校准 |
+| `<arm>/audit/routed_hierarchy.rpt`、`run_identity.json` | 对应的实际面积、代码版本、输入和检查点哈希 |

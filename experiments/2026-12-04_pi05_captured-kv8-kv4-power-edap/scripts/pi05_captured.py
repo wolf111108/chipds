@@ -281,11 +281,13 @@ def _task_input_fingerprint(task):
     )
 
 
-def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, snapshot_dcp: Path,
+def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp, snapshot_dcp: Path,
                                  rate: int, vcs_jobs: int, vivado_jobs: int, shared_compile_dir: Path,
-                                 gate_cache: dict = None):
+                                 gate_cache: dict = None, *, gated_snapshot_only=False, full_saif=False,
+                                 vectors_root=None):
     """Run post-route 200 MHz gate-level SAIF + Vivado power evaluation on normalized inputs."""
-    serial_dcp = serial_dcp.resolve(strict=True)
+    profiles = (PROFILES[2],) if gated_snapshot_only else PROFILES
+    serial_dcp = None if gated_snapshot_only else serial_dcp.resolve(strict=True)
     snapshot_dcp = snapshot_dcp.resolve(strict=True)
     vivado_root = Path(os.environ['XILINX_VIVADO']).resolve(strict=True)
     vivado_bin = vivado_root / 'bin/vivado'
@@ -297,7 +299,8 @@ def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, 
     shm_base = Path('/dev/shm') if Path('/dev/shm').is_dir() else Path('/tmp')
     shm_root = Path(tempfile.mkdtemp(prefix=f'chipds_cap_kv{kv_bits}_', dir=shm_base))
     try:
-        rtl_exes = compile_rtl_pair(shared_compile_dir)
+        rtl_exes = compile_rtl_pair(shared_compile_dir, row_zero_gate=gated_snapshot_only,
+                                    snapshots=(True,) if gated_snapshot_only else (False, True))
         gate_exes = compile_gate_pair(shared_compile_dir, serial_dcp, snapshot_dcp, vivado_root, shm_root)
         dcps = {False: serial_dcp, True: snapshot_dcp}
 
@@ -313,7 +316,7 @@ def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, 
                 layout = 'w4'
             else:
                 layout = 'paired' if entry['operator'] == 'pv' else 'serial'
-            op_dir = out / 'vectors' / job
+            op_dir = (vectors_root or out / 'vectors') / job
             groups_file = op_dir / 'groups.json'
             if not groups_file.is_file():
                 if op_dir.exists():
@@ -328,7 +331,7 @@ def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, 
                 k = group['k']
                 tiles = group['tiles']
                 vec_dir = op_dir / f'k{k}'
-                for profile in PROFILES:
+                for profile in profiles:
                     optimized = profile == PROFILES[2]
                     skip = int(profile != PROFILES[0])
                     reuse = group['reuse_tiles'] if optimized else 1
@@ -352,7 +355,7 @@ def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, 
                     ))
 
                     pair = slice_pair_tiles(tiles, reuse)
-                    use_full = (full_rtl['cycles'] <= FULL_CYCLE_LIMIT) or (pair is None)
+                    use_full = full_saif or (full_rtl['cycles'] <= FULL_CYCLE_LIMIT) or (pair is None)
                     case_key = (job, k, profile)
                     power_base = out / 'gate' / job / f'k{k}' / profile
 
@@ -509,7 +512,7 @@ def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, 
 
         op_rows = []
         for job in jobs_map:
-            for profile in PROFILES:
+            for profile in profiles:
                 parts = [g for g in group_rows if g['operator'] == job and g['profile'] == profile]
                 rtl_parts = [r for r in rtl_records if r['operator'] == job and r['profile'] == profile]
                 macs = rtl_parts[0]['logical_macs']
@@ -534,17 +537,18 @@ def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, 
                     mean_total_on_chip_w=mean_total_w, total_on_chip_energy_uj=e_total_uj,
                     on_chip_gops_per_w=gops / mean_total_w,
                 ))
-        for job in jobs_map:
-            dense_e = next(r['core_dynamic_energy_uj'] for r in op_rows
-                           if r['operator'] == job and r['profile'] == PROFILES[0])
-            for r in op_rows:
-                if r['operator'] == job:
-                    r['core_energy_reduction_pct_vs_dense'] = 100.0 * (1.0 - r['core_dynamic_energy_uj'] / dense_e)
+        if not gated_snapshot_only:
+            for job in jobs_map:
+                dense_e = next(r['core_dynamic_energy_uj'] for r in op_rows
+                               if r['operator'] == job and r['profile'] == PROFILES[0])
+                for r in op_rows:
+                    if r['operator'] == job:
+                        r['core_energy_reduction_pct_vs_dense'] = 100.0 * (1.0 - r['core_dynamic_energy_uj'] / dense_e)
         save_csv(out / 'operators_power.csv', op_rows)
 
         layers = manifest['layers']
         block_rows = []
-        for profile in PROFILES:
+        for profile in profiles:
             ops_p = [r for r in op_rows if r['profile'] == profile]
             grps_p = [g for g in group_rows if g['profile'] == profile]
             cycles = sum(r['cycles'] for r in ops_p)
@@ -578,21 +582,22 @@ def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, 
                 diffusion_core_energy_mj=(e_core_uj / 1000.0) * layers * STEPS,
                 diffusion_on_chip_energy_mj=(e_total_uj / 1000.0) * layers * STEPS,
             ))
-        dense_blk = block_rows[0]
-        skip_blk = block_rows[1]
-        for row in block_rows:
-            row['speedup_vs_dense'] = dense_blk['block_cycles'] / row['block_cycles']
-            row['speedup_vs_skip_l64'] = skip_blk['block_cycles'] / row['block_cycles']
-            row['core_energy_saving_pct_vs_dense'] = 100.0 * (
-                1.0 - row['core_dynamic_energy_mj'] / dense_blk['core_dynamic_energy_mj'])
-            row['on_chip_energy_saving_pct_vs_dense'] = 100.0 * (
-                1.0 - row['total_on_chip_energy_mj'] / dense_blk['total_on_chip_energy_mj'])
+        if not gated_snapshot_only:
+            dense_blk = block_rows[0]
+            skip_blk = block_rows[1]
+            for row in block_rows:
+                row['speedup_vs_dense'] = dense_blk['block_cycles'] / row['block_cycles']
+                row['speedup_vs_skip_l64'] = skip_blk['block_cycles'] / row['block_cycles']
+                row['core_energy_saving_pct_vs_dense'] = 100.0 * (
+                    1.0 - row['core_dynamic_energy_mj'] / dense_blk['core_dynamic_energy_mj'])
+                row['on_chip_energy_saving_pct_vs_dense'] = 100.0 * (
+                    1.0 - row['total_on_chip_energy_mj'] / dense_blk['total_on_chip_energy_mj'])
         save_csv(out / 'block_power.csv', block_rows)
 
         comp_rows = []
         for comp_name in COMPONENT_ORDER:
             row = dict(component=comp_name)
-            for profile in PROFILES:
+            for profile in profiles:
                 blk = next(b for b in block_rows if b['profile'] == profile)
                 dur_us = blk['block_latency_ms'] * 1000.0
                 e_uj = sum(group_comp_uj[(g['operator'], g['k'], profile)][comp_name]
@@ -602,8 +607,9 @@ def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, 
                 row[f'{profile}_w'] = w_mean
                 row[f'{profile}_pct'] = 100.0 * e_uj / total_e_uj
                 row[f'{profile}_mj'] = e_uj / 1000.0
-            row['energy_saved_skip_vs_dense_mj'] = row['dense_l64_mj'] - row['skip_l64_mj']
-            row['energy_saved_full_vs_dense_mj'] = row['dense_l64_mj'] - row['skip_l64_snapshot_reuse_mj']
+            if not gated_snapshot_only:
+                row['energy_saved_skip_vs_dense_mj'] = row['dense_l64_mj'] - row['skip_l64_mj']
+                row['energy_saved_full_vs_dense_mj'] = row['dense_l64_mj'] - row['skip_l64_snapshot_reuse_mj']
             comp_rows.append(row)
         save_csv(out / 'component_power.csv', comp_rows)
 
@@ -613,7 +619,9 @@ def run_power_on_prepared_inputs(inputs_dir: Path, out: Path, serial_dcp: Path, 
             kv_quant_scheme=manifest['kv_quant_scheme'],
             manifest_sha256=manifest_sha,
             source_manifest_sha256=manifest['source_manifest_sha256'],
-            serial_dcp=str(serial_dcp),
+            serial_dcp=str(serial_dcp) if serial_dcp else None,
+            row_zero_gate=gated_snapshot_only,
+            full_saif=full_saif,
             snapshot_dcp=str(snapshot_dcp),
             total_gate_jobs=len(gate_tasks),
             total_gate_cycles_simulated=total_gate_cycles,

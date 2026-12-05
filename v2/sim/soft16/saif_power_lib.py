@@ -169,7 +169,7 @@ def prefix_issues(act_mem: Path, k: int, sub_tiles: int, skip: int, p: int = 10)
     return total
 
 
-def compile_gate_pair(out: Path, serial_dcp: Path, snapshot_dcp: Path, vivado_root: Path, shm_root: Path,
+def compile_gate_pair(out: Path, serial_dcp: Path | None, snapshot_dcp: Path, vivado_root: Path, shm_root: Path,
                       *, p: int = 10, c: int = 256, lanes: int = 64) -> dict[bool, Path]:
     """Export post-route funcsim netlists from serial & snapshot DCPs and compile VCS gate executables."""
     gate_dir = Path(out) / 'compile_gate'
@@ -181,6 +181,8 @@ def compile_gate_pair(out: Path, serial_dcp: Path, snapshot_dcp: Path, vivado_ro
     retarget = vivado_root / 'data/verilog/src/retarget'
     exes = {}
     for snapshot, dcp in [(False, serial_dcp), (True, snapshot_dcp)]:
+        if dcp is None:
+            continue
         tag = 'snapshot' if snapshot else 'serial'
         work = gate_dir / tag
         work.mkdir(exist_ok=True)

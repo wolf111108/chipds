@@ -89,20 +89,23 @@ def compile_replay(out: Path, k: int, lanes: int, sim: str,
     return run_cmd
 
 
-def compile_rtl_pair(out: Path, p: int = 10, c: int = 256, lanes: int = 64) -> dict[bool, Path]:
+def compile_rtl_pair(out: Path, p: int = 10, c: int = 256, lanes: int = 64, *,
+                     snapshots=(False, True), row_zero_gate=False) -> dict[bool, Path]:
     """Compile wide-IA-window serial and snapshot VCS RTL executables in parallel-ready subdirs."""
     rtl_dir = Path(out) / 'compile_rtl'
     rtl_dir.mkdir(parents=True, exist_ok=True)
     files = rtl_sources()
     exes = {}
-    for snapshot in (False, True):
+    for snapshot in snapshots:
         tag = 'snapshot' if snapshot else 'serial'
-        work = rtl_dir / tag
+        work = rtl_dir / (tag + '_row_zero_gate' if row_zero_gate else tag)
         work.mkdir(exist_ok=True)
         exe = work / 'simv'
         if not exe.is_file():
             defines = ['BG_PE_BEHAVIORAL', 'V2_SOFT16_PLANE', 'BW_K=768', f'SOFT_LANES={lanes}',
                        f'BW_P={p}', f'BW_C={c}', 'BW_IA_WINDOW']
+            if row_zero_gate:
+                defines.append('V2_ROW_ZERO_GATE')
             if snapshot:
                 defines.append('V2_ACC_SNAPSHOT')
             cmd = ['vcs', '-full64', '-sverilog', '+vcs+lic+wait', '-j4', '-top', 'tb_bw',
