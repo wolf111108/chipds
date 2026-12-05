@@ -1,7 +1,7 @@
 # 实验设置（Experiment Setup）
 
 - **实验名称**：`2026-12-05_power_row-zero-gating-10x256`
-- **状态**：`running`
+- **状态**：`done`
 - **负责人**：wolf111108
 - **创建日期**：2026-12-05
 - **相关前序实验**：
@@ -62,8 +62,8 @@ setsid nohup bash /home/lfwang/lrn/chipds_new/experiments/2026-12-05_power_row-z
 
 | 类别 | 路径 | 入库策略 | 状态 |
 | :--- | :--- | :---: | :---: |
-| 大体积检查点与门级编译产物 | `outputs/2026-12-05_power_row-zero-gating-10x256/` | 不入库 | `running` |
-| STA 时序、资源、SAIF 功耗原始 `.rpt` 与汇总 `ab_comparison.csv` | `experiments/2026-12-05_power_row-zero-gating-10x256/evidence/` | 入库 | `running` |
+| 大体积检查点与门级编译产物 | `outputs/2026-12-05_power_row-zero-gating-10x256/` | 不入库 | `done`（`2.3 GB`，临时目录已自动清理） |
+| STA 时序、资源、SAIF 功耗原始 `.rpt` 与汇总 `ab_comparison.csv` | `experiments/2026-12-05_power_row-zero-gating-10x256/evidence/` | 入库 | `done`（`62` 文件 / `7.4 MB`，无单文件 > `1 MB`） |
 
 ## 8. 风险与引用限制
 

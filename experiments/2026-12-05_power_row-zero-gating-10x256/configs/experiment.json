@@ -34,9 +34,30 @@
     "samples_archive": "pi05_phaseq_gemm_samples.zip",
     "samples_sha256": "2d2861c4059cb201add3954e6cd7600be14422a236016736f7cc1dd4e793bbb1",
     "cases": [
-      {"name": "qkv_proj_k256", "operator": "qkv_proj", "k": 256, "tiles": 50, "group_skip_pct": 40.84, "issued_pair_zero_pct": 15.40, "issued_row_zero_pct": 30.47},
-      {"name": "down_proj_k768", "operator": "down", "k": 768, "tiles": 20, "group_skip_pct": 65.46, "issued_pair_zero_pct": 22.02, "issued_row_zero_pct": 34.85},
-      {"name": "pv_kv4_k768", "operator": "pv_kv4", "k": 768, "tiles": 80, "group_skip_pct": 98.48, "issued_pair_zero_pct": 39.09, "issued_row_zero_pct": 48.61}
+      {"name": "qkv_proj_k256", "operator": "qkv_proj", "k": 256, "tiles": 50, "reuse": 5, "cycles": 34971, "issues": 30290, "dense_issues": 51200, "group_skip_pct": 40.84, "issued_pair_zero_pct": 15.40, "issued_row_zero_pct": 30.47},
+      {"name": "down_proj_k256", "operator": "down", "k": 256, "tiles": 20, "reuse": 5, "cycles": 9671, "issues": 6952, "dense_issues": 20480, "group_skip_pct": 65.46, "issued_pair_zero_pct": 22.02, "issued_row_zero_pct": 34.85},
+      {"name": "pv_kv4_k768", "operator": "pv_kv4", "k": 768, "tiles": 40, "reuse": 40, "cycles": 10438, "issues": 240, "dense_issues": 122880, "group_skip_pct": 98.48, "issued_pair_zero_pct": 39.09, "issued_row_zero_pct": 48.61}
     ]
+  },
+  "results": {
+    "source": "evidence/ab_comparison.csv (VCS gate SAIF + Vivado report_power, 97% match)",
+    "timing": {
+      "baseline_af5acbf": {"wns_ns": 0.166, "whs_ns": 0.0, "setup_failing": 0, "hold_failing": 0},
+      "rzg_unconstrained": {"wns_ns": 0.196, "whs_ns": 0.0, "setup_failing": 0, "hold_failing": 0},
+      "rzg_pblock_6cr": {"wns_ns": 0.011, "whs_ns": 0.0, "setup_failing": 0, "hold_failing": 0}
+    },
+    "u_dut_dynamic_w": {
+      "qkv_proj_k256": {"baseline_af5acbf": 4.671, "rzg_unconstrained": 4.601, "rzg_pblock_6cr": 4.479},
+      "down_proj_k256": {"baseline_af5acbf": 4.043, "rzg_unconstrained": 3.919, "rzg_pblock_6cr": 3.807},
+      "pv_kv4_k768": {"baseline_af5acbf": 1.154, "rzg_unconstrained": 0.983, "rzg_pblock_6cr": 0.899}
+    },
+    "u_dut_saving_pct": {
+      "qkv_proj_k256": {"rzg_unconstrained": 1.50, "rzg_pblock_6cr": 4.11},
+      "down_proj_k256": {"rzg_unconstrained": 3.07, "rzg_pblock_6cr": 5.84},
+      "pv_kv4_k768": {"rzg_unconstrained": 14.82, "rzg_pblock_6cr": 22.10}
+    },
+    "pe_dsp_cem_gated": {"baseline_af5acbf": "0/425", "rzg_unconstrained": "425/425", "rzg_pblock_6cr": "425/425"},
+    "active_clock_regions_u_dut": {"baseline_af5acbf": "10/20", "rzg_unconstrained": "12/20", "rzg_pblock_6cr": "6/20"},
+    "ff": {"baseline_af5acbf": 141506, "rzg_unconstrained": 149989, "rzg_pblock_6cr": 150967}
   }
 }

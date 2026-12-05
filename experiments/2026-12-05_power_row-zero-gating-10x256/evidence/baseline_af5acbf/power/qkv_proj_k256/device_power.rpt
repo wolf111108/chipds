@@ -1,0 +1,677 @@
+Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version     : Vivado v.2018.3 (lin64) Build 2405991 Thu Dec  6 23:36:41 MST 2018
+| Date             : Sat Dec  5 20:11:46 2026
+| Host             : gpupro6000a running 64-bit Red Hat Enterprise Linux release 8.10 (Ootpa)
+| Command          : report_power -file /home/lfwang/lrn/chipds_new/outputs/2026-12-05_power_row-zero-gating-10x256/power/baseline_af5acbf/qkv_proj_k256/device_power.rpt
+| Design           : v2_resident_registered
+| Device           : xc7vx690tffg1761-2
+| Design State     : routed
+| Grade            : commercial
+| Process          : typical
+| Characterization : Production
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Power Report
+
+Table of Contents
+-----------------
+1. Summary
+1.1 On-Chip Components
+1.2 Power Supply Summary
+1.3 Confidence Level
+2. Settings
+2.1 Environment
+2.2 Clock Constraints
+3. Detailed Reports
+3.1 By Hierarchy
+
+1. Summary
+----------
+
++--------------------------+------------------------------------------------------------------------------------------+
+| Total On-Chip Power (W)  | 5.136                                                                                    |
+| Design Power Budget (W)  | Unspecified*                                                                             |
+| Power Budget Margin (W)  | NA                                                                                       |
+| Dynamic (W)              | 4.734                                                                                    |
+| Device Static (W)        | 0.402                                                                                    |
+| Effective TJA (C/W)      | 1.1                                                                                      |
+| Max Ambient (C)          | 79.2                                                                                     |
+| Junction Temperature (C) | 30.8                                                                                     |
+| Confidence Level         | High                                                                                     |
+| Setting File             | ---                                                                                      |
+| Simulation Activity File | /dev/shm/chipds_rzg_saif_n8emesw7/saif_baseline_af5acbf_qkv_proj_k256_p9n4l6lf/core.saif |
+| Design Nets Matched      | 97%   (325226/334049)                                                                    |
++--------------------------+------------------------------------------------------------------------------------------+
+* Specify Design Power Budget using, set_operating_conditions -design_power_budget <value in Watts>
+
+
+1.1 On-Chip Components
+----------------------
+
++--------------------------+-----------+----------+-----------+-----------------+
+| On-Chip                  | Power (W) | Used     | Available | Utilization (%) |
++--------------------------+-----------+----------+-----------+-----------------+
+| Clocks                   |     0.867 |        3 |       --- |             --- |
+| Slice Logic              |     0.934 |   280011 |       --- |             --- |
+|   LUT as Logic           |     0.784 |    87518 |    433200 |           20.20 |
+|   Register               |     0.084 |   141506 |    866400 |           16.33 |
+|   CARRY4                 |     0.058 |    11075 |    108300 |           10.23 |
+|   LUT as Distributed RAM |     0.006 |     3072 |    174200 |            1.76 |
+|   LUT as Shift Register  |     0.002 |      576 |    174200 |            0.33 |
+|   F7/F8 Muxes            |    <0.001 |      120 |    433200 |            0.03 |
+|   Others                 |     0.000 |     5120 |       --- |             --- |
+| Signals                  |     1.618 |   178268 |       --- |             --- |
+| Block RAM                |     0.982 |      328 |      1470 |           22.31 |
+| DSPs                     |     0.329 |      425 |      3600 |           11.81 |
+| I/O                      |     0.004 |        3 |       850 |            0.35 |
+| Static Power             |     0.402 |          |           |                 |
+| Total                    |     5.136 |          |           |                 |
++--------------------------+-----------+----------+-----------+-----------------+
+
+
+1.2 Power Supply Summary
+------------------------
+
++-----------+-------------+-----------+-------------+------------+
+| Source    | Voltage (V) | Total (A) | Dynamic (A) | Static (A) |
++-----------+-------------+-----------+-------------+------------+
+| Vccint    |       1.000 |     4.898 |       4.650 |      0.248 |
+| Vccaux    |       1.800 |     0.056 |       0.002 |      0.055 |
+| Vcco33    |       3.300 |     0.000 |       0.000 |      0.000 |
+| Vcco25    |       2.500 |     0.000 |       0.000 |      0.000 |
+| Vcco18    |       1.800 |     0.001 |       0.000 |      0.001 |
+| Vcco15    |       1.500 |     0.000 |       0.000 |      0.000 |
+| Vcco135   |       1.350 |     0.000 |       0.000 |      0.000 |
+| Vcco12    |       1.200 |     0.000 |       0.000 |      0.000 |
+| Vccaux_io |       1.800 |     0.000 |       0.000 |      0.000 |
+| Vccbram   |       1.000 |     0.099 |       0.081 |      0.018 |
+| MGTAVcc   |       1.000 |     0.000 |       0.000 |      0.000 |
+| MGTAVtt   |       1.200 |     0.000 |       0.000 |      0.000 |
+| MGTVccaux |       1.800 |     0.000 |       0.000 |      0.000 |
+| MGTZVccl  |       1.075 |     0.000 |       0.000 |      0.000 |
+| MGTZAVcc  |       1.075 |     0.000 |       0.000 |      0.000 |
+| MGTZVcch  |       1.800 |     0.000 |       0.000 |      0.000 |
+| Vccadc    |       1.800 |     0.020 |       0.000 |      0.020 |
++-----------+-------------+-----------+-------------+------------+
+
+
+1.3 Confidence Level
+--------------------
+
++-----------------------------+------------+------------------------------------------------+--------+
+| User Input Data             | Confidence | Details                                        | Action |
++-----------------------------+------------+------------------------------------------------+--------+
+| Design implementation state | High       | Design is routed                               |        |
+| Clock nodes activity        | High       | User specified more than 95% of clocks         |        |
+| I/O nodes activity          | High       | User specified more than 95% of inputs         |        |
+| Internal nodes activity     | High       | User specified more than 25% of internal nodes |        |
+| Device models               | High       | Device models are Production                   |        |
+|                             |            |                                                |        |
+| Overall confidence level    | High       |                                                |        |
++-----------------------------+------------+------------------------------------------------+--------+
+
+
+2. Settings
+-----------
+
+2.1 Environment
+---------------
+
++-----------------------+--------------------------+
+| Ambient Temp (C)      | 25.0                     |
+| ThetaJA (C/W)         | 1.1                      |
+| Airflow (LFM)         | 250                      |
+| Heat Sink             | medium (Medium Profile)  |
+| ThetaSA (C/W)         | 2.2                      |
+| Board Selection       | medium (10"x10")         |
+| # of Board Layers     | 12to15 (12 to 15 Layers) |
+| Board Temperature (C) | 25.0                     |
++-----------------------+--------------------------+
+
+
+2.2 Clock Constraints
+---------------------
+
++----------+-----------+-----------------+
+| Clock    | Domain    | Constraint (ns) |
++----------+-----------+-----------------+
+| core_clk | sys_clk_p |             5.0 |
++----------+-----------+-----------------+
+
+
+3. Detailed Reports
+-------------------
+
+3.1 By Hierarchy
+----------------
+
++-----------------------------------------------------------+-----------+
+| Name                                                      | Power (W) |
++-----------------------------------------------------------+-----------+
+| v2_resident_registered                                    |     4.734 |
+|   u_dut                                                   |     4.671 |
+|     g_row_drain.u_row_drain                               |     0.184 |
+|       g_lane[0].u_dequant                                 |     0.002 |
+|       g_lane[10].u_dequant                                |     0.002 |
+|       g_lane[11].u_dequant                                |     0.002 |
+|       g_lane[12].u_dequant                                |     0.002 |
+|       g_lane[13].u_dequant                                |     0.002 |
+|       g_lane[14].u_dequant                                |     0.002 |
+|       g_lane[15].u_dequant                                |     0.002 |
+|       g_lane[16].u_dequant                                |     0.002 |
+|       g_lane[17].u_dequant                                |     0.002 |
+|       g_lane[18].u_dequant                                |     0.002 |
+|       g_lane[19].u_dequant                                |     0.002 |
+|       g_lane[1].u_dequant                                 |     0.002 |
+|       g_lane[20].u_dequant                                |     0.002 |
+|       g_lane[21].u_dequant                                |     0.002 |
+|       g_lane[22].u_dequant                                |     0.002 |
+|       g_lane[23].u_dequant                                |     0.002 |
+|       g_lane[24].u_dequant                                |     0.002 |
+|       g_lane[25].u_dequant                                |     0.002 |
+|       g_lane[26].u_dequant                                |     0.002 |
+|       g_lane[27].u_dequant                                |     0.002 |
+|       g_lane[28].u_dequant                                |     0.002 |
+|       g_lane[29].u_dequant                                |     0.002 |
+|       g_lane[2].u_dequant                                 |     0.002 |
+|       g_lane[30].u_dequant                                |     0.002 |
+|       g_lane[31].u_dequant                                |     0.002 |
+|       g_lane[32].u_dequant                                |     0.002 |
+|       g_lane[33].u_dequant                                |     0.002 |
+|       g_lane[34].u_dequant                                |     0.002 |
+|       g_lane[35].u_dequant                                |     0.002 |
+|       g_lane[36].u_dequant                                |     0.002 |
+|       g_lane[37].u_dequant                                |     0.002 |
+|       g_lane[38].u_dequant                                |     0.002 |
+|       g_lane[39].u_dequant                                |     0.002 |
+|       g_lane[3].u_dequant                                 |     0.002 |
+|       g_lane[40].u_dequant                                |     0.002 |
+|       g_lane[41].u_dequant                                |     0.002 |
+|       g_lane[42].u_dequant                                |     0.002 |
+|       g_lane[43].u_dequant                                |     0.002 |
+|       g_lane[44].u_dequant                                |     0.002 |
+|       g_lane[45].u_dequant                                |     0.002 |
+|       g_lane[46].u_dequant                                |     0.002 |
+|       g_lane[47].u_dequant                                |     0.002 |
+|       g_lane[48].u_dequant                                |     0.002 |
+|       g_lane[49].u_dequant                                |     0.002 |
+|       g_lane[4].u_dequant                                 |     0.002 |
+|       g_lane[50].u_dequant                                |     0.002 |
+|       g_lane[51].u_dequant                                |     0.002 |
+|       g_lane[52].u_dequant                                |     0.002 |
+|       g_lane[53].u_dequant                                |     0.002 |
+|       g_lane[54].u_dequant                                |     0.002 |
+|       g_lane[55].u_dequant                                |     0.002 |
+|       g_lane[56].u_dequant                                |     0.002 |
+|       g_lane[57].u_dequant                                |     0.002 |
+|       g_lane[58].u_dequant                                |     0.002 |
+|       g_lane[59].u_dequant                                |     0.002 |
+|       g_lane[5].u_dequant                                 |     0.002 |
+|       g_lane[60].u_dequant                                |     0.001 |
+|       g_lane[61].u_dequant                                |     0.002 |
+|       g_lane[62].u_dequant                                |     0.002 |
+|       g_lane[63].u_dequant                                |     0.002 |
+|       g_lane[6].u_dequant                                 |     0.002 |
+|       g_lane[7].u_dequant                                 |     0.002 |
+|       g_lane[8].u_dequant                                 |     0.002 |
+|       g_lane[9].u_dequant                                 |     0.002 |
+|     u_mm_tile_frontend                                    |     1.080 |
+|       g_lane[0].g_present.u_mm_tile_ram_act               |     0.002 |
+|       g_lane[10].g_present.u_mm_tile_ram_act              |     0.002 |
+|       g_lane[11].g_present.u_mm_tile_ram_act              |     0.003 |
+|       g_lane[12].g_present.u_mm_tile_ram_act              |     0.002 |
+|       g_lane[13].g_present.u_mm_tile_ram_act              |     0.002 |
+|       g_lane[14].g_present.u_mm_tile_ram_act              |     0.003 |
+|       g_lane[15].g_present.u_mm_tile_ram_act              |     0.004 |
+|       g_lane[1].g_present.u_mm_tile_ram_act               |     0.002 |
+|       g_lane[2].g_present.u_mm_tile_ram_act               |     0.002 |
+|       g_lane[3].g_present.u_mm_tile_ram_act               |     0.003 |
+|       g_lane[4].g_present.u_mm_tile_ram_act               |     0.002 |
+|       g_lane[5].g_present.u_mm_tile_ram_act               |     0.002 |
+|       g_lane[6].g_present.u_mm_tile_ram_act               |     0.002 |
+|       g_lane[7].g_present.u_mm_tile_ram_act               |     0.002 |
+|       g_lane[8].g_present.u_mm_tile_ram_act               |     0.002 |
+|       g_lane[9].g_present.u_mm_tile_ram_act               |     0.003 |
+|       g_w_pipeline.g_weight_group[0].u_mm_tile_ram_weight |     0.123 |
+|       g_w_pipeline.g_weight_group[1].u_mm_tile_ram_weight |     0.123 |
+|       g_w_pipeline.g_weight_group[2].u_mm_tile_ram_weight |     0.123 |
+|       g_w_pipeline.g_weight_group[3].u_mm_tile_ram_weight |     0.123 |
+|       g_w_pipeline.g_weight_group[4].u_mm_tile_ram_weight |     0.123 |
+|       g_w_pipeline.g_weight_group[5].u_mm_tile_ram_weight |     0.124 |
+|       g_w_pipeline.g_weight_group[6].u_mm_tile_ram_weight |     0.123 |
+|       g_w_pipeline.g_weight_group[7].u_mm_tile_ram_weight |     0.123 |
+|     u_v2_pe_array                                         |     3.406 |
+|       g_pair[0].g_pack[0].u_cluster                       |     0.007 |
+|       g_pair[0].g_pack[102].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[105].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[108].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[111].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[114].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[117].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[120].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[123].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[126].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[129].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[12].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[132].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[135].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[138].u_cluster                     |     0.008 |
+|       g_pair[0].g_pack[141].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[144].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[147].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[150].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[153].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[156].u_cluster                     |     0.050 |
+|       g_pair[0].g_pack[159].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[15].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[162].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[165].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[168].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[171].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[174].u_cluster                     |     0.008 |
+|       g_pair[0].g_pack[177].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[180].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[183].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[186].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[189].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[18].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[192].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[195].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[198].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[201].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[204].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[207].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[210].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[213].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[216].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[219].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[21].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[222].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[225].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[228].u_cluster                     |     0.009 |
+|       g_pair[0].g_pack[231].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[234].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[237].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[240].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[243].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[246].u_cluster                     |     0.006 |
+|       g_pair[0].g_pack[249].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[24].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[252].u_cluster                     |     0.007 |
+|       g_pair[0].g_pack[255].u_cluster                     |     0.002 |
+|       g_pair[0].g_pack[27].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[30].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[33].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[36].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[39].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[3].u_cluster                       |     0.006 |
+|       g_pair[0].g_pack[42].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[45].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[48].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[51].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[54].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[57].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[60].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[63].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[66].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[69].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[6].u_cluster                       |     0.007 |
+|       g_pair[0].g_pack[72].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[75].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[78].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[81].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[84].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[87].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[90].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[93].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[96].u_cluster                      |     0.006 |
+|       g_pair[0].g_pack[99].u_cluster                      |     0.007 |
+|       g_pair[0].g_pack[9].u_cluster                       |     0.007 |
+|       g_pair[1].g_pack[0].u_cluster                       |     0.006 |
+|       g_pair[1].g_pack[102].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[105].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[108].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[111].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[114].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[117].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[120].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[123].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[126].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[129].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[12].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[132].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[135].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[138].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[141].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[144].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[147].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[150].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[153].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[156].u_cluster                     |     0.049 |
+|       g_pair[1].g_pack[159].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[15].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[162].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[165].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[168].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[171].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[174].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[177].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[180].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[183].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[186].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[189].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[18].u_cluster                      |     0.007 |
+|       g_pair[1].g_pack[192].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[195].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[198].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[201].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[204].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[207].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[210].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[213].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[216].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[219].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[21].u_cluster                      |     0.007 |
+|       g_pair[1].g_pack[222].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[225].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[228].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[231].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[234].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[237].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[240].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[243].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[246].u_cluster                     |     0.006 |
+|       g_pair[1].g_pack[249].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[24].u_cluster                      |     0.007 |
+|       g_pair[1].g_pack[252].u_cluster                     |     0.007 |
+|       g_pair[1].g_pack[255].u_cluster                     |     0.002 |
+|       g_pair[1].g_pack[27].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[30].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[33].u_cluster                      |     0.007 |
+|       g_pair[1].g_pack[36].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[39].u_cluster                      |     0.007 |
+|       g_pair[1].g_pack[3].u_cluster                       |     0.006 |
+|       g_pair[1].g_pack[42].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[45].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[48].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[51].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[54].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[57].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[60].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[63].u_cluster                      |     0.007 |
+|       g_pair[1].g_pack[66].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[69].u_cluster                      |     0.007 |
+|       g_pair[1].g_pack[6].u_cluster                       |     0.007 |
+|       g_pair[1].g_pack[72].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[75].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[78].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[81].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[84].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[87].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[90].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[93].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[96].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[99].u_cluster                      |     0.006 |
+|       g_pair[1].g_pack[9].u_cluster                       |     0.006 |
+|       g_pair[2].g_pack[0].u_cluster                       |     0.006 |
+|       g_pair[2].g_pack[102].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[105].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[108].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[111].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[114].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[117].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[120].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[123].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[126].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[129].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[12].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[132].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[135].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[138].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[141].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[144].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[147].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[150].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[153].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[156].u_cluster                     |     0.049 |
+|       g_pair[2].g_pack[159].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[15].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[162].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[165].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[168].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[171].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[174].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[177].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[180].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[183].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[186].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[189].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[18].u_cluster                      |     0.007 |
+|       g_pair[2].g_pack[192].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[195].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[198].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[201].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[204].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[207].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[210].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[213].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[216].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[219].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[21].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[222].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[225].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[228].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[231].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[234].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[237].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[240].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[243].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[246].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[249].u_cluster                     |     0.007 |
+|       g_pair[2].g_pack[24].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[252].u_cluster                     |     0.006 |
+|       g_pair[2].g_pack[255].u_cluster                     |     0.002 |
+|       g_pair[2].g_pack[27].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[30].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[33].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[36].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[39].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[3].u_cluster                       |     0.006 |
+|       g_pair[2].g_pack[42].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[45].u_cluster                      |     0.007 |
+|       g_pair[2].g_pack[48].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[51].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[54].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[57].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[60].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[63].u_cluster                      |     0.007 |
+|       g_pair[2].g_pack[66].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[69].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[6].u_cluster                       |     0.006 |
+|       g_pair[2].g_pack[72].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[75].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[78].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[81].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[84].u_cluster                      |     0.007 |
+|       g_pair[2].g_pack[87].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[90].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[93].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[96].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[99].u_cluster                      |     0.006 |
+|       g_pair[2].g_pack[9].u_cluster                       |     0.006 |
+|       g_pair[3].g_pack[0].u_cluster                       |     0.006 |
+|       g_pair[3].g_pack[102].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[105].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[108].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[111].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[114].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[117].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[120].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[123].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[126].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[129].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[12].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[132].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[135].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[138].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[141].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[144].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[147].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[150].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[153].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[156].u_cluster                     |     0.048 |
+|       g_pair[3].g_pack[159].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[15].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[162].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[165].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[168].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[171].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[174].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[177].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[180].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[183].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[186].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[189].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[18].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[192].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[195].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[198].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[201].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[204].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[207].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[210].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[213].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[216].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[219].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[21].u_cluster                      |     0.007 |
+|       g_pair[3].g_pack[222].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[225].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[228].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[231].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[234].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[237].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[240].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[243].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[246].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[249].u_cluster                     |     0.007 |
+|       g_pair[3].g_pack[24].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[252].u_cluster                     |     0.006 |
+|       g_pair[3].g_pack[255].u_cluster                     |     0.002 |
+|       g_pair[3].g_pack[27].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[30].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[33].u_cluster                      |     0.007 |
+|       g_pair[3].g_pack[36].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[39].u_cluster                      |     0.007 |
+|       g_pair[3].g_pack[3].u_cluster                       |     0.006 |
+|       g_pair[3].g_pack[42].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[45].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[48].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[51].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[54].u_cluster                      |     0.007 |
+|       g_pair[3].g_pack[57].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[60].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[63].u_cluster                      |     0.007 |
+|       g_pair[3].g_pack[66].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[69].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[6].u_cluster                       |     0.007 |
+|       g_pair[3].g_pack[72].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[75].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[78].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[81].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[84].u_cluster                      |     0.007 |
+|       g_pair[3].g_pack[87].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[90].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[93].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[96].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[99].u_cluster                      |     0.006 |
+|       g_pair[3].g_pack[9].u_cluster                       |     0.006 |
+|       g_pair[4].g_pack[0].u_cluster                       |     0.008 |
+|       g_pair[4].g_pack[102].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[105].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[108].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[111].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[114].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[117].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[120].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[123].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[126].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[129].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[12].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[132].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[135].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[138].u_cluster                     |     0.007 |
+|       g_pair[4].g_pack[141].u_cluster                     |     0.048 |
+|       g_pair[4].g_pack[144].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[147].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[150].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[153].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[156].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[159].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[15].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[162].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[165].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[168].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[171].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[174].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[177].u_cluster                     |     0.010 |
+|       g_pair[4].g_pack[180].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[183].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[186].u_cluster                     |     0.010 |
+|       g_pair[4].g_pack[189].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[18].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[192].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[195].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[198].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[201].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[204].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[207].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[210].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[213].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[216].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[219].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[21].u_cluster                      |     0.010 |
+|       g_pair[4].g_pack[222].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[225].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[228].u_cluster                     |     0.007 |
+|       g_pair[4].g_pack[231].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[234].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[237].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[240].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[243].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[246].u_cluster                     |     0.008 |
+|       g_pair[4].g_pack[249].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[24].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[252].u_cluster                     |     0.009 |
+|       g_pair[4].g_pack[255].u_cluster                     |     0.004 |
+|       g_pair[4].g_pack[27].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[30].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[33].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[36].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[39].u_cluster                      |     0.010 |
+|       g_pair[4].g_pack[3].u_cluster                       |     0.008 |
+|       g_pair[4].g_pack[42].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[45].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[48].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[51].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[54].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[57].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[60].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[63].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[66].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[69].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[6].u_cluster                       |     0.008 |
+|       g_pair[4].g_pack[72].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[75].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[78].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[81].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[84].u_cluster                      |     0.009 |
+|       g_pair[4].g_pack[87].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[90].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[93].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[96].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[99].u_cluster                      |     0.008 |
+|       g_pair[4].g_pack[9].u_cluster                       |     0.008 |
++-----------------------------------------------------------+-----------+
+
+
