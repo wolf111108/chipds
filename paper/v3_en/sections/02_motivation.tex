@@ -1,0 +1,30 @@
+\section{VLA Workload Characteristics}
+\paraid{II-P1}
+The $\pi_{0.5}$ action expert processes short action chunks ($M=50$ tokens) alongside long prefix KV caches (968 prefix plus 50 action tokens, total KV length $1018$) across 8-head multi-query attention (MQA) and wide feed-forward projections such as \texttt{gate\_up\_proj} ($[50,1024,8192]$) and \texttt{down\_proj} ($[50,4096,1024]$). With activation and weight bit widths $b_a,b_w$, the arithmetic intensity for loading each operand once is
+\begin{equation}
+ I=\frac{2MKN}{MKb_a/8+KNb_w/8}
+ \simeq\frac{16M}{b_w}\quad (KNb_w\gg MKb_a).
+ \label{eq:ai}
+\end{equation}
+Short $M$ limits reuse, making repeated weight loading costly once sparsity shortens compute. Choosing $P=10$ evenly divides $M=50$ into five full token tiles with zero row-padding waste, and groups eight MQA query heads into $M=400$ ($40$ full tiles) sharing a single resident KV tile. We adopt A8W4 linear projections and per-column symmetric INT4 KV quantization (KV-INT4); end-to-end closed-loop policy accuracy under KV-INT4 remains an algorithm-level verification target.
+
+\archfig{fig1_motivation.pdf}{VLA execution context and captured $\pi_{0.5}$ Action Expert Block~9 shared bit-group skip ratios across six GEMM groups ($P=10$, flow step~0, 1018 KV length).}{fig:motivation}
+
+\paraid{II-P2}
+Following the bipolar-sparsity representation \cite{bipolar}, let $b_g\in[0,3]$ be the $g$th two-bit field of an A8 two's-complement activation $a$, with sign $s$. The implemented compensated digit magnitude is
+\begin{equation}
+\begin{split}
+u_g&=(1-s)b_g+s(3-b_g+\mathbf{1}_{g=0}),\\
+a&=(1-2s)\sum_{g=0}^{3}4^g u_g.
+\end{split}
+\label{eq:digit}
+\end{equation}
+Compensation restores $|a|$ exactly for negative values (e.g., $a=-4$ maps to $(-4,0,0,0)$), requiring three bits per digit magnitude ($u_g\in[0,4]$). For a $P\times C$ outer-product array, a candidate issue at plane $g$ and reduction index $k$ is skipped only when all valid tokens in the tile are simultaneously zero:
+\begin{equation}
+ Z_{g,k}=\bigwedge_{p\in\mathcal V}(u_g(a_{p,k})=0),
+ \label{eq:skip}
+\end{equation}
+where $\mathcal V$ denotes valid tokens in the tile. The shared BG skip ratio $\rho$ is the fraction of candidate issues satisfying $Z_{g,k}=1$ across all four planes.
+
+\paraid{II-P3}
+Fig.~\ref{fig:motivation} summarizes the captured $\pi_{0.5}$ Action Expert Block~9 GEMM trace (1.074~GMAC across six operator groups at $P=10$). Shared BG skip ratios span from 37.83\% (\texttt{qk}) and 41.13\%--46.43\% (\texttt{gate\_up}, \texttt{qkv}, \texttt{o\_proj}) up to 65.46\% (\texttt{down\_proj}) and 98.48\% (\texttt{pv}). Critically, even among non-skipped beats where $Z_{g,k}=0$, many individual rows and row pairs remain zero: in captured \texttt{qkv\_proj}, \texttt{down\_proj}, and \texttt{pv}, 15.40\%, 22.02\%, and 39.09\% of issued beats have zero row pairs (30.47\%, 34.85\%, and 48.61\% single-row zeros). Shared skipping eliminates tile-wide zero cycles, whereas row-level zero gating is needed to eliminate the residual switching power inside issued cycles.

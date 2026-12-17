@@ -39,7 +39,7 @@
 
 ## 5. 问题与后续
 
-1. **可选低功耗优化**：为 40,960 个 `drain_q` 的时钟支路引入 `BUFGCE` 脉冲时钟门控（仅在 `drain_start_q` 单拍打开时钟），预计可消除非排空拍约 `0.25–0.30 W` 空转时钟功率，进一步压低线性层能耗与 EDAP。
+1. **可选低功耗优化（已于 2026-12-06 完成行级零值门控整块复测）**：`V2_ROW_ZERO_GATE`（`rzg_unconstrained`）与叠加 6-CR Pblock（`rzg_pblock_6cr`）在相同 Block 9 `KV-INT8 / KV-INT4` 负载上已完成 46/46 门级 SAIF 复测（零周期代价）：`KV-INT4 + rzg_pblock_6cr` 将整块核动态能耗降至 `20.657 mJ`（`-4.14%`）、核能效升至 `103.94 GOPS/W`、纯核归一化 $\text{EDAP}/N_{\text{MAC}}^2$ 压至 `9.683` $/\text{GMAC}^2$（`-4.08%`），详见 [`2026-12-05_power_row-zero-gating-10x256`](../../2026-12-05_power_row-zero-gating-10x256/docs/results.md#23-π₀₅-block-9-整块复测总表kv-int8--kv-int46-组-gemm1074-gmac) 与 [`block_comparison.csv`](../../2026-12-05_power_row-zero-gating-10x256/evidence/full_block/block_comparison.csv)。
 2. **算法侧联动**：在 `VLA_tcs2` / OpenPI 评测环境中补测 `qk`/`pv` 按列对称 `INT4 KV` 对 LIBERO 闭环成功率的影响。
 
 ## 6. 修订记录
@@ -47,3 +47,4 @@
 | 日期 | 修改内容 | 修改人 |
 | :--- | :--- | :--- |
 | 2026-12-04 | 完成 `kv_int8` + `kv_int4` 门级 SAIF 功耗、EDAP 与 $\text{EDAP}/N_{\text{MAC}}^2$ 签核并归档 | wolf111108 |
+| 2026-12-06 | 补充 `V2_ROW_ZERO_GATE` 整块复测归档交叉引用 | wolf111108 |

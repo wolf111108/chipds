@@ -1,0 +1,134 @@
+--- v4_gemm_core.sv
++++ v4_gemm_core.sv
+@@ -182,7 +182,7 @@
+     wire [1:0]     unused_issue_plane;
+     wire [4*C-1:0] issue_weight;
+ `ifdef V2_ROW_ZERO_GATE
+-    localparam integer PAIR_CE_W = ((P / 2 > 0) ? (P / 2) : 1) * ((C + 23) / 24);
++    localparam integer PAIR_CE_W = ((P / 2 > 0) ? (P / 2) : 1) * ((C + 2) / 3);
+     wire [PAIR_CE_W-1:0] issue_pair_ce;
+     wire [P-1:0]         issue_row_valid;
+ `endif
+--- v4_pe_array.sv
++++ v4_pe_array.sv
+@@ -18,7 +18,7 @@
+ `ifdef V2_ROW_ZERO_GATE
+     parameter bit PRE_REG_PAIR_CE = 1'b0,
+     localparam integer PAIR_COUNT = (P/2 > 0) ? (P/2) : 1,
+-    localparam integer RB_COUNT = (C + 23) / 24,
++    localparam integer RB_COUNT = (C + 2) / 3,
+ `endif
+     localparam integer DRAIN_GROUPS = (C + DRAIN_LANES - 1) / DRAIN_LANES,
+     localparam integer DRAIN_GROUP_W = (DRAIN_GROUPS > 1) ? $clog2(DRAIN_GROUPS) : 1,
+@@ -84,8 +84,8 @@
+             assign column_shift = '0;
+         end
+         for (pair_index = 0; pair_index < P/2; pair_index = pair_index + 1) begin : g_pair
+-            // Eight adjacent three-column packs share one E5 clear branch.
+-            localparam integer RESET_BLOCKS = (C+23)/24;
++            // One local snapshot and row-enable branch per three-column pack.
++            localparam integer RESET_BLOCKS = (C+2)/3;
+             wire [RESET_BLOCKS-1:0] cluster_clear;
+             wire [RESET_BLOCKS-1:0] cluster_valid_e4;
+ `ifdef V2_ROW_ZERO_GATE
+@@ -142,7 +142,7 @@
+                 assign cluster_valid_e4[rb] = 1'b0;
+ `else
+                 if (LOCAL_E4_VALID) begin : g_local_valid
+-                    // Replica of valid_q[3] at the same edge, for up to eight packs.
++                    // Replica of valid_q[3] at the same edge, for one pack.
+                     (* DONT_TOUCH = "yes" *) reg valid_e4_q;
+                     always @(posedge clk)
+                         valid_e4_q <= !valid_rst && valid_q[2];
+@@ -170,8 +170,8 @@
+                 end
+                 v4_pe_cluster #(.NC(NC), .PLANE_W(PLANE_W)) u_cluster (
+                     .clk(clk),
+-                    .acc_clear(cluster_clear[col_base/24]),
+-                    .valid_e4(cluster_valid_e4[col_base/24]),
++                    .acc_clear(cluster_clear[col_base/3]),
++                    .valid_e4(cluster_valid_e4[col_base/3]),
+ `ifdef V2_ACC_SNAPSHOT
+                     .shift_col({NC{1'b0}}), // A only clears or accumulates.
+ `else
+@@ -182,11 +182,11 @@
+                     .act_neg(issue_sign[2*pair_index +: 2]),
+                     .weight(issue_weight[4*col_base +: 4*NC]),
+ `ifdef V2_ROW_ZERO_GATE
+-                    .ce_e1(cluster_ce_e1[col_base/24]),
+-                    .ce_e2(cluster_ce_e2[col_base/24]),
+-                    .ce_e3(cluster_ce_e3[col_base/24]),
+-                    .row_ce_e4(cluster_row_ce_e4[2*(col_base/24) +: 2]),
+-                    .row_ce_e5(cluster_row_ce_e5[2*(col_base/24) +: 2]),
++                    .ce_e1(cluster_ce_e1[col_base/3]),
++                    .ce_e2(cluster_ce_e2[col_base/3]),
++                    .ce_e3(cluster_ce_e3[col_base/3]),
++                    .row_ce_e4(cluster_row_ce_e4[2*(col_base/3) +: 2]),
++                    .row_ce_e5(cluster_row_ce_e5[2*(col_base/3) +: 2]),
+ `endif
+                     .sums(local_sums)
+                 );
+@@ -199,7 +199,7 @@
+                         // No reset on B: snapshot initializes every bit before first reserve executes.
+                         reg signed [PLANE_W-1:0] drain_q;
+                         always @(posedge clk) begin
+-                            if (cluster_snapshot[col_base/24])
++                            if (cluster_snapshot[col_base/3])
+                                 drain_q <= local_sums[WORD +: PLANE_W];
+                             else if (shift_col[offset])
+                                 drain_q <= from_above[WORD +: PLANE_W];
+--- v4_tile_frontend.sv
++++ v4_tile_frontend.sv
+@@ -25,7 +25,7 @@
+     localparam integer W_BANK_W = RESIDENT_TILES == 1 ? 5 : 1,
+ `ifdef V2_ROW_ZERO_GATE
+     localparam integer PAIR_COUNT = (P/2 > 0) ? (P/2) : 1,
+-    localparam integer RB_COUNT = (C + 23) / 24,
++    localparam integer RB_COUNT = (C + 2) / 3,
+ `endif
+     localparam integer PAIR_W = HALF_BUFFERS ? 24 : RESIDENT_TILES ? A_BANK_W+W_BANK_W : 1
+ ) (
+@@ -288,10 +288,10 @@
+         assign sign_next = sign_q;
+         assign plane_next = digit_plane_q;
+ 
+-        // Each 32-channel slice receives a complete request every cycle.
++        // Each 16-channel slice receives a complete request every cycle.
+         // Keep the local control copies distinct during synthesis.
+-        for (genvar g = 0; g < (C+31)/32; g = g+1) begin : g_weight_group
+-            localparam integer COLS = C-32*g < 32 ? C-32*g : 32;
++        for (genvar g = 0; g < (C+15)/16; g = g+1) begin : g_weight_group
++            localparam integer COLS = C-16*g < 16 ? C-16*g : 16;
+             localparam integer WIDTH = 4*COLS;
+             (* dont_touch = "true" *) reg [W_BANK_W+W_ADDR_W-1:0] wr_row_q, rd_row_q;
+             (* dont_touch = "true" *) reg wr_en_q = 1'b0, rd_en_q = 1'b0;
+@@ -301,7 +301,7 @@
+             // external ports to the existing write-stage registers.
+             localparam integer WRITE_BITS = 1 + W_BANK_W + W_ADDR_W + WIDTH;
+             wire [WRITE_BITS-1:0] write_inputs =
+-                {weight_we, weight_bank, weight_addr, weight_data[128*g +: WIDTH]};
++                {weight_we, weight_bank, weight_addr, weight_data[64*g +: WIDTH]};
+             wire [WRITE_BITS-1:0] write_local;
+ `ifdef V2_BARE_L64_WRITE_BUFFERS
+             for (genvar b=0; b<WRITE_BITS; b=b+1) begin : g_write_bit
+@@ -336,7 +336,7 @@
+             v4_weight_ram #(.WIDTH(WIDTH)) u_weight_ram (
+                 .clk(clk), .wr_en(wr_en_q), .wr_row(wr_row_q), .wr_data(data_q),
+                 .rd_en(rd_en_q), .rd_row(rd_row_q),
+-                .rd_data(issue_weight[128*g +: WIDTH])
++                .rd_data(issue_weight[64*g +: WIDTH])
+             );
+         end
+     end else begin : g_w_direct
+--- v4_row_drain.sv
++++ v4_row_drain.sv
+@@ -41,7 +41,8 @@
+     localparam integer DEPTH = 1 << PTR_W;
+ 
+     reg [PTR_W:0] pending_q;
+-    reg [PTR_W:0] wr_ptr_q, rd_ptr_q;
++    (* max_fanout = 64 *) reg [PTR_W:0] wr_ptr_q;
++    reg [PTR_W:0] rd_ptr_q;
+     reg reserving_q, offer_q, room_q, read_valid_q;
+     reg [ROW_W-1:0] reserve_row_q;
+     reg [GROUP_W-1:0] emit_group_q;

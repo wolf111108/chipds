@@ -1,0 +1,27 @@
+\section{DSP-Packed Sparse Computing}
+\subsection{Exact Six-Product Packing}
+\paraid{III-A-P1}
+A digit-serial outer product requires small multipliers with shared operands. We exploit the Virtex-7 DSP48E1 multiplier by packing two nonnegative activation digit magnitudes $u_0,u_1\in[0,4]$ and three W4 magnitudes $v_0,v_1,v_2\in[0,8]$ into one $25\times18$ signed multiplier:
+\begin{equation}
+ X=u_0+2^{18}u_1,\qquad Y=v_0+2^6v_1+2^{12}v_2.
+ \label{eq:pack}
+\end{equation}
+Their product is $\sum_{i=0}^{1}\sum_{j=0}^{2}u_iv_j2^{18i+6j}$. Because $u_iv_j\le32<2^6$, all six products occupy disjoint six-bit fields without inter-field carries, and both operands remain strictly nonnegative within the signed $25\times18$ input range. Fig.~\ref{fig:packing} shows the packing layout, disjoint product extraction, and sign restoration via activation--weight sign XOR. The mapping is bit-exact for the compensated representation.
+
+\archfig{fig2_packing.pdf}{Two-by-three magnitude packing, product extraction, sign restoration, and row-pair \texttt{CEM}/\texttt{CEP} gating inside one DSP48E1. The $10\times256$ array uses 425 DSPs versus 640 for $2\times2$ packing.}{fig:packing}
+
+\paraid{III-A-P2}
+For the $P=10, C=256$ array, five token pairs and 85 full three-column clusters per pair require $5\times85=425$ DSP48E1 multipliers, with the remaining tail column (column~255) mapped to 10 fabric product lanes. A regular $2\times2$ mapping of the same $10\times256$ array requires $5\times128=640$ multiplier DSPs, yielding a 33.6\% structural DSP reduction while delivering $2,560$ digit products per cycle. Larger packing factors incur overlapping-carry correction and routing overhead; $2\times3$ achieves carry-free extraction at 200~MHz.
+
+\subsection{Single-Plane Accumulation}
+\paraid{III-B-P1}
+Packing produces six independent products per DSP that still require per-PE accumulation. For a reduction tile of at most $K_{\max}=768$ positions, the prefix sum of any unweighted digit plane satisfies
+\begin{equation}
+\begin{aligned}
+ \left|S_g^{(j)}\right|
+ &=\left|\sum_{k=0}^{j}(1-2s_{p,k})u_g(a_{p,k})w_{k,c}\right|\\
+ &\le 4\cdot8\cdot768=24576<2^{15}.
+\end{aligned}
+ \label{eq:acc}
+\end{equation}
+A signed 16-bit fabric accumulator (ACC16, implemented in LUTs with \texttt{use\_dsp="no"}) therefore suffices without overflow. Each plane and reduction tile is drained independently, and sign-extended partial sums are combined externally using radix-four weights $1,4,16,64$ and cross-$K$ accumulation. This narrow accumulator avoids DSP accumulation overhead, trading storage width for four plane drains per tile that are hidden by the snapshot pipeline in Section~IV.

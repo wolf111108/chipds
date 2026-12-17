@@ -1,0 +1,104 @@
+--- v5_system.sv
++++ v5_system.sv
+@@ -51,7 +51,11 @@
+     reg [5:0] m;
+     reg [10:0] local_index;
+     reg [3:0] mode, n;
+-    reg [4:0] shift, loaded, weight_id;
++    reg [4:0] shift, weight_id, fetch_id;
++    // D1/D2 reload the same 128 KiB B bank once per M slab.
++    // Separate producer and consumer sequence numbers preserve ping-pong DMA.
++    reg [6:0] loaded, consumed;
++    reg [5:0] fetch_m;
+     reg [7:0] score_addr;
+     reg [10:0] len;
+     reg [31:0] abase, wbase, next_w;
+@@ -67,7 +71,7 @@
+     assign done = state==SUCCESS;
+     assign error = state==FAILED || state==REJECT;
+     wire sm = mode==SM;
+-    wire cache_hit = cached && !sm && cached_base==wbase;
++    wire cache_hit = 1'b0;
+     wire dot = mode==QK;
+     wire probability = dot || sm;
+     wire pv = mode==PV;
+@@ -120,11 +124,9 @@
+     wire read_done, read_idle, read_fault;
+     wire fault = read_fault || state==FAILED;
+     wire prefetch = !sm && state>=WAIT_W && state<=NEXT_M &&
+-        loaded<weights && loaded<=weight_id+1 && !fetching && read_idle;
+-    // The active operator owns only its last bank. Fill the opposite bank
+-    // during its last weight tile, including the final reorder if needed.
+-    wire cross_start = hint_enable && !multihead && state>=WAIT_W && state<=NEXT_M &&
+-        loaded==weights && weight_id+1==weights && !fetching && read_idle;
++        fetch_id<weights && !fetching && read_idle &&
++        (loaded==consumed || (!pv && loaded==consumed+1'b1));
++    wire cross_start = 1'b0;
+     wire ia = !LOCAL_IA && state==LOAD_A;
+     wire load = !fault && (ia || prefetch || cross_start);
+     // Advance the registered IA pointer on DMA completion. The reader
+@@ -219,7 +221,7 @@
+         .act_data(pack_we ? pack_data : ia_data_q),
+         .weight_we(weight_we), .weight_bank(weight_bank),
+         .weight_addr(weight_addr), .weight_data(weight_data),
+-        .compute(compute), .compute_bank({(first_bank ^ weight_id[0]),aindex[10],bindex,aindex[9:0]}),
++        .compute(compute), .compute_bank({(first_bank ^ consumed[0]),aindex[10],bindex,aindex[9:0]}),
+         .digit_plane(plane), .k_last(dot ? 10'd255 : 10'd1023), .skip_enable(skip),
+         .drain(drain), .drain_m(multihead ? 3'd0 : m[2:0]), .drain_plane(plane),
+         .drain_first_accum(chunk==0 && plane==0),
+@@ -265,7 +267,11 @@
+             if (fetching && read_done) begin
+                 fetching <= 0;
+                 loaded <= loaded+1'b1;
+-                next_w <= next_w+131072;
++                if (fetch_m+1==slabs) begin
++                    next_w <= next_w+131072;
++                    fetch_id <= fetch_id+1'b1;
++                    fetch_m <= 0;
++                end else fetch_m <= fetch_m+1'b1;
+             end
+             if (score_valid) score_addr <= score_addr+1'b1;
+             case (state)
+@@ -297,6 +303,9 @@
+                     first_bank <= cache_hit && cached_bank;
+                     cached <= 0;
+                     weight_id <= 0;
++                    consumed <= 0;
++                    fetch_m <= 0;
++                    fetch_id <= 0;
+                     next_w <= wbase + (cache_hit ? 131072 : 0);
+                     state <= LOAD_A;
+                 end
+@@ -319,7 +328,7 @@
+                         state <= LOAD_A;
+                     end else state <= WAIT_W;
+                 end
+-                WAIT_W: if (loaded>weight_id) state <= COMPUTE;
++                WAIT_W: if (loaded>consumed) state <= COMPUTE;
+                 COMPUTE: if (core_ready) state <= DRAIN;
+                 DRAIN: if (drain && core_ready) begin
+                     plane <= plane+1'b1;
+@@ -340,7 +349,7 @@
+                 WAIT_SM: if (sm_done) state <= WAIT_PACK;
+                 COMMIT: if (!pending && !hint_inflight && !cross_start) state <= SUCCESS;
+                 WAIT_PACK: if (pack_done) state <= NEXT_M;
+-                // Softmax streams one 10-row slab at a time. GEMMs retain
++                // Softmax streams one 10-row slab at a time. GEMMs reload
+                 // each weight tile for every M block, then advance K and N.
+                 NEXT_M: if (dot && n!=3) begin
+                     // Finish all 1024 scores before recycling the 10-row slab.
+@@ -351,11 +360,13 @@
+                     score_addr <= 0;
+                     m <= m+1'b1;
+                     aindex <= aindex + row_stride;
+-                    state <= rolling_input ? LOAD_A : COMPUTE;
++                    consumed <= consumed+1'b1;
++                    state <= rolling_input ? LOAD_A : WAIT_W;
+                 end else if (sm || weight_id+1==weights) state <= COMMIT;
+                 else begin
+                     m <= 0;
+                     weight_id <= weight_id+1'b1;
++                    consumed <= consumed+1'b1;
+                     chunk <= last_chunk ? 0 : chunk+1'b1;
+                     aindex <= last_chunk ? src : src + {3'd0,chunk,6'd0} + 11'd64;
+                     if (last_chunk) n <= n+1'b1;

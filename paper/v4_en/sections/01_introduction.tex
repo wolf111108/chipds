@@ -1,0 +1,24 @@
+\section{Introduction}
+\paraid{I-P1}
+Vision--language--action (VLA) models unify multimodal scene understanding with continuous robot control \cite{pi05,smolvla}. Because embodied robots operate on untethered or power-constrained edge platforms without cloud latency, on-board inference must simultaneously sustain high real-time compute throughput and low dynamic energy consumption. In flow-matching VLA policies such as $\pi_{0.5}$ \cite{pi05}, inference naturally splits into a vision--language model (VLM) backbone that encodes visual-linguistic context once per observation ($M=968$ prefix tokens) and an action expert that executes 10 iterative denoising steps over a short action chunk ($M=50$ tokens) \cite{ditpa}. As shown in Fig.~\ref{fig:edge_vla}, retaining the low-frequency VLM prefill on an edge GPU while offloading the latency-critical action-expert GEMMs to a dedicated low-power FPGA accelerator matches each stage's compute regime.
+
+\archfig{fig1_edge_vla.pdf}{(a) Heterogeneous edge VLA system overview splitting single-prefill VLM reasoning on GPU from action generation on FPGA; (b) three-level iterative computation of the $\pi_{0.5}$ flow-matching action expert ($\times K$ chunks, $\times 10$ denoising steps, $\times 18$ blocks at $M=50$).}{fig:edge_vla}
+
+\paraid{I-P2}
+Profiling the $\pi_{0.5}$ action expert across 100 closed-loop LIBERO Goal episodes reveals four key workload properties that shape hardware design (Fig.~\ref{fig:quant_sparsity}):
+\begin{enumerate}
+ \item \emph{Short sequence length ($M=50$)}: Short token tiles yield low arithmetic intensity ($I\simeq 16M/b_w$), making repeated off-chip weight transfers expensive whenever computation shrinks.
+ \item \emph{Asymmetric quantization robustness}: Compressing expert weights and prefix KV caches to 4-bit while keeping 8-bit activations (\texttt{KV4+A8W4}, with 1\% outlier protection) achieves a 98.0\% task success rate—statistically indistinguishable from the 96.0\% floating-point baseline ($\pm4$~pp 95\% CI)—whereas quantizing expert activations to 4-bit (\texttt{KV4+A4W4}) causes a catastrophic $-63.0$~pp collapse to 33.0\%.
+ \item \emph{Abundant bit-level vs.\ element-level sparsity}: At \texttt{KV4+A8W4}, element-level activation zeros are modest (22.52\%), whereas two's-complement bit-level sparsity reaches 71.18\% ($3.16\times$ higher), motivating digit-serial bit-group (BG) skipping rather than coarse value skipping \cite{bipolar,bsmp,beta}.
+ \item \emph{Highly skewed sparsity distribution}: Bit-group zeros vary drastically across bit-planes and operators, creating severe pipeline imbalance if output draining and operand loading remain static \cite{obs,push,heat}.
+\end{enumerate}
+
+\archfig{fig2_quant_sparsity.pdf}{Closed-loop $\pi_{0.5}$ LIBERO Goal task success rate (bars, 100 episodes per arm) versus action-expert activation bit-level and element-level sparsity (lines). \texttt{KV4+A8W4} preserves full task accuracy while exposing 71.2\% bit sparsity, whereas \texttt{A4W4} collapses to 33.0\%.}{fig:quant_sparsity}
+
+\paraid{I-P3}
+To co-optimize arithmetic density and sparse dataflow efficiency for edge VLA inference, this brief proposes a $10\times256$ DSP-packed BG-sparse GEMM accelerator. Our main contributions are:
+\begin{itemize}
+ \item \emph{BG-sparse digit arithmetic with Pareto-optimal $2\times3$ DSP packing}: We pair sign-compensated 2-bit activation BG skipping with carry-free six-product DSP48E1 packing and bounded 16-bit single-plane fabric accumulation, cutting multiplier power by 32.8\% over LUT-only PEs and DSP count by 33.6\% over $2\times2$ packing \cite{ddp}.
+ \item \emph{Imbalance-resilient pipelined dataflow}: We identify how skewed BG sparsity shifts the execution bottleneck from compute to serial draining and weight reloads, and resolve both via 64-lane ACC16 snapshot draining and weight-resident scheduling.
+ \item \emph{200-MHz core implementation and three-stage ablation}: Verified on Virtex-7 VC709 using strictly core-only (\texttt{u\_dut}) metrics, our design achieves up to 7.86$\times$ controlled-sparsity speedup and delivers 474.8~GOPS, 103.94~GOPS/W, and 9.68~$\text{J}\cdot\text{s}\cdot\text{Eq.LUT}/\text{GMAC}^2$ on captured $\pi_{0.5}$ Block~9 GEMMs.
+\end{itemize}

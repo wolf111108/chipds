@@ -1,0 +1,143 @@
+--- v4_gemm_core.sv
++++ v4_gemm_core.sv
+@@ -56,6 +56,7 @@
+     // Drain command (snapshots local ACC -> Bank B, shifts into 64xACC24 Psum Buffer,
+     // and on final_plane streams through 64-lane PoT >>n requantizer -> INT8)
+     input  wire                                        drain,
++    input  wire [2:0]                                  drain_m,
+     input  wire [1:0]                                  drain_plane,
+     input  wire                                        drain_first_accum,
+     input  wire                                        drain_final_plane,
+@@ -63,6 +64,10 @@
+     input  wire [COL_TILE_W-1:0]                       drain_col_tile,
+     input  wire                                        drain_softmax_en,
+ 
++    // Standalone Softmax input, mutually exclusive with GEMM drain.
++    input wire score_valid,
++    input wire [7:0] score_addr,
++    input wire [511:0] score_data,
+     // Softmax trigger (pulse after all QK column tiles are written to INT8 Output Buffer)
+     input  wire [10:0]                                 cfg_softmax_len,
+     input  wire                                        softmax_start,
+@@ -106,6 +111,7 @@
+     reg       clear_acc_q;
+     reg       drain_active_q;
+     reg       drain_start_q;
++    reg [2:0] d_m_q;
+ 
+     // Latched drain metadata for active snapshot drain
+     reg [1:0]            d_plane_q;
+@@ -164,6 +170,7 @@
+ 
+             if (drain_start) begin
+                 drain_active_q <= 1'b1;
++                d_m_q          <= drain_m;
+                 d_plane_q      <= drain_plane;
+                 d_first_q      <= drain_first_accum;
+                 d_final_q      <= drain_final_plane;
+@@ -281,7 +288,7 @@
+         .P(P), .C(C), .LANES(ROW_DRAIN_LANES), .COL_TILE_W(COL_TILE_W)
+     ) u_psum_accum_requant (
+         .clk(clk), .rst(rst),
+-        .cfg_plane(d_plane_q),
++        .cfg_m(d_m_q), .cfg_plane(d_plane_q),
+         .cfg_first_accum(d_first_q),
+         .cfg_final_plane(d_final_q),
+         .cfg_pot_shift(d_shift_q),
+@@ -311,13 +318,13 @@
+         .clk(clk), .rst(rst),
+         .cfg_softmax_len(cfg_softmax_len),
+         .softmax_start(softmax_start),
+-        .in_valid(rq_valid),
++        .in_valid(score_valid || rq_valid),
+         .in_ready(rq_ready),
+-        .in_row(rq_row),
+-        .in_group(rq_group),
+-        .in_col_tile(rq_col_tile),
+-        .in_softmax_en(rq_softmax_en),
+-        .in_int8_vec(rq_int8_vec),
++        .in_row(score_valid ? score_addr[7:4] : rq_row),
++        .in_group(score_valid ? score_addr[1:0] : rq_group),
++        .in_col_tile(score_valid ? score_addr[3:2] : rq_col_tile),
++        .in_softmax_en(score_valid || rq_softmax_en),
++        .in_int8_vec(score_valid ? score_data : rq_int8_vec),
+         .in_last(rq_last),
+         .bypass_valid(bypass_valid),
+         .bypass_ready(bypass_ready),
+--- v4_psum_accum_requant.sv
++++ v4_psum_accum_requant.sv
+@@ -21,6 +21,7 @@
+     input  wire                        clk,
+     input  wire                        rst,
+ 
++    input wire [2:0] cfg_m,
+     // Drain metadata latched per drain command
+     input  wire [1:0]                  cfg_plane,       // 0..3 -> shift left by 2*plane
+     input  wire                        cfg_first_accum, // 1: overwrite Psum BRAM (BG0 of first K-tile)
+@@ -49,7 +50,7 @@
+     output reg                         accum_done       // Pulse when non-final drain finishes
+ );
+     localparam integer GROUPS = (C + LANES - 1) / LANES;
+-    localparam integer DEPTH = P * GROUPS; // 40 words x 1536b = 7.5 KiB
++    localparam integer DEPTH = 5 * P * GROUPS; // independent partial sums across M
+     localparam integer ADDR_W = (DEPTH > 1) ? $clog2(DEPTH) : 1;
+ 
+     wire pipe_stall = out_valid && !out_ready;
+@@ -58,9 +59,9 @@
+     wire accept = in_valid && in_ready;
+     // First contribution overwrites the word. Keep the read port idle.
+     wire psum_rd_en = accept && !cfg_first_accum;
+-    wire [ADDR_W-1:0] in_addr = ADDR_W'(in_group * P + in_row);
+-
+-    // 7.5 KiB 24-bit Psum Buffer (40 x 1536-bit, SDP BRAM36-inferred)
++    wire [ADDR_W-1:0] in_addr = ADDR_W'(cfg_m * (P * GROUPS) + in_group * P + in_row);
++
++    // 37.5 KiB 24-bit Psum Buffer (200 x 1536-bit, SDP BRAM36-inferred)
+     (* ram_style = "block" *) reg [LANES*ACC_W-1:0] psum_mem [0:DEPTH-1];
+     reg [LANES*ACC_W-1:0] rd_psum_q;
+ 
+--- v4_tile_frontend.sv
++++ v4_tile_frontend.sv
+@@ -333,7 +333,7 @@
+                     rd_row_q <= {read_half, read_row};
+             end
+             // HALF_BUFFERS uses a 12-bit row within each ping/pong half.
+-            v4_weight_ram #(.WIDTH(WIDTH)) u_weight_ram (
++            v5_weight_ram #(.WIDTH(WIDTH)) u_weight_ram (
+                 .clk(clk), .wr_en(wr_en_q), .wr_row(wr_row_q), .wr_data(data_q),
+                 .rd_en(rd_en_q), .rd_row(rd_row_q),
+                 .rd_data(issue_weight[64*g +: WIDTH])
+--- v31_read.sv
++++ v31_read.sv
+@@ -4,7 +4,9 @@
+     input wire clk, rst, start, stop_issue, throttle,
+     input wire [31:0] base,
+     input wire [13:0] beats,
+-    input wire ia, bank,
++    input wire ia, bank, raw_mode,
++    output wire raw_valid,
++    output wire [511:0] raw_data,
+     output wire idle,
+     output reg done, fault,
+     output reg act_we, weight_we,
+@@ -62,6 +64,9 @@
+         data_valid <= !rst && pop;
+     end
+ 
++    // The score SRAM takes one native L64 word per FIFO beat.
++    assign raw_valid = raw_mode && data_valid;
++    assign raw_data = data;
+     reg [2:0] phase;
+     reg [1023:0] saved;
+     reg [11:0] row;
+@@ -121,7 +126,9 @@
+                     active <= 0;
+                     flush <= 1;
+                 end
+-                if (!is_ia) begin
++                if (raw_mode) begin
++                    phase <= 0;
++                end else if (!is_ia) begin
+                     phase <= phase ^ 3'd1;
+                     if (phase == 0) saved[511:0] <= data;
+                     else begin

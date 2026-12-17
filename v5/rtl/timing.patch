@@ -1,0 +1,235 @@
+--- v4_gemm_core.sv
++++ v4_gemm_core.sv
+@@ -121,7 +121,8 @@
+     reg [COL_TILE_W-1:0] d_col_tile_q;
+     reg                  d_softmax_q;
+ 
+-    wire frontend_done, pipe_busy;
++    wire frontend_raw_done, pipe_busy;
++    reg frontend_done;
+     wire drain_out_valid, drain_out_ready, drain_out_last, drain_last_queued;
+     wire last_transfer = drain_out_valid && drain_out_ready && drain_out_last;
+ 
+@@ -209,7 +210,7 @@
+ `ifdef V2_ROW_ZERO_GATE
+         .issue_pair_ce(issue_pair_ce), .issue_row_valid(issue_row_valid),
+ `endif
+-        .frontend_done(frontend_done)
++        .frontend_done(frontend_raw_done)
+     );
+ 
+     // ---- 2. 10x256 DSP-Packed PE Array (425 DSP48E1, local ACC + Snapshot Bank B) ----
+@@ -217,6 +218,30 @@
+     wire [GROUP_W-1:0] reserve_group, drain_group;
+     wire [ROW_DRAIN_LANES*PLANE_W-1:0] drain_sums;
+ 
++    // Register the page mux before the PE sign/magnitude logic. Keep
++    // command completion aligned even when the last window is empty.
++    reg issue_valid_q;
++    (* max_fanout = 48 *) reg [3*P-1:0] issue_digit_q;
++    (* max_fanout = 48 *) reg [P-1:0] issue_sign_q;
++    reg [4*C-1:0] issue_weight_q;
++`ifdef V2_ROW_ZERO_GATE
++    (* keep = "true" *) reg [PAIR_CE_W-1:0] issue_pair_ce_q;
++    reg [P-1:0] issue_row_valid_q;
++`endif
++    always @(posedge clk) begin
++        issue_valid_q <= !rst && issue_valid;
++        frontend_done <= !rst && frontend_raw_done;
++        if (issue_valid) begin
++            issue_weight_q <= issue_weight;
++            issue_digit_q <= issue_digit;
++            issue_sign_q <= issue_sign;
++        end
++`ifdef V2_ROW_ZERO_GATE
++        issue_pair_ce_q <= issue_pair_ce;
++        issue_row_valid_q <= issue_row_valid;
++`endif
++    end
++
+     v4_pe_array #(
+         .PLANE_W(PLANE_W),
+         .P(P), .C(C), .DRAIN_LANES(ROW_DRAIN_LANES),
+@@ -227,13 +252,13 @@
+     ) u_pe_array (
+         .clk(clk), .rst(rst),
+         .acc_clear(clear_acc_q),
+-        .issue_valid(issue_valid),
+-        .issue_digit(issue_digit),
+-        .issue_sign(issue_sign),
+-        .issue_weight(issue_weight),
++        .issue_valid(issue_valid_q),
++        .issue_digit(issue_digit_q),
++        .issue_sign(issue_sign_q),
++        .issue_weight(issue_weight_q),
+ `ifdef V2_ROW_ZERO_GATE
+-        .issue_pair_ce(issue_pair_ce),
+-        .issue_row_valid(issue_row_valid),
++        .issue_pair_ce(issue_pair_ce_q),
++        .issue_row_valid(issue_row_valid_q),
+ `endif
+ `ifdef V2_ACC_SNAPSHOT
+         .snapshot(drain_start),
+@@ -312,20 +337,39 @@
+     );
+ 
+     // ---- 5. 20 KiB INT8 Output Buffer + Softmax Bypass / 16-lane Multiplier-Free Softmax ----
++    // Elastic stage isolates the DMA/requant mux from the row-max tree
++    // and the reorder RAM. Raw scores are supplied only to an idle bank.
++    wire sink_ready;
++    reg sink_valid, sink_sm, sink_last;
++    reg [ROW_W-1:0] sink_row;
++    reg [GROUP_W-1:0] sink_group;
++    reg [COL_TILE_W-1:0] sink_col;
++    reg [ROW_DRAIN_LANES*8-1:0] sink_data;
++    assign rq_ready = !sink_valid || sink_ready;
++    always @(posedge clk) begin
++        if (rst) sink_valid <= 0;
++        else if (rq_ready) begin
++            sink_valid <= score_valid || rq_valid;
++            if (score_valid || rq_valid) begin
++                sink_data <= score_valid ? score_data : rq_int8_vec;
++                sink_row <= score_valid ? score_addr[7:4] : rq_row;
++                sink_group <= score_valid ? score_addr[1:0] : rq_group;
++                sink_col <= score_valid ? score_addr[3:2] : rq_col_tile;
++                sink_sm <= score_valid || rq_softmax_en;
++                sink_last <= !score_valid && rq_last;
++            end
++        end
++    end
++
+     v3_int8_out_buf_softmax #(
+         .P(P), .C(C), .LANES(ROW_DRAIN_LANES), .SM_LANES(SM_LANES), .COL_TILES(COL_TILES)
+     ) u_int8_out_buf_softmax (
+         .clk(clk), .rst(rst),
+         .cfg_softmax_len(cfg_softmax_len),
+         .softmax_start(softmax_start),
+-        .in_valid(score_valid || rq_valid),
+-        .in_ready(rq_ready),
+-        .in_row(score_valid ? score_addr[7:4] : rq_row),
+-        .in_group(score_valid ? score_addr[1:0] : rq_group),
+-        .in_col_tile(score_valid ? score_addr[3:2] : rq_col_tile),
+-        .in_softmax_en(score_valid || rq_softmax_en),
+-        .in_int8_vec(score_valid ? score_data : rq_int8_vec),
+-        .in_last(rq_last),
++        .in_valid(sink_valid), .in_ready(sink_ready),
++        .in_row(sink_row), .in_group(sink_group), .in_col_tile(sink_col),
++        .in_softmax_en(sink_sm), .in_int8_vec(sink_data), .in_last(sink_last),
+         .bypass_valid(bypass_valid),
+         .bypass_ready(bypass_ready),
+         .bypass_row(bypass_row),
+--- v4_row_drain.sv
++++ v4_row_drain.sv
+@@ -128,6 +128,17 @@
+         end
+     end
+ 
++    // Independent read-address drivers for each four-lane FIFO slice.
++    // Advance only on transfer, including when an output stall clears.
++    wire [PTR_W-1:0] local_rd [0:(LANES+3)/4-1];
++    for (genvar slice=0; slice<(LANES+3)/4; slice=slice+1) begin : g_fifo_address
++        (* dont_touch = "true" *) reg [PTR_W-1:0] ptr;
++        always @(posedge clk)
++            if (rst) ptr <= 0;
++            else if (pop) ptr <= ptr+1'b1;
++        assign local_rd[slice] = ptr;
++    end
++
+     // 64-lane PLANE_W-bit capture + compact 8-deep FIFO (0 FP32 dequantizers)
+     genvar lane;
+     generate
+@@ -150,7 +161,7 @@
+                     fifo[wr_ptr_q[PTR_W-1:0]] <= sum_q;
+             end
+             assign out_plane_vec[lane*PLANE_W +: PLANE_W] =
+-                out_mask[lane] ? fifo[rd_ptr_q[PTR_W-1:0]] : '0;
++                out_mask[lane] ? fifo[local_rd[lane/4]] : '0;
+         end
+     endgenerate
+ endmodule
+--- v4_pe_array.sv
++++ v4_pe_array.sv
+@@ -102,6 +102,14 @@
+ `ifdef V2_ACC_SNAPSHOT
+             wire [RESET_BLOCKS-1:0] cluster_snapshot;
+ `endif
++            // The CE pipeline is idle until the first issue. Its reset can
++            // arrive one cycle after the global FSM reset, before any issue.
++            wire [(RESET_BLOCKS+3)/4-1:0] ce_rst;
++            for (genvar b=0; b<(RESET_BLOCKS+3)/4; b=b+1) begin : g_ce_reset
++                (* dont_touch = "true" *) reg local_rst = 1'b1;
++                always @(posedge clk) local_rst <= valid_rst;
++                assign ce_rst[b] = local_rst;
++            end
+             for (genvar rb=0; rb<RESET_BLOCKS; rb=rb+1) begin : g_reset_block
+ `ifdef V2_ROW_ZERO_GATE
+                 wire pair_ce_t0 = PRE_REG_PAIR_CE
+@@ -110,7 +118,7 @@
+                 (* DONT_TOUCH = "yes" *) reg pair_ce_t1, pair_ce_t2;
+                 (* DONT_TOUCH = "yes" *) reg [1:0] row_v_t1, row_v_t2, row_v_t3, row_v_t4;
+                 always @(posedge clk) begin
+-                    if (valid_rst) begin
++                    if (ce_rst[rb/4]) begin
+                         pair_ce_t1 <= 1'b0;
+                         pair_ce_t2 <= 1'b0;
+                         row_v_t1   <= 2'b0;
+@@ -229,7 +237,11 @@
+                         assign candidates[group_index] = '0;
+                     end
+                 end
+-                assign drain_sums[PLANE_W*drain_lane +: PLANE_W] = candidates[drain_group];
++                // Mirror row_drain.read_group beside the local column mux.
++                (* dont_touch = "true" *) reg [DRAIN_GROUP_W-1:0] local_group;
++                always @(posedge clk)
++                    if (shift_reserve) local_group <= reserve_group;
++                assign drain_sums[PLANE_W*drain_lane +: PLANE_W] = candidates[local_group];
+             end
+             assign read_sum = 32'b0;
+         end else begin : g_scalar_read
+--- v4_psum_accum_requant.sv
++++ v4_psum_accum_requant.sv
+@@ -65,6 +65,13 @@
+     (* ram_style = "block" *) reg [LANES*ACC_W-1:0] psum_mem [0:DEPTH-1];
+     reg [LANES*ACC_W-1:0] rd_psum_q;
+ 
++    // Register only non-final contributions on the return path to RAM.
++    // A plane visits each address once per 40 beats. Stalling freezes the
++    // write request with its data, without reissuing the memory operation.
++    reg wb_valid_q, wb_last_q;
++    reg [ADDR_W-1:0] wb_addr_q;
++    reg [LANES*ACC_W-1:0] wb_data_q;
++
+     // Stage 1 registers (aligned with synchronous BRAM read rd_psum_q)
+     reg                    s1_valid_q;
+     reg [ADDR_W-1:0]       s1_addr_q;
+@@ -167,6 +174,7 @@
+ 
+     always @(posedge clk) begin
+         if (rst) begin
++            wb_valid_q <= 1'b0;
+             s1_valid_q <= 1'b0;
+             s2_valid_q <= 1'b0;
+             out_valid <= 1'b0;
+@@ -193,13 +201,18 @@
+                     s1_softmax_q  <= cfg_softmax_en;
+                 end
+ 
+-                // Stage 1 -> Psum BRAM writeback OR Stage 2 register
++                if (wb_valid_q) begin
++                    psum_mem[wb_addr_q] <= wb_data_q;
++                    accum_done <= wb_last_q;
++                end
++                wb_valid_q <= s1_valid_q && !s1_final_q;
++                // Final contributions still bypass RAM and go to requant.
+                 s2_valid_q <= 1'b0;
+                 if (s1_valid_q) begin
+                     if (!s1_final_q) begin
+-                        psum_mem[s1_addr_q] <= acc_next_vec;
+-                        if (s1_last_q)
+-                            accum_done <= 1'b1;
++                        wb_addr_q <= s1_addr_q;
++                        wb_data_q <= acc_next_vec;
++                        wb_last_q <= s1_last_q;
+                     end else begin
+                         s2_valid_q    <= 1'b1;
+                         s2_row_q      <= s1_row_q;

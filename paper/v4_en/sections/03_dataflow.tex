@@ -1,0 +1,33 @@
+\section{Pipelined Dataflow for Skewed VLA Sparsity}
+\subsection{Pipeline Imbalance Under Non-Uniform BG Sparsity}
+\paraid{III-A-P1}
+While single-plane ACC16 keeps per-PE storage compact, it requires draining four partial-sum planes per tile. Crucially, bit-group sparsity in VLA models is far from uniform. Fig.~\ref{fig:imbalance} plots the measured $P=10$ shared BG skip ratios across all four bit-planes (\texttt{BG0}--\texttt{BG3}) and all six GEMM operator groups in captured $\pi_{0.5}$ Block~9:
+\begin{itemize}
+ \item \emph{Intra-operator skew}: Within linear projections (\texttt{QK}, \texttt{Gate/Up}, \texttt{QKV}, \texttt{O}), LSB planes \texttt{BG0}/\texttt{BG1} skip only 0.8\%--14.0\% of issues, whereas \texttt{BG2} skips 48.8\%--70.9\% and MSB \texttt{BG3} skips 98.6\%--99.6\%.
+ \item \emph{Inter-operator skew}: Operator-average shared skip spans from 37.8\% (\texttt{QK}) and 41.1\%--46.4\% (\texttt{Gate/Up}, \texttt{QKV}, \texttt{O}) to 65.5\% (\texttt{Down}) and 98.5\% (\texttt{PV}, where softmax probabilities concentrate near zero across all four planes: 96.4\%--100.0\%).
+\end{itemize}
+
+\archfig{fig4_sparsity_imbalance.pdf}{Captured $\pi_{0.5}$ Block~9 shared BG skip ratios ($P=10$) across bit-planes (\texttt{BG0}--\texttt{BG3}) and operators, showing extreme intra-operator MSB skew and inter-operator variation from 37.8\% (\texttt{QK}) to 98.5\% (\texttt{PV}).}{fig:imbalance}
+
+\paraid{III-A-P2}
+Total execution cycles follow
+\begin{equation}
+ T=T_c+T_d-T_{c\cap d}+T_{\ell,\rm exp}+T_{\rm ctrl},
+ \label{eq:cycle}
+\end{equation}
+where $T_c$ is active array compute/scan time, $T_d$ is result draining, $T_{c\cap d}$ is compute--drain overlap, and $T_{\ell,\rm exp}$ is unhidden off-chip operand loading. In low-sparsity intervals (\texttt{BG0}/\texttt{BG1}), $T_c$ is long, so fixed $T_d$ is negligible and speedup tracks the ideal issue reduction $1/(1-\rho)$. Conversely, in high-sparsity intervals (\texttt{BG3}, \texttt{Down}, \texttt{PV}), $T_c$ shrinks by $3\times$--$60\times$; fixed serial draining ($T_d$) and repeated off-chip weight/activation rereads ($T_{\ell,\rm exp}$) dominate $T$, stalling the array [Fig.~\ref{fig:gantt}(a)]. Exploiting VLA sparsity end-to-end therefore requires sustaining high efficiency across \emph{both} low- and high-sparsity regimes.
+
+\subsection{L64 Snapshot Draining, Weight Reuse, and Core Architecture}
+\paraid{III-B-P1}
+To eliminate both stalls [Fig.~\ref{fig:gantt}(b)], we combine two orthogonal dataflow mechanisms inside the $10\times256$ core (Fig.~\ref{fig:arch}):
+\begin{enumerate}
+ \item \emph{64-lane ACC16 snapshot decoupling}: Widening parallel output lanes to $L=64$ shortens per-plane transfer, while adding a shadow 16-bit snapshot register bank ($10\times256\times16=40{,}960$ FFs) beside live accumulators enables non-blocking plane handoff. Upon finishing $C_i$, live sums latch into the snapshot bank in one cycle and immediately free the array to execute $C_{i+1}$ while $D_i$ drains concurrently ($T_{c\cap d}\approx T_d$).
+ \item \emph{Stationary weight/KV4 tile reuse with ping-pong buffering}: Instead of rereading weights per token tile, each 128-B-wide resident weight/KV-INT4 tile stays on chip across all $R_M=M/P$ token tiles ($R_M=5$ for $M=50$ linear layers; $R_M=40$ across 8 MQA query heads with $M=400$), cutting off-chip weight reads by $R_M\times$ while ping-pong half-buffers prefetch the next tile alongside active execution.
+\end{enumerate}
+
+\archfig{fig5_pipeline_gantt.pdf}{High-sparsity pipeline Gantt comparison: (a) unoptimized BG skipping stalls on exposed serial draining and repeated weight/IA rereads once compute shrinks; (b) proposed L64 ACC16 snapshots and stationary weight reuse hide both overheads.}{fig:gantt}
+
+\paraid{III-B-P2}
+Fig.~\ref{fig:arch} illustrates the complete timed core (\texttt{u\_dut}), comprising ping-pong IA and resident W4/KV4 BRAMs, a 16-$K$ window compensated BG zero detector and active-$K$ index generator, the $10\times256$ packed PE array (425 DSP48E1 + 10 tail lanes), the 40,960-FF snapshot bank, and 64 dequantizing drain lanes. As an implementation-level low-power refinement, the front end also reuses its per-row zero flags to clock-gate idle DSP \texttt{CEM}/\texttt{CEP} and post-DSP registers while confining \texttt{u\_dut} within a compact six-clock-region (6-CR) floorplan, cutting residual row-switching and clock-tree power with strictly zero cycle overhead.
+
+\archfig{fig6_architecture.pdf}{Overall microarchitecture of the proposed $10\times256$ DSP-packed BG-sparse GEMM core (\texttt{u\_dut}). All reported area, power, and EDAP metrics strictly measure \texttt{u\_dut}.}{fig:arch}

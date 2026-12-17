@@ -1,0 +1,72 @@
+\section{Experimental Results}
+\subsection{Core Implementation and Three-Stage Setup}
+\paraid{IV-A-P1}
+The accelerator is implemented in Vivado~2018.3 on a Xilinx Virtex-7 VC709 (\texttt{xc7vx690tffg1761-2}) at 200~MHz (5.000~ns) under a 16-GB/s off-chip input bandwidth budget (80~B/cycle). A thin boundary-register wrapper is used solely for synchronous place-and-route and gate-level timing closure; \emph{all resource, dynamic power, energy, efficiency, and EDAP figures reported in this brief are strictly core-only (\texttt{u\_dut}) measurements} extracted from \texttt{routed\_hierarchy.rpt} and post-route VCS full-netlist SAIF back-annotation (97\% net match, High confidence, $-0.012\%$ differential calibration error).
+
+\begin{table}[!t]
+\caption{VC709 200-MHz Core (\texttt{u\_dut}) Implementation ($10\times256$, L64)}
+\label{tab:resources}
+\centering\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Core design (\texttt{u\_dut}) & LUT & FF & DSP & Eq.LUT & WNS (ns)\\
+\midrule
+D1/D2: Packed Dense / Skip & 70,073 & 93,853 & 425 & 100,673 & $+0.099$\\
+\textbf{D3: + Reuse \& Snapshot} & \textbf{88,850} & \textbf{144,395} & \textbf{425} & \textbf{119,450} & $\mathbf{+0.011}$\\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\scriptsize
+Both cores use 328 BRAM36-eq tiles (320 RAMB36 + 16 RAMB18) and close 200-MHz timing ($\text{WHS}=0.000$~ns, 0 violations). D3 includes the 40,960-FF snapshot bank, row-zero DSP \texttt{CE} gating (425/425), and 6-CR floorplan. $\text{Eq.LUT}=\text{LUT}+72\times\text{DSP}$.
+\end{table}
+
+\begin{table*}[!t]
+\caption{Comparison with Related FPGA Accelerators (Strictly \texttt{u\_dut} Core Metrics Reported for This Work)}
+\label{tab:compare}
+\centering\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \shortstack{\textbf{FPGA'24}\\\cite{flightllm}} & \shortstack{\textbf{TCASII'24}\\\cite{ddp}} & \shortstack{\textbf{TCASI'24}\\\cite{bsvit}} & \shortstack{\textbf{TCASII'25}\\\cite{heat}} & \shortstack{\textbf{TCE'26}\\\cite{spata}} & \shortstack{\textbf{This}\\\textbf{Work}}\\
+\midrule
+Workload & Llama2-7B & ResNet-50 & Swin-T$^\dagger$ & Swin-T & MHSA & $\pi_{0.5}$ Block 9\\
+Target model & LLM & CNN & ViT & ViT & ViT & \textbf{VLA}\\
+FPGA & Alveo U280 & ZC706 & ZCU102 & ZCU102 & XC7K325T & VC709\\
+Clock (MHz) & 225 & 200 & -- & 300 & -- & 200\\
+Precision & A8W3.5 & Mixed & Mixed & Hybrid & Sparse INT & \textbf{A8/4, W8/4}\\
+DSP & 6,345 & 840 & -- & 768 & -- & \textbf{425}\\
+LUT (k) & 574.0 & 92.6 & -- & 128.3 & -- & \textbf{88.9}$^\ddagger$\\
+Eq.LUT (k) & 1,030.8 & 153.1 & 269.1 & 183.6 & 138.7 & \textbf{119.5}$^\ddagger$\\
+Throughput (GOPS) & 737.9--763.7 & 330.2 & 380.3 & 1,023.3 & 168.5 & \shortstack{\textbf{360.3--2187.2,}\\\textbf{474.8 ($\pi_{0.5}$ A8W4)}}\\
+Energy efficiency (GOPS/W) & 16.40--16.97$^*$ & 119.64 & 11.80 & 43.58 & 82.18 & \textbf{103.94}$^\ddagger$\\
+Normalized EDAP$^\S$ ($\downarrow$) & 318.14--340.81$^*$ & 15.50 & 239.97 & 16.47 & 40.06 & \textbf{9.68}$^\ddagger$\\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\scriptsize
+$^*$FlightLLM \cite{flightllm} throughput (2$\times$368.93--381.85~GMAC/s, context-sensitive Llama2-7B decode) and efficiency are derived under its reported $\approx$45~W power.
+$^\dagger$BSViT \cite{bsvit} Swin-T throughput (380.3~GOPS), power (32.24~W), and Eq.LUT (269.1k) follow the cross-cited comparison in HEAT Table~IV \cite{heat}; SPATA \cite{spata} reports MHSA-only throughput (168.5~GOPS at 2.05~W).
+$^\ddagger$Strictly \texttt{u\_dut} core logic (88,850 LUT, 425 DSP, 119,450 Eq.LUT) and 200-MHz post-route SAIF core dynamic power (4.567~W) on captured $\pi_{0.5}$ Block~9 GEMMs (1.074~GMAC, A8W4/KV-INT4, 16-GB/s input); throughput lists the per-operator range (360.3--2187.2~GOPS) and whole-block mean (474.8~GOPS).
+$^\S$Normalized EDAP denotes $\text{EDAP}/N_{\rm MAC}^2 = E\cdot T\cdot A_{\rm Eq.LUT}/N_{\rm MAC}^2 = 4\,A_{\rm Eq.LUT}/(\text{GOPS}\times\text{GOPS/W})$ in $\text{J}\cdot\text{s}\cdot\text{Eq.LUT}/\text{GMAC}^2$, with $\text{Eq.LUT}=\text{LUT}+72\times\text{DSP}$ and 2~OP/MAC conversion. Prior-work evaluation scopes and power boundaries are not directly matched.
+\end{table*}
+
+\paraid{IV-A-P2}
+With A8W4 linear weights and KV-INT4 attention fixed as the baseline quantization scheme, we evaluate three progressive designs (Table~\ref{tab:resources}): \textbf{D1} (\emph{DSP-Packed Dense}: reload, serial drain), \textbf{D2} (\emph{+ BG Skip}: reload, serial drain), and \textbf{D3} (\emph{+ Weight Reuse \& L64 Snapshot}, incorporating engineering CE gating and 6-CR placement). Effective throughput is $2N_{\rm MAC}/T$, and workload-normalized core area--energy--delay product is
+\begin{equation}
+ \frac{\text{EDAP}}{N_{\rm MAC}^2}
+ =\frac{E_{\rm core}\cdot T\cdot A_{\rm Eq.LUT}}{N_{\rm MAC}^2}
+ =\frac{4\,A_{\rm Eq.LUT}}{\text{GOPS}\times(\text{GOPS/W})}.
+ \label{eq:edap}
+\end{equation}
+
+\subsection{Controlled 17-Point Sweep and Captured $\pi_{0.5}$ Evaluation}
+\paraid{IV-B-P1}
+\emph{Controlled Sparsity Sweep}: Fig.~\ref{fig:eval}(a) sweeps synthetic shared BG sparsity from 10\% to 90\% in 5\% increments (17 points) on the $[50,720]\times[720,2048]$ gate projection (archived on the $8\times256$ core, 170.0-GOPS dense baseline). From 10\% to 50\% sparsity, D2 rises from 187.4 to 317.7~GOPS, closely trailing D3 (197.5 to 347.8~GOPS) because compute still dominates. Beyond 65\%, however, D2 hits a hard ceiling at 423.7--427.1~GOPS ($2.51\times$) as exposed weight reloads and serial drains saturate execution. By hiding draining behind snapshots and amortizing weight loads across token tiles, D3 scales smoothly across the entire high-sparsity regime—reaching 560.9~GOPS at 70\%, 803.3~GOPS at 80\%, and 1,336.7~GOPS at 90\% ($7.86\times$ over D1 and $3.13\times$ over D2).
+
+\archfig{fig7_evaluation.pdf}{Three-stage progressive ablation: (a) 17-point controlled BG sparsity sweep (10\%--90\%, 5\% step) on the gate projection showing D2 saturating at 427~GOPS while D3 scales to 1,337~GOPS; (b) captured $\pi_{0.5}$ Action Expert Block~9 real-workload core throughput and normalized core $\text{EDAP}/N_{\rm MAC}^2$ under fixed A8W4 / KV-INT4.}{fig:eval}
+
+\paraid{IV-B-P2}
+\emph{Captured $\pi_{0.5}$ Workload}: Fig.~\ref{fig:eval}(b) evaluates D1--D3 on all six captured $\pi_{0.5}$ Action Expert Block~9 GEMM groups ($1{,}073{,}561{,}600$ MACs, 8-head MQA, $10\times256$ core at 200~MHz). Across the whole block, $P=10$ shared skipping reduces total array issues from $1{,}678{,}400$ to $811{,}490$ (51.65\% MAC-weighted skip, imposing an Amdahl ideal issue-reduction limit of $2.068\times$). D1 achieves 228.05~GOPS (9.415~ms), 3.623~W core power, 34.110~mJ core energy, and a core $\text{EDAP}/N_{\rm MAC}^2$ of 28.05. Enabling BG skipping alone (D2) reaches 395.25~GOPS ($1.73\times$, 83.8\% of ideal speedup) and 24.169~mJ (core $\text{EDAP}/N_{\rm MAC}^2=11.47$), stalling on ultra-sparse \texttt{pv} at $2.58\times$ (587.2~GOPS). Adding weight reuse, L64 snapshots, and zero-operand gating (D3) boosts block throughput to \textbf{474.75~GOPS} (4.523~ms, \textbf{2.08$\times$} over D1—realizing 100.7\% of the ideal issue-reduction speedup by simultaneously hiding baseline serial drains—and unlocking \textbf{9.61$\times$} / 2,187.2~GOPS on \texttt{pv}). Core dynamic energy drops by \textbf{39.4\%} to 20.657~mJ at 4.567~W (PE array 70.0\%, weight BRAM 23.8\%, control/drain/IA 6.2\%), raising core efficiency to \textbf{103.94~GOPS/W}. Even after accounting for D3's $+18.6\%$ snapshot Eq.LUT overhead, core EDP improves by $3.44\times$ and core $\text{EDAP}/N_{\rm MAC}^2$ improves by \textbf{2.90$\times$} to \textbf{9.68} ($4.13\times$ over KV-INT8 dense).
+
+\subsection{Comparison with Prior FPGA Accelerators}
+\paraid{IV-C-P1}
+Table~\ref{tab:compare} compares D3 against recent FPGA accelerators spanning ViT (HEAT \cite{heat}, SPATA \cite{spata}, BSViT \cite{bsvit}), LLM (FlightLLM \cite{flightllm}), and CNN (Ou \emph{et al.} \cite{ddp}) workloads. With 425 DSPs and 88.9k core LUTs (119.5k Eq.LUT), our reconfigurable A8/4, W8/4 core sustains 360.3--2187.2~GOPS across individual operators and 474.8~GOPS across captured $\pi_{0.5}$ Block~9 ($1.85\times$ above its 256-GOPS dense peak), while delivering 103.94~GOPS/W core efficiency and the lowest normalized EDAP of \textbf{9.68}—improving over Ou \emph{et al.} (15.50, $1.60\times$), HEAT (16.47, $1.70\times$), SPATA (40.06, $4.14\times$), BSViT (239.97, $24.8\times$), and FlightLLM (318.14--340.81, $>32\times$). Evaluation covers timed core GEMMs (excluding host transfer, softmax/layernorm, and DRAM power); unifying the 17-point sweep onto the $10\times256$ RTL and matching prefix-vs.-full KV-INT4 outlier protocols are scheduled for full-system integration.

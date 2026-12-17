@@ -1,0 +1,29 @@
+\section{VLA-Oriented Pipelined Dataflow and Zero-Operand Gating}
+\subsection{Architecture and Bottleneck Model}
+\paraid{IV-A-P1}
+Fig.~\ref{fig:arch} shows the implemented $10\times256$ GEMM core. The 16-$K$ window front end computes the compensated shared-zero mask, selects active $k$ positions, and issues absolute indices to weight SRAM. A zero window consumes one scan slot without reading weight SRAM or issuing to the array. Decoupled operand half-buffers overlap off-chip loading with execution via a 128-B activation-window write port and a 128-B W4 row write port. Total cycles follow
+\begin{equation}
+ T=T_c+T_d-T_{c\cap d}+T_{\ell,\rm exp}+T_{\rm ctrl},
+ \label{eq:cycle}
+\end{equation}
+where $T_c$ is scan, issue, and pipeline time, $T_d$ is draining, $T_{c\cap d}$ is compute--drain overlap ($0$ without snapshots), and $T_{\ell,\rm exp}$ is unhidden input service. As $\rho$ increases, fixed draining and repeated operand loading dominate unless explicitly hidden.
+
+\archfig{fig3_architecture.pdf}{Proposed $10\times256$ FPGA GEMM core (\texttt{u\_dut}). Shared active indices drive weight reads, while row-pair and single-row zero enables (\texttt{V2\_ROW\_ZERO\_GATE}) isolate idle DSPs and pipeline registers. All reported resources and power correspond strictly to \texttt{u\_dut}.}{fig:arch}
+
+\subsection{Compute--Drain Decoupling and Weight-Resident KV-INT4}
+\paraid{IV-B-P1}
+Each plane drains $PC/L$ vectors across $L=64$ lanes. To hide draining behind computation, an independently drained ACC16 snapshot bank ($10\times256\times16=40{,}960$ FFs) sits beside the live accumulators. On plane completion, live partial sums latch into the snapshot bank and release the array for the next plane while the drain FSM streams out the captured bank (Fig.~\ref{fig:pipeline}).
+
+\archfig{fig4_pipeline.pdf}{Serial versus snapshot schedules and weight-resident traversal. $C_i$ and $D_i$ denote compute and drain intervals. Retaining a weight tile across $R_M=M/P$ token tiles eliminates repeated off-chip weight loads.}{fig:pipeline}
+
+\paraid{IV-C-P1}
+Traversing $R_M=\lceil M/P\rceil$ token tiles against a resident weight tile reduces off-chip weight traffic by $R_M\times$ ($R_M=5$ for $M=50$ linear projections; $R_M=40$ for 8-head MQA with $M=400$). In attention, storing keys and values at INT8 requires two serial passes for \texttt{qk} and doubled nibble-paired passes for \texttt{pv}. Applying per-column symmetric INT4 KV quantization (KV-INT4) aligns attention with the native W4 datapath, halving \texttt{qk}/\texttt{pv} passes and reducing total Block~9 off-chip input traffic from 69.18~MB (KV-INT8 dense) to 13.11~MB ($-81.0\%$).
+
+\subsection{Zero-Operand Gating and 6-CR Floorplanning}
+\paraid{IV-D-P1}
+Even when a beat is issued ($Z_{g,k}=0$), individual rows remain zero in 30\%--49\% of captured beats. We introduce zero-cycle-overhead hierarchical operand isolation (\texttt{V2\_ROW\_ZERO\_GATE}) exploiting native FPGA Slice \texttt{FDRE} and DSP48E1 clock-enable (\texttt{CE}) pins:
+\begin{itemize}
+ \item \emph{Row-pair gating (stages E1--E3)}: The front end registers a 55-bit replicated pair-enable bus ($5$ token pairs $\times$ $11$ reset blocks, \texttt{issue\_pair\_ce}) that freezes \texttt{magnitude\_e1}, sign pipelines, and both \texttt{CEM} and \texttt{CEP} on all 425/425 DSP48E1 blocks whenever both rows in a pair are zero or on bubble cycles (0/425 gated in baseline).
+ \item \emph{Single-row gating (stages E4--E6)}: A 10-bit row-valid pipeline (\texttt{issue\_row\_valid}) gates post-DSP sign-restoration registers (\texttt{signed\_e4}, \texttt{term\_e5}) and ACC16 enables when one row of an active pair is zero.
+\end{itemize}
+Because unconstrained gating spreads enable registers across 12/20 Virtex-7 clock regions, we co-design a compact six-clock-region Pblock (\texttt{CLOCKREGION\_X0Y2:CLOCKREGION\_X1Y4}, \texttt{rzg\_pblock\_6cr}) that confines \texttt{u\_dut} to 6/20 active clock regions, simultaneously cutting DSP/logic switching and clock-tree power with 0.0\% cycle overhead.

@@ -1,0 +1,80 @@
+\section{Implementation and Evaluation}
+\subsection{Methodology and Core Implementation}
+\paraid{V-A-P1}
+All designs are synthesized, placed, and routed in Vivado~2018.3 targeting a Virtex-7 VC709 (\texttt{xc7vx690tffg1761-2}) at 200~MHz (5.000~ns). A top-level register wrapper provides synchronous timing boundaries for place-and-route and gate-level simulation; to avoid wrapper bias, \emph{every resource, power, energy, efficiency, and EDAP metric reported in this brief is extracted strictly from the \texttt{u\_dut} core hierarchy} (\texttt{routed\_hierarchy.rpt} and \texttt{report\_power}), excluding wrapper registers and static chip power. Table~\ref{tab:resources} tracks the core implementation across four architectural stages. Adding the ACC16 snapshot bank adds 18,700 LUTs (+26.7\%) and 41,081 FFs (+43.8\%) for +18.6\% equivalent LUT area ($\text{Eq.LUT}=\text{LUT}+72\times\text{DSP}$). Adding \texttt{V2\_ROW\_ZERO\_GATE} and the 6-CR floorplan (\texttt{rzg\_pblock\_6cr}) adds only 77 core LUTs (+0.09\%) and 9,461 FFs (+7.0\%) for replicated enable trees while confining \texttt{u\_dut} to 6/20 clock regions and closing 200-MHz timing ($\text{WNS}=+0.011$~ns, $\text{WHS}=0.000$~ns, 0 failing endpoints, 0 route errors).
+
+\begin{table}[!t]
+\caption{Core (\texttt{u\_dut}) Resources and 200-MHz Timing on VC709 ($10\times256$, L64)}
+\label{tab:resources}
+\centering\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Core config & LUT & FF & DSP & Eq.LUT & CRs & WNS (ns)\\
+\midrule
+Serial (L64) & 70,073 & 93,853 & 425 & 100,673 & -- & $+0.099$\\
+Snapshot & 88,773 & 134,934 & 425 & 119,373 & 10/20 & $+0.166$\\
++ RZG & 88,901 & 143,417 & 425 & 119,501 & 12/20 & $+0.196$\\
+\textbf{+ RZG + 6-CR} & \textbf{88,850} & \textbf{144,395} & \textbf{425} & \textbf{119,450} & \textbf{6/20} & $\mathbf{+0.011}$\\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\scriptsize
+All configurations use 328 core BRAM36-eq tiles (320 RAMB36 + 16 RAMB18), meet 5.000-ns timing ($\text{WHS}=0.000$~ns, 0 violations), and gate 425/425 DSP \texttt{CEM} pins when RZG is enabled (0/425 otherwise). $\text{Eq.LUT}=\text{LUT}+72\times\text{DSP}$.
+\end{table}
+
+% Wide comparison float placed early in Section V so IEEEtran positions it
+% inside the evaluation pages, before Conclusion and References.
+\begin{table*}[!t]
+\caption{Comparison with Related FPGA Accelerators (Core Metrics Reported for This Work)}
+\label{tab:compare}
+\centering\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & OBS \cite{obs} & PUSH \cite{push} & HEAT \cite{heat} & DDP \cite{ddp} & \textbf{This work}\\
+\midrule
+Workload & TNT-S & cosFormer & Swin-T & ResNet-50 & $\pi_{0.5}$ Block 9\\
+Evaluation scope & Model & Model & Model & Model & Core GEMM\\
+FPGA & Virtex-7$^\dagger$ & VC709 & ZCU102 & ZC706 & VC709\\
+Clock (MHz) & 200 & 200 & 300 & 200 & 200\\
+Precision & INT8 & INT8 & Hybrid & Mixed & A8W4 / KV-INT4\\
+DSP & 2048 & 3072 & 768 & 840 & \textbf{425}\\
+LUT (k) & -- & -- & 128.3 & -- & \textbf{88.9}$^\ddagger$\\
+Throughput (GOPS) & 728.3 & 2820$^*$ & 1023.3 & 330.2 & \textbf{474.8}\\
+Operator range (GOPS) & -- & -- & -- & -- & \textbf{360.3--2187.2}\\
+Core power (W) & -- & -- & -- & -- & \textbf{4.57}$^\ddagger$\\
+Energy efficiency (GOPS/W) & 58.31 & 144.54$^*$ & 43.58 & 119.64 & \textbf{103.94}$^\ddagger$\\
+$\text{EDAP}/N_{\rm MAC}^2$ ($\text{J}\cdot\text{s}\cdot\text{Eq.LUT}/\text{GMAC}^2$) & $>13.89^\S$ & $>2.17^{*\S}$ & 16.47 & $>6.12^\S$ & \textbf{9.68}$^\ddagger$\\
+\bottomrule
+\end{tabular}
+\par\smallskip\raggedright\scriptsize
+$^*$PUSH reports INT8-normalized performance. $^\dagger$OBS Table~IV and text differ in board label; device family is shown. $^\ddagger$Strictly \texttt{u\_dut} core resources (88,850 LUT, 425 DSP, 119,450 Eq.LUT) and 200-MHz VCS gate-level SAIF core dynamic power (4.567~W, 97\% net match, High confidence) on captured $\pi_{0.5}$ Block~9 GEMMs (1.074~GMAC, 16-GB/s input). $^\S$Exact identity $\text{EDAP}/N_{\rm MAC}^2 = 4(\text{LUT}+72\,\text{DSP})/(\text{GOPS}\times\text{GOPS/W})$; for prior works whose LUT count is omitted from the table, ``$>$'' denotes the strict DSP-only lower bound ($\text{LUT}=0$). Evaluation scopes and power boundaries are not directly matched.
+\end{table*}
+
+\paraid{V-A-P2}
+RTL and gate-level replays assume a 16-GB/s input service budget (80~B/cycle at 200~MHz) and continuously ready output. Effective throughput is $2MKNf_{\rm clk}/T$ over logical MACs; the $10\times256$ dense A8W4 arithmetic peak is $2PCf_{\rm clk}/4=256.0$~GOPS. Core power and energy are measured via VCS post-route gate-level simulation with full-netlist SAIF back-annotated into Vivado \texttt{report\_power} (97\% net match, High confidence; differential two-prefix calibration error on \texttt{qkv\_proj} $K=256$ is $-0.012\%$). Normalized core area--energy--delay product is
+\begin{equation}
+ \frac{\text{EDAP}}{N_{\rm MAC}^2}
+ =\frac{E_{\rm core}\cdot T\cdot A_{\rm Eq.LUT}}{N_{\rm MAC}^2}
+ =\frac{4\,A_{\rm Eq.LUT}}{\text{GOPS}\times(\text{GOPS/W})},
+ \label{eq:edap}
+\end{equation}
+expressed in $\text{J}\cdot\text{s}\cdot\text{Eq.LUT}/\text{GMAC}^2$ (lower is better).
+
+\subsection{Controlled Sparsity and Bottleneck Transition}
+\paraid{V-B-P1}
+To isolate how dataflow bottlenecks shift with sparsity, Fig.~\ref{fig:controlled} shows the controlled 56-tile gate-projection sweep ($8\times256$ array, 16~GB/s) across three matched shared BG skip ratios: 23.91\%, 50.00\%, and 90.58\%. Relative to the dense reload baseline B0 (173,481 cycles), skipping alone (B1) saturates at 2.51$\times$ at 90.58\% because unhidden loading consumes 40,916 of 69,045 cycles. Adding weight residency (B2) cuts unhidden loading to 1,656 cycles (29,785 total), and adding ACC snapshots (B3) shrinks exposed draining from 8,736 to 262 cycles (21,311 total), reaching 8.14$\times$ speedup over B0 (7.76$\times$ over B3 dense).
+
+\archfig{fig5_controlled.pdf}{Controlled-sparsity speedups against B0 (left) and exposed cycle breakdown at 90.58\% (right) on the 56-tile gate sweep ($8\times256$, 16~GB/s). Dotted line marks ideal issue-count gain $1/(1-\rho)$.}{fig:controlled}
+
+\subsection{Captured $\pi_{0.5}$ Block 9 Core Power, Energy, and EDAP}
+\paraid{V-C-P1}
+Fig.~\ref{fig:workload} evaluates the $10\times256$ core on all six captured $\pi_{0.5}$ Action Expert Block~9 GEMM groups (1,073,561,600 logical MACs, 8-head MQA, 46/46 gate-level SAIF runs passing with bit-exact outputs). Moving from KV-INT8 dense (11.327~ms, 189.56~GOPS, 3.569~W core, 40.422~mJ, 53.12~GOPS/W, $\text{EDAP}/N_{\rm MAC}^2=39.99$) to KV-INT8 skip (6.488~ms, 28.180~mJ, 15.97) and KV-INT8 snapshot+reuse (5.185~ms, 414.11~GOPS, 24.545~mJ, 13.18) cuts core energy by 39.3\% and core $\text{EDAP}/N_{\rm MAC}^2$ by 3.03$\times$. Enabling KV-INT4 eliminates doubled \texttt{qk}/\texttt{pv} passes, advancing latency to 4.523~ms (2.51$\times$ vs. dense), throughput to 474.75~GOPS (range 360.3--2187.2~GOPS across \texttt{qk} to \texttt{pv}), core energy to 21.549~mJ, and $\text{EDAP}/N_{\rm MAC}^2$ to 10.09.
+
+\archfig{fig6_workload.pdf}{Captured $\pi_{0.5}$ Action Expert Block~9 core (\texttt{u\_dut}) evaluation: per-operator throughput of the final KV-INT4 + RZG + 6-CR design (left) and core energy / $\text{EDAP}/N_{\rm MAC}^2$ ablation across all six stages (right).}{fig:workload}
+
+\paraid{V-C-P2}
+Applying \texttt{V2\_ROW\_ZERO\_GATE} alone (\texttt{rzg\_unconstrained}) preserves every cycle identically (0.0\% overhead) while reducing single-operator core dynamic power by 1.50\% (\texttt{qkv\_proj}), 3.07\% (\texttt{down\_proj}), and 14.82\% (\texttt{pv}), and full-block KV-INT4 core energy by 1.48\% (21.230~mJ, $\text{EDAP}/N_{\rm MAC}^2=9.96$). Co-designing the 6-CR floorplan (\texttt{rzg\_pblock\_6cr}) amplifies single-operator core power savings to 4.11\%, 5.84\%, and 22.10\% (PE array $-8.07\%$ to $-38.64\%$) and lowers full-block KV-INT4 core power to 4.567~W ($-4.14\%$ vs. ungated KV-INT4) and core energy to 20.657~mJ ($-48.90\%$ vs. KV-INT8 dense). Core energy efficiency reaches 103.94~GOPS/W and core $\text{EDAP}/N_{\rm MAC}^2$ reaches 9.68 ($-4.08\%$ vs. ungated KV-INT4; 4.13$\times$ better than KV-INT8 dense). Within \texttt{u\_dut}, dynamic power is dominated by the PE array (3.198~W, 70.0\%) and weight buffer (1.085~W, 23.8%), with sparse frontend (2.0\%), drain/FIFO (1.6\%), dequantizers (1.4\%), and IA buffer (1.3\%) contributing the remainder.
+
+\subsection{Comparison and Limitations}
+\paraid{V-D-P1}
+Table~\ref{tab:compare} situates the final core (\texttt{KV-INT4 + rzg\_pblock\_6cr}) alongside recent TCAS-II FPGA accelerators. Using only 425 DSPs and 88.9k core LUTs on Virtex-7, the core reaches 474.8~GOPS (1.85$\times$ above its 256-GOPS dense peak via bit-group skipping), 103.94~GOPS/W core efficiency, and a core $\text{EDAP}/N_{\rm MAC}^2$ of 9.68---outperforming HEAT (16.47) and the DSP-only lower bound of OBS ($>13.89$) while trailing large-array INT8-normalized PUSH ($>2.17^*$, 3072 DSPs) and mixed-precision CNN DDP ($>6.12$). Four boundaries govern these results: (1) evaluation covers captured Block~9 integer GEMMs only, excluding softmax, normalization, host transfer, and off-chip DRAM energy; (2) power and area reflect \texttt{u\_dut} core dynamic power and logic, not board-level power; (3) \texttt{rzg\_pblock\_6cr} closes 200-MHz timing with a tight $+0.011$-ns slack; and (4) closed-loop robotic task accuracy under KV-INT4 remains to be validated end-to-end.

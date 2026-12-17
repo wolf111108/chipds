@@ -1,0 +1,686 @@
+Copyright 1986-2018 Xilinx, Inc. All Rights Reserved.
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2018.3 (lin64) Build 2405991 Thu Dec  6 23:36:41 MST 2018
+| Date         : Sun Dec 13 03:37:30 2026
+| Host         : gpupro6000a running 64-bit Red Hat Enterprise Linux release 8.10 (Ootpa)
+| Command      : report_timing -of_objects {{controller/system_i/awindows_reg[2]/C --> controller/system_i/aend_reg[30]/D} {controller/system_i/awindows_reg[2]/C --> controller/system_i/aend_reg[33]/D} {controller/system_i/awindows_reg[2]/C --> controller/system_i/aend_reg[32]/D} {controller/system_i/awindows_reg[2]/C --> controller/system_i/aend_reg[31]/D} {controller/system_i/awindows_reg[2]/C --> controller/system_i/aend_reg[26]/D}} -file worst.rpt
+| Design       : v31_vc709
+| Device       : 7vx690t-ffg1761
+| Speed File   : -2  PRODUCTION 1.11 2014-09-11
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Timing Report
+
+Slack (VIOLATED) :        -0.929ns  (required time - arrival time)
+  Source:                 controller/system_i/awindows_reg[2]/C
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            controller/system_i/aend_reg[30]/D
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             clk_pll_i
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (clk_pll_i rise@5.000ns - clk_pll_i rise@0.000ns)
+  Data Path Delay:        5.934ns  (logic 4.591ns (77.371%)  route 1.343ns (22.629%))
+  Logic Levels:           14  (CARRY4=11 DSP48E1=1 LUT2=2)
+  Clock Path Skew:        -0.019ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    3.343ns = ( 8.343 - 5.000 ) 
+    Source Clock Delay      (SCD):    3.705ns
+    Clock Pessimism Removal (CPR):    0.343ns
+  Clock Uncertainty:      0.052ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.077ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_pll_i rise edge)
+                                                      0.000     0.000 r  
+    H19                                               0.000     0.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.823     0.823 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.098     1.921    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.077     1.998 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.166     3.164    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.103     3.267 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.805     4.072    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -4.171    -0.099 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           2.174     2.075    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.093     2.168 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.537     3.705    controller/system_i/clk
+    SLICE_X128Y384       FDRE                                         r  controller/system_i/awindows_reg[2]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X128Y384       FDRE (Prop_fdre_C_Q)         0.259     3.964 r  controller/system_i/awindows_reg[2]/Q
+                         net (fo=4, routed)           0.326     4.290    controller/system_i/awindows_reg_n_0_[2]
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_17/I0
+    SLICE_X127Y384       LUT2 (Prop_lut2_I0_O)        0.043     4.333 r  controller/system_i/aend2_i_17/O
+                         net (fo=1, routed)           0.000     4.333    controller/system_i/aend2_i_17_n_0
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_8/S[1]
+    SLICE_X127Y384       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.267     4.600 r  controller/system_i/aend2_i_8/CO[3]
+                         net (fo=1, routed)           0.000     4.600    controller/system_i/aend2_i_8_n_0
+    SLICE_X127Y385                                                    r  controller/system_i/aend2_i_7/CI
+    SLICE_X127Y385       CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.166     4.766 r  controller/system_i/aend2_i_7/O[1]
+                         net (fo=1, routed)           0.276     5.042    controller/system_i/abeats2[6]
+    SLICE_X125Y385                                                    r  controller/system_i/aend2_i_3/S[1]
+    SLICE_X125Y385       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.390     5.432 r  controller/system_i/aend2_i_3/CO[3]
+                         net (fo=1, routed)           0.000     5.432    controller/system_i/aend2_i_3_n_0
+    SLICE_X125Y386                                                    r  controller/system_i/aend2_i_2/CI
+    SLICE_X125Y386       CARRY4 (Prop_carry4_CI_O[2])
+                                                      0.119     5.551 r  controller/system_i/aend2_i_2/O[2]
+                         net (fo=2, routed)           0.338     5.890    controller/system_i/abeats1[11]
+    DSP48_X9Y154                                                      r  controller/system_i/aend2/B[10]
+    DSP48_X9Y154         DSP48E1 (Prop_dsp48e1_B[10]_P[1])
+                                                      2.686     8.576 r  controller/system_i/aend2/P[1]
+                         net (fo=1, routed)           0.402     8.978    controller/system_i/aend1[7]
+    SLICE_X126Y385                                                    r  controller/system_i/aend[8]_i_3/I1
+    SLICE_X126Y385       LUT2 (Prop_lut2_I1_O)        0.043     9.021 r  controller/system_i/aend[8]_i_3/O
+                         net (fo=1, routed)           0.000     9.021    controller/system_i/aend[8]_i_3_n_0
+    SLICE_X126Y385                                                    r  controller/system_i/aend_reg[8]_i_1/S[2]
+    SLICE_X126Y385       CARRY4 (Prop_carry4_S[2]_CO[3])
+                                                      0.183     9.204 r  controller/system_i/aend_reg[8]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.204    controller/system_i/aend_reg[8]_i_1_n_0
+    SLICE_X126Y386                                                    r  controller/system_i/aend_reg[12]_i_1/CI
+    SLICE_X126Y386       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.258 r  controller/system_i/aend_reg[12]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.258    controller/system_i/aend_reg[12]_i_1_n_0
+    SLICE_X126Y387                                                    r  controller/system_i/aend_reg[16]_i_1/CI
+    SLICE_X126Y387       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.312 r  controller/system_i/aend_reg[16]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.312    controller/system_i/aend_reg[16]_i_1_n_0
+    SLICE_X126Y388                                                    r  controller/system_i/aend_reg[20]_i_1/CI
+    SLICE_X126Y388       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.366 r  controller/system_i/aend_reg[20]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.366    controller/system_i/aend_reg[20]_i_1_n_0
+    SLICE_X126Y389                                                    r  controller/system_i/aend_reg[24]_i_1/CI
+    SLICE_X126Y389       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.420 r  controller/system_i/aend_reg[24]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.420    controller/system_i/aend_reg[24]_i_1_n_0
+    SLICE_X126Y390                                                    r  controller/system_i/aend_reg[28]_i_1/CI
+    SLICE_X126Y390       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.474 r  controller/system_i/aend_reg[28]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.474    controller/system_i/aend_reg[28]_i_1_n_0
+    SLICE_X126Y391                                                    r  controller/system_i/aend_reg[32]_i_1/CI
+    SLICE_X126Y391       CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.165     9.639 r  controller/system_i/aend_reg[32]_i_1/O[1]
+                         net (fo=1, routed)           0.000     9.639    controller/system_i/aend_reg[32]_i_1_n_6
+    SLICE_X126Y391       FDRE                                         r  controller/system_i/aend_reg[30]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_pll_i rise edge)
+                                                      5.000     5.000 r  
+    H19                                               0.000     5.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     5.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.727     5.727 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.001     6.728    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.073     6.801 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.050     7.851    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.066     7.917 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.735     8.652    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -3.729     4.923 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           1.995     6.918    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.083     7.001 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.342     8.343    controller/system_i/clk
+    SLICE_X126Y391       FDRE                                         r  controller/system_i/aend_reg[30]/C
+                         clock pessimism              0.343     8.686    
+                         clock uncertainty           -0.052     8.634    
+    SLICE_X126Y391       FDRE (Setup_fdre_C_D)        0.076     8.710    controller/system_i/aend_reg[30]
+  -------------------------------------------------------------------
+                         required time                          8.710    
+                         arrival time                          -9.639    
+  -------------------------------------------------------------------
+                         slack                                 -0.929    
+
+Slack (VIOLATED) :        -0.925ns  (required time - arrival time)
+  Source:                 controller/system_i/awindows_reg[2]/C
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            controller/system_i/aend_reg[33]/D
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             clk_pll_i
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (clk_pll_i rise@5.000ns - clk_pll_i rise@0.000ns)
+  Data Path Delay:        5.931ns  (logic 4.588ns (77.360%)  route 1.343ns (22.640%))
+  Logic Levels:           15  (CARRY4=12 DSP48E1=1 LUT2=2)
+  Clock Path Skew:        -0.018ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    3.344ns = ( 8.344 - 5.000 ) 
+    Source Clock Delay      (SCD):    3.705ns
+    Clock Pessimism Removal (CPR):    0.343ns
+  Clock Uncertainty:      0.052ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.077ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_pll_i rise edge)
+                                                      0.000     0.000 r  
+    H19                                               0.000     0.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.823     0.823 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.098     1.921    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.077     1.998 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.166     3.164    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.103     3.267 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.805     4.072    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -4.171    -0.099 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           2.174     2.075    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.093     2.168 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.537     3.705    controller/system_i/clk
+    SLICE_X128Y384       FDRE                                         r  controller/system_i/awindows_reg[2]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X128Y384       FDRE (Prop_fdre_C_Q)         0.259     3.964 r  controller/system_i/awindows_reg[2]/Q
+                         net (fo=4, routed)           0.326     4.290    controller/system_i/awindows_reg_n_0_[2]
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_17/I0
+    SLICE_X127Y384       LUT2 (Prop_lut2_I0_O)        0.043     4.333 r  controller/system_i/aend2_i_17/O
+                         net (fo=1, routed)           0.000     4.333    controller/system_i/aend2_i_17_n_0
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_8/S[1]
+    SLICE_X127Y384       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.267     4.600 r  controller/system_i/aend2_i_8/CO[3]
+                         net (fo=1, routed)           0.000     4.600    controller/system_i/aend2_i_8_n_0
+    SLICE_X127Y385                                                    r  controller/system_i/aend2_i_7/CI
+    SLICE_X127Y385       CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.166     4.766 r  controller/system_i/aend2_i_7/O[1]
+                         net (fo=1, routed)           0.276     5.042    controller/system_i/abeats2[6]
+    SLICE_X125Y385                                                    r  controller/system_i/aend2_i_3/S[1]
+    SLICE_X125Y385       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.390     5.432 r  controller/system_i/aend2_i_3/CO[3]
+                         net (fo=1, routed)           0.000     5.432    controller/system_i/aend2_i_3_n_0
+    SLICE_X125Y386                                                    r  controller/system_i/aend2_i_2/CI
+    SLICE_X125Y386       CARRY4 (Prop_carry4_CI_O[2])
+                                                      0.119     5.551 r  controller/system_i/aend2_i_2/O[2]
+                         net (fo=2, routed)           0.338     5.890    controller/system_i/abeats1[11]
+    DSP48_X9Y154                                                      r  controller/system_i/aend2/B[10]
+    DSP48_X9Y154         DSP48E1 (Prop_dsp48e1_B[10]_P[1])
+                                                      2.686     8.576 r  controller/system_i/aend2/P[1]
+                         net (fo=1, routed)           0.402     8.978    controller/system_i/aend1[7]
+    SLICE_X126Y385                                                    r  controller/system_i/aend[8]_i_3/I1
+    SLICE_X126Y385       LUT2 (Prop_lut2_I1_O)        0.043     9.021 r  controller/system_i/aend[8]_i_3/O
+                         net (fo=1, routed)           0.000     9.021    controller/system_i/aend[8]_i_3_n_0
+    SLICE_X126Y385                                                    r  controller/system_i/aend_reg[8]_i_1/S[2]
+    SLICE_X126Y385       CARRY4 (Prop_carry4_S[2]_CO[3])
+                                                      0.183     9.204 r  controller/system_i/aend_reg[8]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.204    controller/system_i/aend_reg[8]_i_1_n_0
+    SLICE_X126Y386                                                    r  controller/system_i/aend_reg[12]_i_1/CI
+    SLICE_X126Y386       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.258 r  controller/system_i/aend_reg[12]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.258    controller/system_i/aend_reg[12]_i_1_n_0
+    SLICE_X126Y387                                                    r  controller/system_i/aend_reg[16]_i_1/CI
+    SLICE_X126Y387       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.312 r  controller/system_i/aend_reg[16]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.312    controller/system_i/aend_reg[16]_i_1_n_0
+    SLICE_X126Y388                                                    r  controller/system_i/aend_reg[20]_i_1/CI
+    SLICE_X126Y388       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.366 r  controller/system_i/aend_reg[20]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.366    controller/system_i/aend_reg[20]_i_1_n_0
+    SLICE_X126Y389                                                    r  controller/system_i/aend_reg[24]_i_1/CI
+    SLICE_X126Y389       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.420 r  controller/system_i/aend_reg[24]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.420    controller/system_i/aend_reg[24]_i_1_n_0
+    SLICE_X126Y390                                                    r  controller/system_i/aend_reg[28]_i_1/CI
+    SLICE_X126Y390       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.474 r  controller/system_i/aend_reg[28]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.474    controller/system_i/aend_reg[28]_i_1_n_0
+    SLICE_X126Y391                                                    r  controller/system_i/aend_reg[32]_i_1/CI
+    SLICE_X126Y391       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.528 r  controller/system_i/aend_reg[32]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.528    controller/system_i/aend_reg[32]_i_1_n_0
+    SLICE_X126Y392                                                    r  controller/system_i/aend_reg[33]_i_1/CI
+    SLICE_X126Y392       CARRY4 (Prop_carry4_CI_O[0])
+                                                      0.108     9.636 r  controller/system_i/aend_reg[33]_i_1/O[0]
+                         net (fo=1, routed)           0.000     9.636    controller/system_i/aend_reg[33]_i_1_n_7
+    SLICE_X126Y392       FDRE                                         r  controller/system_i/aend_reg[33]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_pll_i rise edge)
+                                                      5.000     5.000 r  
+    H19                                               0.000     5.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     5.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.727     5.727 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.001     6.728    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.073     6.801 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.050     7.851    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.066     7.917 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.735     8.652    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -3.729     4.923 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           1.995     6.918    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.083     7.001 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.343     8.344    controller/system_i/clk
+    SLICE_X126Y392       FDRE                                         r  controller/system_i/aend_reg[33]/C
+                         clock pessimism              0.343     8.687    
+                         clock uncertainty           -0.052     8.635    
+    SLICE_X126Y392       FDRE (Setup_fdre_C_D)        0.076     8.711    controller/system_i/aend_reg[33]
+  -------------------------------------------------------------------
+                         required time                          8.711    
+                         arrival time                          -9.636    
+  -------------------------------------------------------------------
+                         slack                                 -0.925    
+
+Slack (VIOLATED) :        -0.915ns  (required time - arrival time)
+  Source:                 controller/system_i/awindows_reg[2]/C
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            controller/system_i/aend_reg[32]/D
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             clk_pll_i
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (clk_pll_i rise@5.000ns - clk_pll_i rise@0.000ns)
+  Data Path Delay:        5.920ns  (logic 4.577ns (77.318%)  route 1.343ns (22.682%))
+  Logic Levels:           14  (CARRY4=11 DSP48E1=1 LUT2=2)
+  Clock Path Skew:        -0.019ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    3.343ns = ( 8.343 - 5.000 ) 
+    Source Clock Delay      (SCD):    3.705ns
+    Clock Pessimism Removal (CPR):    0.343ns
+  Clock Uncertainty:      0.052ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.077ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_pll_i rise edge)
+                                                      0.000     0.000 r  
+    H19                                               0.000     0.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.823     0.823 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.098     1.921    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.077     1.998 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.166     3.164    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.103     3.267 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.805     4.072    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -4.171    -0.099 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           2.174     2.075    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.093     2.168 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.537     3.705    controller/system_i/clk
+    SLICE_X128Y384       FDRE                                         r  controller/system_i/awindows_reg[2]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X128Y384       FDRE (Prop_fdre_C_Q)         0.259     3.964 r  controller/system_i/awindows_reg[2]/Q
+                         net (fo=4, routed)           0.326     4.290    controller/system_i/awindows_reg_n_0_[2]
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_17/I0
+    SLICE_X127Y384       LUT2 (Prop_lut2_I0_O)        0.043     4.333 r  controller/system_i/aend2_i_17/O
+                         net (fo=1, routed)           0.000     4.333    controller/system_i/aend2_i_17_n_0
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_8/S[1]
+    SLICE_X127Y384       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.267     4.600 r  controller/system_i/aend2_i_8/CO[3]
+                         net (fo=1, routed)           0.000     4.600    controller/system_i/aend2_i_8_n_0
+    SLICE_X127Y385                                                    r  controller/system_i/aend2_i_7/CI
+    SLICE_X127Y385       CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.166     4.766 r  controller/system_i/aend2_i_7/O[1]
+                         net (fo=1, routed)           0.276     5.042    controller/system_i/abeats2[6]
+    SLICE_X125Y385                                                    r  controller/system_i/aend2_i_3/S[1]
+    SLICE_X125Y385       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.390     5.432 r  controller/system_i/aend2_i_3/CO[3]
+                         net (fo=1, routed)           0.000     5.432    controller/system_i/aend2_i_3_n_0
+    SLICE_X125Y386                                                    r  controller/system_i/aend2_i_2/CI
+    SLICE_X125Y386       CARRY4 (Prop_carry4_CI_O[2])
+                                                      0.119     5.551 r  controller/system_i/aend2_i_2/O[2]
+                         net (fo=2, routed)           0.338     5.890    controller/system_i/abeats1[11]
+    DSP48_X9Y154                                                      r  controller/system_i/aend2/B[10]
+    DSP48_X9Y154         DSP48E1 (Prop_dsp48e1_B[10]_P[1])
+                                                      2.686     8.576 r  controller/system_i/aend2/P[1]
+                         net (fo=1, routed)           0.402     8.978    controller/system_i/aend1[7]
+    SLICE_X126Y385                                                    r  controller/system_i/aend[8]_i_3/I1
+    SLICE_X126Y385       LUT2 (Prop_lut2_I1_O)        0.043     9.021 r  controller/system_i/aend[8]_i_3/O
+                         net (fo=1, routed)           0.000     9.021    controller/system_i/aend[8]_i_3_n_0
+    SLICE_X126Y385                                                    r  controller/system_i/aend_reg[8]_i_1/S[2]
+    SLICE_X126Y385       CARRY4 (Prop_carry4_S[2]_CO[3])
+                                                      0.183     9.204 r  controller/system_i/aend_reg[8]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.204    controller/system_i/aend_reg[8]_i_1_n_0
+    SLICE_X126Y386                                                    r  controller/system_i/aend_reg[12]_i_1/CI
+    SLICE_X126Y386       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.258 r  controller/system_i/aend_reg[12]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.258    controller/system_i/aend_reg[12]_i_1_n_0
+    SLICE_X126Y387                                                    r  controller/system_i/aend_reg[16]_i_1/CI
+    SLICE_X126Y387       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.312 r  controller/system_i/aend_reg[16]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.312    controller/system_i/aend_reg[16]_i_1_n_0
+    SLICE_X126Y388                                                    r  controller/system_i/aend_reg[20]_i_1/CI
+    SLICE_X126Y388       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.366 r  controller/system_i/aend_reg[20]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.366    controller/system_i/aend_reg[20]_i_1_n_0
+    SLICE_X126Y389                                                    r  controller/system_i/aend_reg[24]_i_1/CI
+    SLICE_X126Y389       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.420 r  controller/system_i/aend_reg[24]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.420    controller/system_i/aend_reg[24]_i_1_n_0
+    SLICE_X126Y390                                                    r  controller/system_i/aend_reg[28]_i_1/CI
+    SLICE_X126Y390       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.474 r  controller/system_i/aend_reg[28]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.474    controller/system_i/aend_reg[28]_i_1_n_0
+    SLICE_X126Y391                                                    r  controller/system_i/aend_reg[32]_i_1/CI
+    SLICE_X126Y391       CARRY4 (Prop_carry4_CI_O[3])
+                                                      0.151     9.625 r  controller/system_i/aend_reg[32]_i_1/O[3]
+                         net (fo=1, routed)           0.000     9.625    controller/system_i/aend_reg[32]_i_1_n_4
+    SLICE_X126Y391       FDRE                                         r  controller/system_i/aend_reg[32]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_pll_i rise edge)
+                                                      5.000     5.000 r  
+    H19                                               0.000     5.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     5.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.727     5.727 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.001     6.728    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.073     6.801 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.050     7.851    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.066     7.917 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.735     8.652    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -3.729     4.923 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           1.995     6.918    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.083     7.001 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.342     8.343    controller/system_i/clk
+    SLICE_X126Y391       FDRE                                         r  controller/system_i/aend_reg[32]/C
+                         clock pessimism              0.343     8.686    
+                         clock uncertainty           -0.052     8.634    
+    SLICE_X126Y391       FDRE (Setup_fdre_C_D)        0.076     8.710    controller/system_i/aend_reg[32]
+  -------------------------------------------------------------------
+                         required time                          8.710    
+                         arrival time                          -9.625    
+  -------------------------------------------------------------------
+                         slack                                 -0.915    
+
+Slack (VIOLATED) :        -0.876ns  (required time - arrival time)
+  Source:                 controller/system_i/awindows_reg[2]/C
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            controller/system_i/aend_reg[31]/D
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             clk_pll_i
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (clk_pll_i rise@5.000ns - clk_pll_i rise@0.000ns)
+  Data Path Delay:        5.881ns  (logic 4.538ns (77.167%)  route 1.343ns (22.832%))
+  Logic Levels:           14  (CARRY4=11 DSP48E1=1 LUT2=2)
+  Clock Path Skew:        -0.019ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    3.343ns = ( 8.343 - 5.000 ) 
+    Source Clock Delay      (SCD):    3.705ns
+    Clock Pessimism Removal (CPR):    0.343ns
+  Clock Uncertainty:      0.052ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.077ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_pll_i rise edge)
+                                                      0.000     0.000 r  
+    H19                                               0.000     0.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.823     0.823 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.098     1.921    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.077     1.998 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.166     3.164    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.103     3.267 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.805     4.072    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -4.171    -0.099 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           2.174     2.075    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.093     2.168 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.537     3.705    controller/system_i/clk
+    SLICE_X128Y384       FDRE                                         r  controller/system_i/awindows_reg[2]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X128Y384       FDRE (Prop_fdre_C_Q)         0.259     3.964 r  controller/system_i/awindows_reg[2]/Q
+                         net (fo=4, routed)           0.326     4.290    controller/system_i/awindows_reg_n_0_[2]
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_17/I0
+    SLICE_X127Y384       LUT2 (Prop_lut2_I0_O)        0.043     4.333 r  controller/system_i/aend2_i_17/O
+                         net (fo=1, routed)           0.000     4.333    controller/system_i/aend2_i_17_n_0
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_8/S[1]
+    SLICE_X127Y384       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.267     4.600 r  controller/system_i/aend2_i_8/CO[3]
+                         net (fo=1, routed)           0.000     4.600    controller/system_i/aend2_i_8_n_0
+    SLICE_X127Y385                                                    r  controller/system_i/aend2_i_7/CI
+    SLICE_X127Y385       CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.166     4.766 r  controller/system_i/aend2_i_7/O[1]
+                         net (fo=1, routed)           0.276     5.042    controller/system_i/abeats2[6]
+    SLICE_X125Y385                                                    r  controller/system_i/aend2_i_3/S[1]
+    SLICE_X125Y385       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.390     5.432 r  controller/system_i/aend2_i_3/CO[3]
+                         net (fo=1, routed)           0.000     5.432    controller/system_i/aend2_i_3_n_0
+    SLICE_X125Y386                                                    r  controller/system_i/aend2_i_2/CI
+    SLICE_X125Y386       CARRY4 (Prop_carry4_CI_O[2])
+                                                      0.119     5.551 r  controller/system_i/aend2_i_2/O[2]
+                         net (fo=2, routed)           0.338     5.890    controller/system_i/abeats1[11]
+    DSP48_X9Y154                                                      r  controller/system_i/aend2/B[10]
+    DSP48_X9Y154         DSP48E1 (Prop_dsp48e1_B[10]_P[1])
+                                                      2.686     8.576 r  controller/system_i/aend2/P[1]
+                         net (fo=1, routed)           0.402     8.978    controller/system_i/aend1[7]
+    SLICE_X126Y385                                                    r  controller/system_i/aend[8]_i_3/I1
+    SLICE_X126Y385       LUT2 (Prop_lut2_I1_O)        0.043     9.021 r  controller/system_i/aend[8]_i_3/O
+                         net (fo=1, routed)           0.000     9.021    controller/system_i/aend[8]_i_3_n_0
+    SLICE_X126Y385                                                    r  controller/system_i/aend_reg[8]_i_1/S[2]
+    SLICE_X126Y385       CARRY4 (Prop_carry4_S[2]_CO[3])
+                                                      0.183     9.204 r  controller/system_i/aend_reg[8]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.204    controller/system_i/aend_reg[8]_i_1_n_0
+    SLICE_X126Y386                                                    r  controller/system_i/aend_reg[12]_i_1/CI
+    SLICE_X126Y386       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.258 r  controller/system_i/aend_reg[12]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.258    controller/system_i/aend_reg[12]_i_1_n_0
+    SLICE_X126Y387                                                    r  controller/system_i/aend_reg[16]_i_1/CI
+    SLICE_X126Y387       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.312 r  controller/system_i/aend_reg[16]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.312    controller/system_i/aend_reg[16]_i_1_n_0
+    SLICE_X126Y388                                                    r  controller/system_i/aend_reg[20]_i_1/CI
+    SLICE_X126Y388       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.366 r  controller/system_i/aend_reg[20]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.366    controller/system_i/aend_reg[20]_i_1_n_0
+    SLICE_X126Y389                                                    r  controller/system_i/aend_reg[24]_i_1/CI
+    SLICE_X126Y389       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.420 r  controller/system_i/aend_reg[24]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.420    controller/system_i/aend_reg[24]_i_1_n_0
+    SLICE_X126Y390                                                    r  controller/system_i/aend_reg[28]_i_1/CI
+    SLICE_X126Y390       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.474 r  controller/system_i/aend_reg[28]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.474    controller/system_i/aend_reg[28]_i_1_n_0
+    SLICE_X126Y391                                                    r  controller/system_i/aend_reg[32]_i_1/CI
+    SLICE_X126Y391       CARRY4 (Prop_carry4_CI_O[2])
+                                                      0.112     9.586 r  controller/system_i/aend_reg[32]_i_1/O[2]
+                         net (fo=1, routed)           0.000     9.586    controller/system_i/aend_reg[32]_i_1_n_5
+    SLICE_X126Y391       FDRE                                         r  controller/system_i/aend_reg[31]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_pll_i rise edge)
+                                                      5.000     5.000 r  
+    H19                                               0.000     5.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     5.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.727     5.727 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.001     6.728    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.073     6.801 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.050     7.851    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.066     7.917 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.735     8.652    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -3.729     4.923 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           1.995     6.918    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.083     7.001 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.342     8.343    controller/system_i/clk
+    SLICE_X126Y391       FDRE                                         r  controller/system_i/aend_reg[31]/C
+                         clock pessimism              0.343     8.686    
+                         clock uncertainty           -0.052     8.634    
+    SLICE_X126Y391       FDRE (Setup_fdre_C_D)        0.076     8.710    controller/system_i/aend_reg[31]
+  -------------------------------------------------------------------
+                         required time                          8.710    
+                         arrival time                          -9.586    
+  -------------------------------------------------------------------
+                         slack                                 -0.876    
+
+Slack (VIOLATED) :        -0.875ns  (required time - arrival time)
+  Source:                 controller/system_i/awindows_reg[2]/C
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Destination:            controller/system_i/aend_reg[26]/D
+                            (rising edge-triggered cell FDRE clocked by clk_pll_i  {rise@0.000ns fall@2.500ns period=5.000ns})
+  Path Group:             clk_pll_i
+  Path Type:              Setup (Max at Slow Process Corner)
+  Requirement:            5.000ns  (clk_pll_i rise@5.000ns - clk_pll_i rise@0.000ns)
+  Data Path Delay:        5.880ns  (logic 4.537ns (77.164%)  route 1.343ns (22.836%))
+  Logic Levels:           13  (CARRY4=10 DSP48E1=1 LUT2=2)
+  Clock Path Skew:        -0.019ns (DCD - SCD + CPR)
+    Destination Clock Delay (DCD):    3.343ns = ( 8.343 - 5.000 ) 
+    Source Clock Delay      (SCD):    3.705ns
+    Clock Pessimism Removal (CPR):    0.343ns
+  Clock Uncertainty:      0.052ns  ((TSJ^2 + DJ^2)^1/2) / 2 + PE
+    Total System Jitter     (TSJ):    0.071ns
+    Discrete Jitter          (DJ):    0.077ns
+    Phase Error              (PE):    0.000ns
+
+    Location             Delay type                Incr(ns)  Path(ns)    Netlist Resource(s)
+  -------------------------------------------------------------------    -------------------
+                         (clock clk_pll_i rise edge)
+                                                      0.000     0.000 r  
+    H19                                               0.000     0.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     0.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.823     0.823 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.098     1.921    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.077     1.998 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.166     3.164    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.103     3.267 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.805     4.072    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -4.171    -0.099 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           2.174     2.075    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.093     2.168 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.537     3.705    controller/system_i/clk
+    SLICE_X128Y384       FDRE                                         r  controller/system_i/awindows_reg[2]/C
+  -------------------------------------------------------------------    -------------------
+    SLICE_X128Y384       FDRE (Prop_fdre_C_Q)         0.259     3.964 r  controller/system_i/awindows_reg[2]/Q
+                         net (fo=4, routed)           0.326     4.290    controller/system_i/awindows_reg_n_0_[2]
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_17/I0
+    SLICE_X127Y384       LUT2 (Prop_lut2_I0_O)        0.043     4.333 r  controller/system_i/aend2_i_17/O
+                         net (fo=1, routed)           0.000     4.333    controller/system_i/aend2_i_17_n_0
+    SLICE_X127Y384                                                    r  controller/system_i/aend2_i_8/S[1]
+    SLICE_X127Y384       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.267     4.600 r  controller/system_i/aend2_i_8/CO[3]
+                         net (fo=1, routed)           0.000     4.600    controller/system_i/aend2_i_8_n_0
+    SLICE_X127Y385                                                    r  controller/system_i/aend2_i_7/CI
+    SLICE_X127Y385       CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.166     4.766 r  controller/system_i/aend2_i_7/O[1]
+                         net (fo=1, routed)           0.276     5.042    controller/system_i/abeats2[6]
+    SLICE_X125Y385                                                    r  controller/system_i/aend2_i_3/S[1]
+    SLICE_X125Y385       CARRY4 (Prop_carry4_S[1]_CO[3])
+                                                      0.390     5.432 r  controller/system_i/aend2_i_3/CO[3]
+                         net (fo=1, routed)           0.000     5.432    controller/system_i/aend2_i_3_n_0
+    SLICE_X125Y386                                                    r  controller/system_i/aend2_i_2/CI
+    SLICE_X125Y386       CARRY4 (Prop_carry4_CI_O[2])
+                                                      0.119     5.551 r  controller/system_i/aend2_i_2/O[2]
+                         net (fo=2, routed)           0.338     5.890    controller/system_i/abeats1[11]
+    DSP48_X9Y154                                                      r  controller/system_i/aend2/B[10]
+    DSP48_X9Y154         DSP48E1 (Prop_dsp48e1_B[10]_P[1])
+                                                      2.686     8.576 r  controller/system_i/aend2/P[1]
+                         net (fo=1, routed)           0.402     8.978    controller/system_i/aend1[7]
+    SLICE_X126Y385                                                    r  controller/system_i/aend[8]_i_3/I1
+    SLICE_X126Y385       LUT2 (Prop_lut2_I1_O)        0.043     9.021 r  controller/system_i/aend[8]_i_3/O
+                         net (fo=1, routed)           0.000     9.021    controller/system_i/aend[8]_i_3_n_0
+    SLICE_X126Y385                                                    r  controller/system_i/aend_reg[8]_i_1/S[2]
+    SLICE_X126Y385       CARRY4 (Prop_carry4_S[2]_CO[3])
+                                                      0.183     9.204 r  controller/system_i/aend_reg[8]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.204    controller/system_i/aend_reg[8]_i_1_n_0
+    SLICE_X126Y386                                                    r  controller/system_i/aend_reg[12]_i_1/CI
+    SLICE_X126Y386       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.258 r  controller/system_i/aend_reg[12]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.258    controller/system_i/aend_reg[12]_i_1_n_0
+    SLICE_X126Y387                                                    r  controller/system_i/aend_reg[16]_i_1/CI
+    SLICE_X126Y387       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.312 r  controller/system_i/aend_reg[16]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.312    controller/system_i/aend_reg[16]_i_1_n_0
+    SLICE_X126Y388                                                    r  controller/system_i/aend_reg[20]_i_1/CI
+    SLICE_X126Y388       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.366 r  controller/system_i/aend_reg[20]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.366    controller/system_i/aend_reg[20]_i_1_n_0
+    SLICE_X126Y389                                                    r  controller/system_i/aend_reg[24]_i_1/CI
+    SLICE_X126Y389       CARRY4 (Prop_carry4_CI_CO[3])
+                                                      0.054     9.420 r  controller/system_i/aend_reg[24]_i_1/CO[3]
+                         net (fo=1, routed)           0.000     9.420    controller/system_i/aend_reg[24]_i_1_n_0
+    SLICE_X126Y390                                                    r  controller/system_i/aend_reg[28]_i_1/CI
+    SLICE_X126Y390       CARRY4 (Prop_carry4_CI_O[1])
+                                                      0.165     9.585 r  controller/system_i/aend_reg[28]_i_1/O[1]
+                         net (fo=1, routed)           0.000     9.585    controller/system_i/aend_reg[28]_i_1_n_6
+    SLICE_X126Y390       FDRE                                         r  controller/system_i/aend_reg[26]/D
+  -------------------------------------------------------------------    -------------------
+
+                         (clock clk_pll_i rise edge)
+                                                      5.000     5.000 r  
+    H19                                               0.000     5.000 r  sys_clk_p (IN)
+                         net (fo=0)                   0.000     5.000    memory/u_mig_j1_mig/u_ddr3_clk_ibuf/sys_clk_p
+    H19                                                               r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/I
+    H19                  IBUFDS (Prop_ibufds_I_O)     0.727     5.727 r  memory/u_mig_j1_mig/u_ddr3_clk_ibuf/diff_input_clk.u_ibufg_sys_clk/O
+                         net (fo=3, routed)           1.001     6.728    memory/u_mig_j1_mig/u_ddr3_infrastructure/out
+    PLLE2_ADV_X1Y8                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKIN1
+    PLLE2_ADV_X1Y8       PLLE2_ADV (Prop_plle2_adv_CLKIN1_CLKOUT3)
+                                                      0.073     6.801 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/plle2_i/CLKOUT3
+                         net (fo=1, routed)           1.050     7.851    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3_out
+    BUFHCE_X1Y96                                                      r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/I
+    BUFHCE_X1Y96         BUFH (Prop_bufh_I_O)         0.066     7.917 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufh_pll_clk3/O
+                         net (fo=1, routed)           0.735     8.652    memory/u_mig_j1_mig/u_ddr3_infrastructure/pll_clk3
+    MMCME2_ADV_X1Y8                                                   r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKIN1
+    MMCME2_ADV_X1Y8      MMCME2_ADV (Prop_mmcme2_adv_CLKIN1_CLKFBOUT)
+                                                     -3.729     4.923 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/gen_ui_extra_clocks.mmcm_i/CLKFBOUT
+                         net (fo=1, routed)           1.995     6.918    memory/u_mig_j1_mig/u_ddr3_infrastructure/clk_pll_i
+    BUFGCTRL_X0Y16                                                    r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/I
+    BUFGCTRL_X0Y16       BUFG (Prop_bufg_I_O)         0.083     7.001 r  memory/u_mig_j1_mig/u_ddr3_infrastructure/u_bufg_clkdiv0/O
+                         net (fo=145707, routed)      1.342     8.343    controller/system_i/clk
+    SLICE_X126Y390       FDRE                                         r  controller/system_i/aend_reg[26]/C
+                         clock pessimism              0.343     8.686    
+                         clock uncertainty           -0.052     8.634    
+    SLICE_X126Y390       FDRE (Setup_fdre_C_D)        0.076     8.710    controller/system_i/aend_reg[26]
+  -------------------------------------------------------------------
+                         required time                          8.710    
+                         arrival time                          -9.585    
+  -------------------------------------------------------------------
+                         slack                                 -0.875    
+
+
+
+

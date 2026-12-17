@@ -1,0 +1,11 @@
+v2/rtl/mm_tile_ram.sv
+v2/rtl/v2_pe_dsp.sv
+v2/rtl/v2_drain_enable_ff.sv
+v4/rtl/v4_row_drain.sv
+v3/rtl/v3_int8_out_buf_softmax.sv
+v4/rtl/v4_weight_ram.sv
+v4/rtl/v4_tile_frontend.sv
+v4/rtl/v4_pe_cluster.sv
+v4/rtl/v4_pe_array.sv
+v4/rtl/v4_psum_accum_requant.sv
+v4/rtl/v4_gemm_core.sv

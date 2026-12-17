@@ -1,0 +1,32 @@
+\section{Bit-Group Sparse Computing and DSP Packing}
+\subsection{Digit-Serial Compensated BG Skipping}
+\paraid{II-A-P1}
+Because quantizing expert activations to 4-bit collapses policy success (Fig.~\ref{fig:quant_sparsity}), we decompose each signed 8-bit two's-complement activation $a$ (sign $s\in\{0,1\}$, two-bit slices $b_g\in[0,3]$ for $g\in\{0,1,2,3\}$) into four sign-compensated unsigned digit magnitudes \cite{bipolar}:
+\begin{equation}
+ u_g=(1-s)b_g+s(3-b_g+\mathbf{1}_{g=0}),\quad
+ a=(1-2s)\sum_{g=0}^{3}4^g u_g.
+ \label{eq:digit}
+\end{equation}
+Compensation converts negative strings of leading ones into exact zero digits (e.g., $a=-4$ maps to $(-4,0,0,0)$), yielding three-bit nonnegative magnitudes $u_g\in[0,4]$. Across a $P\times C$ outer-product array ($P=10, C=256$, matching $M=50$ with zero row padding), plane $g$ at reduction index $k$ is skipped whenever all valid rows in the tile share a zero digit:
+\begin{equation}
+ Z_{g,k}=\bigwedge_{p\in\mathcal V}\bigl(u_g(a_{p,k})=0\bigr).
+ \label{eq:skip}
+\end{equation}
+When $Z_{g,k}=1$, the front end suppresses both weight SRAM reads and array issue cycles without approximation error.
+
+\subsection{Pareto-Optimal $2\times3$ DSP48E1 Packing and ACC16}
+\paraid{II-B-P1}
+Decomposing A8 into 3-bit magnitudes $u_g\in[0,4]$ and pairing them with 4-bit weight/KV magnitudes $v\in[0,8]$ creates narrow $3\times4$-bit unsigned multiplications with shared row/column operands—ideal for packing into Virtex-7 $25\times18$ signed DSP48E1 slices. We pack two token digits $u_0,u_1$ on port $A$ and three channel weights $v_0,v_1,v_2$ on port $B$:
+\begin{equation}
+ X=u_0+2^{18}u_1,\qquad Y=v_0+2^6v_1+2^{12}v_2,
+ \label{eq:pack}
+\end{equation}
+whose product $\sum_{i=0}^{1}\sum_{j=0}^{2}u_iv_j2^{18i+6j}$ places six products ($u_iv_j\le32<2^6$) into disjoint 6-bit slots `[35:0]` with zero inter-slot carry contamination [Fig.~\ref{fig:packing}(a)].
+
+\archfig{fig3_dsp_packing.pdf}{DSP packing co-design: (a) carry-free $2\times3$ magnitude packing, 6-bit slot extraction, XOR sign restore, and fabric ACC16; (b) post-route 200-MHz $10\times256$ W4 packing DSE (2,560 products/cycle) showing equivalent resource cost (kEq.LUT, left axis) and SAIF dynamic power (W, right axis), with $2\times3$ (425 DSPs) achieving the lowest dynamic power (1.49~W, $-35.2\%$ vs.\ \texttt{soft}) and fewest slices (4,662).}{fig:packing}
+
+\paraid{II-B-P2}
+To justify choosing $2\times3$ over pure LUT logic or denser overpacking, Fig.~\ref{fig:packing}(b) compares seven placed-and-routed W4 multiplier-array candidates normalized to 2,048 BG products/cycle at 200~MHz on VC709 under matched RTL-SAIF activity (50\% shared zero rate). Pure LUT logic (\texttt{soft}, 0 DSPs) consumes 1.790~W dynamic power (35,840 LUTs, 35.8k Eq.LUT). Carry-free DSP mappings monotonically lower both power and equivalent area from $2\times2$ (512 DSPs, 54.3k Eq.LUT, 1.354~W) and $3\times2$ (384 DSPs, 45.1k Eq.LUT, 1.235~W) to the global minimum at $2\times3$ (340 DSPs, 42.0k Eq.LUT, 1.203~W, $+0.643$-ns slack)—saving 32.8\% power over \texttt{soft} and 11.2\% power plus 33.6\% DSPs (22.7\% Eq.LUT) over $2\times2$. Pushing density further ($4\times2$, $6\times2$, $8\times2$) triggers overlapping-slot carries and $B$-port sign-extension corrections whose extra fabric logic drives resource cost back up (46.0k, 51.3k, 63.6k Eq.LUT) and power sharply up to 2.010~W, 2.101~W, and 3.215~W ($8\times2$ fails 5-ns timing at $-0.601$~ns). Scaling $2\times3$ to our $10\times256$ core requires $5\times85=425$ DSPs (plus 10 fabric tail lanes for column~255) versus 640 DSPs for $2\times2$ packing.
+
+\paraid{II-B-P3}
+After extracting each 6-bit product and restoring signs via $s_{p,k}\oplus s^w_{k,c}$, each PE accumulates one unweighted digit plane over at most $K_{\max}=768$ steps. Because $\lvert S_g^{(j)}\rvert\le 4\cdot8\cdot768=24{,}576<2^{15}$, a signed 16-bit fabric accumulator (ACC16) guarantees zero overflow without consuming additional DSP adders, leaving radix-$4$ plane weighting ($1,4,16,64$) to external reconstruction.
