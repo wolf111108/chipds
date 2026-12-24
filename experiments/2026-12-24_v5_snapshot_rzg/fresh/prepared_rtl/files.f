@@ -1,0 +1,17 @@
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/mm_tile_ram.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v2_pe_dsp.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v2_drain_enable_ff.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v4_row_drain.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v3_int8_out_buf_softmax.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v4_tile_frontend.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v4_pe_cluster.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v4_pe_array.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v4_psum_accum_requant.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v4_gemm_core.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v31_fifo.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v31_read.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/uart_rx.v
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v41_control.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v5_reorder.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v5_system.sv
+/home/lfwang/lrn/chipds_new/v5/build/fig7_snapshot_rzg_c.p2jLZUwC/fresh/prepared_rtl/v5_weight_ram.sv
